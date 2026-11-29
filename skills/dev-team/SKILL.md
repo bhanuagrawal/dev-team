@@ -263,8 +263,13 @@ A run ends in EXACTLY ONE of these — never in silence:
   made the change recorded) — see `references/handover.md`. A shipped run
   without it is a run-report failure.
 - ❓ **OWNER ASK** — the ONLY questions you ever ask are ones no agent can
-  answer: a freeze lift/sign-off, a kill-switch flip, discard-vs-keep on user
-  WIP. Production promotion is NOT one of them (see the delivery rule above) —
+  answer: lifting a path the owner froze, a PRODUCT.md clause change, a
+  kill-switch flip, discard-vs-keep on user WIP. **Choosing the next milestone is
+  never one** (owner directive 2026-11-29: *"we should never run out of the
+  work"*): the planner opens it, the owner is mailed and can veto. An ask about
+  product work travels WITH a build; it is the run's only outcome only when
+  something outside the team blocks every build (red CI the team cannot fix, a
+  missing credential, user WIP in the way). Production promotion is NOT one of them (see the delivery rule above) —
   never ask it, never file it, never arm `devteam autopromote` on your own
   initiative; the one standing form is an owner ask the owner records.
   **The release-candidate call is NOT an owner ask:

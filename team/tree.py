@@ -303,7 +303,7 @@ def render_text(model: dict) -> str:
             lines.append(f"{pad}{mark} {node['title']}   ({tail})")
         elif kind == "goal":
             mark = {"active": ">", "done": "✓", "pending": "·", "proposed": "?",
-                    "parked": "x", "history": "o"}.get(status, "·")
+                    "parked": "x", "history": "o", "waiting": "⏳"}.get(status, "·")
             tail = goals.STATUS_WORDS.get(status, status)
             if who:
                 tail += f", set by {who}"
@@ -315,7 +315,7 @@ def render_text(model: dict) -> str:
                          f"(a goal · {tail})")
         else:
             mark = {"active": ">", "done": "✓", "pending": "·", "proposed": "?",
-                    "parked": "x", "history": "o"}.get(status, "·")
+                    "parked": "x", "history": "o", "waiting": "⏳"}.get(status, "·")
             tail = goals.STATUS_WORDS.get(status, status)
             if who:
                 tail += f", set by {who}"
@@ -665,7 +665,8 @@ def _targets(value) -> str:
 def _pill(status: str) -> str:
     words = {"active": "In progress", "done": "Done", "pending": "Waiting",
              "parked": "Later", "proposed": "Suggested", "history": "History",
-             "queued": "Queued", "shipped": "Built"}
+             "queued": "Queued", "shipped": "Built",
+             "waiting": "Built · awaiting users"}
     words["pending"] = "Planned"
     cls = {"active": "now", "done": "done", "parked": "later",
            "proposed": "later"}.get(status, "")

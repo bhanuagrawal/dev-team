@@ -110,8 +110,9 @@ def auto_refill(project: Path,
         "status": "no_horizon",
         "reason": ("the queue is empty but a milestone may only be proposed by "
                    "the planner under the owner's vision — run `devteam plan`, "
-                   "then `pick`; if the plan has nothing executable, the run's "
-                   "deliverable is an owner ask"),
+                   "then `pick`; the plan must carry executable work — the "
+                   "planner opens the next milestone itself when this one is "
+                   "built (docs/planning.md \"Never run out of work\")"),
         "market_sources": len(market_report.get("results") or []),
         "active_milestone": (live["id"] if live else None),
     }

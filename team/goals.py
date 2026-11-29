@@ -352,7 +352,12 @@ def status_of(profile: dict, state: dict) -> dict[str, str]:
     latest: dict[str, str] = {}
     for e in _log(state):
         if e.get("milestone"):
-            latest[str(e["milestone"])] = str(e.get("verdict", ""))
+            v = str(e.get("verdict", ""))
+            if v == "awaiting":
+                # an expired wait reads as no statement at all: the branch is
+                # pending again and the planner re-judges it
+                v = "waiting" if awaiting_open(e) else "pending"
+            latest[str(e["milestone"])] = v
     flat = nodes(profile)
     raw = {n["id"]: n["raw"] for n in flat}
     kind = {n["id"]: n["kind"] for n in flat}
@@ -370,6 +375,8 @@ def status_of(profile: dict, state: dict) -> dict[str, str]:
             out[nid] = "done"
         elif rs in ("parked", "retired"):
             out[nid] = "parked"
+        elif latest.get(nid) == "waiting":
+            out[nid] = "waiting"
         else:
             out[nid] = "pending"
 
@@ -402,7 +409,9 @@ def status_of(profile: dict, state: dict) -> dict[str, str]:
             out[nid] = "done"
         elif rs in ("parked", "retired"):
             out[nid] = "parked"
-        elif last in ("active", "pending"):
+        elif last in ("active", "pending") and not (
+                sts and "pending" not in sts and "active" not in sts
+                and "waiting" in sts):
             # An explicit statement about the GOAL outranks a derivation from its
             # leaves. The owner (or the planner, through `set-status`) said this
             # goal is open; "every leaf under it happens to be done" is not a
@@ -416,6 +425,9 @@ def status_of(profile: dict, state: dict) -> dict[str, str]:
             out[nid] = "done"
         elif "active" in sts:
             out[nid] = "active"
+        elif sts and all(s in ("done", "waiting", "parked") for s in sts) \
+                and "waiting" in sts:
+            out[nid] = "waiting"
         elif sts and all(s in ("done", "parked") for s in sts):
             out[nid] = "parked"
         else:
@@ -495,6 +507,64 @@ def record_verdict(state: dict, mid: str, verdict: str, evidence: str,
     })
 
 
+# AWAITING EVIDENCE (owner directive 2026-11-29: "we should never run out of the
+# work"). A branch whose every buildable step has shipped, and whose remaining
+# measures can only be met by real users over time (first reviews, a 30-day
+# funnel, retention), is not done and not a blocker: it is WAITING. It keeps its
+# gap (closure still lists it), the active pointer moves on, and the verdict
+# expires on its own — at `recheck_at` the branch is pending again and the
+# planner re-judges it against fresh signals. Before this, such a branch held
+# the active pointer forever and three of six apps stopped shipping
+# (2026-11-24..29).
+AWAITING_MAX_DAYS = 14
+
+
+def record_awaiting(state: dict, mid: str, evidence: str, by: str,
+                    recheck_days: int | None = None) -> str:
+    """Record that `mid` is built and waiting for outcome evidence; returns the
+    recheck date (ISO). The wait is capped at AWAITING_MAX_DAYS."""
+    import datetime as _dt
+    try:
+        days = int(recheck_days or 7)
+    except (TypeError, ValueError):
+        days = 7
+    days = max(1, min(days, AWAITING_MAX_DAYS))
+    at = (_dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(days=days)).isoformat(
+        timespec="seconds")
+    state.setdefault("goal_log", []).append({
+        "at": now_iso(), "milestone": mid, "verdict": "awaiting",
+        "evidence": (evidence or "")[:400], "by": by, "recheck_at": at,
+    })
+    return at
+
+
+def awaiting_open(entry: dict | None) -> bool:
+    """True while an 'awaiting' goal_log entry has not reached its recheck date."""
+    if not entry or str(entry.get("verdict") or "") != "awaiting":
+        return False
+    import datetime as _dt
+    try:
+        until = _dt.datetime.fromisoformat(str(entry.get("recheck_at")))
+    except (TypeError, ValueError):
+        return False
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=_dt.timezone.utc)
+    return _dt.datetime.now(_dt.timezone.utc) < until
+
+
+def with_awaiting(state: dict, result: dict | None) -> dict:
+    """A COPY of state carrying the awaiting verdict a plan is about to record,
+    so the validator judges the plan against the tree it will produce (the plan
+    that parks a waiting milestone may queue the next one in the same cycle)."""
+    v = (result or {}).get("milestone_verdict") or {}
+    if str(v.get("met")).lower() != "awaiting" or not v.get("id"):
+        return state
+    trial = {**state, "goal_log": list(state.get("goal_log") or [])}
+    record_awaiting(trial, str(v["id"]), str(v.get("evidence") or ""), "plan",
+                    v.get("recheck_days"))
+    return trial
+
+
 def record_status_verdict(state: dict, node_id: str, status: str, why: str,
                           by: str = "agent") -> None:
     """A plan change to a branch's STATUS is itself the latest statement about it.
@@ -551,6 +621,7 @@ def validate_advances(result: dict, profile: dict, state: dict,
     p = plan(profile)
     if not p:
         return None
+    state = with_awaiting(state, result)
     flat = nodes(profile)
     known = {n["id"] for n in flat} | {str(i) for i in extra_ids}
     derived = status_of(profile, state)
@@ -613,6 +684,11 @@ def validate_advances(result: dict, profile: dict, state: dict,
             for g in goal_tier(profile):
                 if g["id"] == gid:
                     break
+                # An earlier goal with nothing left to BUILD (every branch done,
+                # waiting for users, or set aside) does not hold later goals:
+                # its number is waiting for time, not for work.
+                if derived.get(g["id"]) in ("done", "waiting", "parked"):
+                    continue
                 ok, evidence = check_measures(g, research)
                 if ok is False:
                     return (f"queue entry '{q.get('label')}' advances '{mid}', but "
@@ -642,6 +718,8 @@ def validate_advances(result: dict, profile: dict, state: dict,
             for g in built_gaps:
                 if goal_of(profile, g["id"]) != gid or g["id"] not in order:
                     continue
+                if derived.get(g["id"]) == "waiting":
+                    continue   # built, waiting for users — not a step to close
                 if order.index(g["id"]) < order.index(mid):
                     return (f"queue entry '{q.get('label')}' advances '{mid}', but "
                             f"'{g['title']}' is built and NOT proven "
@@ -688,7 +766,8 @@ def goal_block(profile: dict, state: dict) -> str:
     for i, g in enumerate(goals_list, 1):
         gid = str(g.get("id") or "")
         num[gid] = i
-        mark = {"done": "✓", "active": ">", "pending": "·", "parked": "x"}.get(
+        mark = {"done": "✓", "active": ">", "pending": "·", "parked": "x",
+                "waiting": "⏳"}.get(
             st.get(gid, "·"), "·")
         if gid in _gaps:
             mark = "⚠"
@@ -715,7 +794,8 @@ def goal_block(profile: dict, state: dict) -> str:
     def emit(node: dict, serves: list[int], depth: int) -> None:
         counter["n"] += 1
         nid = str(node.get("id") or "")
-        mark = {"done": "✓", "active": ">", "pending": "·", "parked": "x"}.get(
+        mark = {"done": "✓", "active": ">", "pending": "·", "parked": "x",
+                "waiting": "⏳"}.get(
             st.get(nid, "·"), "·")
         if nid in _gaps:
             mark = "⚠"
@@ -1090,6 +1170,7 @@ def change_ids(result: dict, profile: dict) -> list[str]:
 STATUS_WORDS = {
     "active": "In progress", "done": "Done", "pending": "Coming later",
     "proposed": "The team suggests this", "parked": "Set aside",
+    "waiting": "Built — waiting for real-user evidence",
     "queued": "In the queue", "shipped": "Done", "unset": "Not set yet",
     "dropped": "Dropped", "next": "Next run",
     "history": "kept for the record",

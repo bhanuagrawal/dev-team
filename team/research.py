@@ -937,10 +937,18 @@ def research_collect(project: Path, log: RunLog) -> dict:
         "constraints": {
             "max_queue": MAX_QUEUE,
             "standing_decisions": profile.get("standing_decisions", []),
-            "policy": ("respect the freeze: no new domain features without owner "
-                       "sign-off; motion targets may only come from research."
-                       "codebase.remaining; propose issues_to_file for anything "
-                       "needing a human decision"),
+            # There is NO blanket feature freeze (owner, 2026-11-29: "we should
+            # never run out of the work"). The sentence that used to stand here
+            # — "no new domain features without owner sign-off" — was inherited
+            # from the 2026-10-16 snapshot of the retired single-app pipeline,
+            # never decided per app, and it starved every app whose milestone
+            # ran out. What still binds: the product law, the app's own
+            # frozen_paths, and standing_decisions.
+            "policy": ("new features are allowed when they cite a PRODUCT.md "
+                       "clause and serve the active goal; frozen_paths and "
+                       "standing_decisions bind; motion targets may only come from "
+                       "research.codebase.remaining; an owner ask goes WITH "
+                       "buildable work, never instead of it"),
         },
     }
     research["upgrades"] = capability_upgrades(research["signals"], profile, project)
@@ -1007,7 +1015,7 @@ Decide what to BUILD NEXT. Output STRICT JSON only (no prose, no code fence):
       "law": ["<Pn>", "..."],
       "why": "why the plan had to move — the owner reads exactly this"}}
   ],
-  "milestone_verdict": {{"id": "<milestone id>", "met": true|false, "evidence": "grounded in the numbers/measures, and for a TEXT measure name the artifact you actually inspected (file/pattern) — this verdict decides the direction of every future release, so the owner (and the orchestrator) must be able to re-run your check"}},
+  "milestone_verdict": {{"id": "<milestone id>", "met": true|false|"awaiting", "recheck_days": "<awaiting only: 1-14>", "evidence": "grounded in the numbers/measures, and for a TEXT measure name the artifact you actually inspected (file/pattern) — this verdict decides the direction of every future release, so the owner (and the orchestrator) must be able to re-run your check"}},
   "dropped": [
     {{"label": "<exact label of an already-queued task you are removing>", "reason": "one line why it is no longer queued"}}
   ],
@@ -1099,9 +1107,11 @@ Rules:
   middle tier: an END the product must reach for users (experience → retention →
   revenue), carrying ONE number you can read from signals. Milestones are MEANS
   and sit under a goal; code rejects a milestone added at the top level. While an
-  earlier goal's number fails, its later goals' milestones are rejected too —
-  say so rather than working around it, and use `reparent`/`update` if the tree
-  itself is wrong.
+  earlier goal's number fails AND it still has something to build, its later
+  goals' milestones are rejected too. Once every branch of the earlier goal is
+  done, set aside, or awaiting users' evidence, the later goal is open: its
+  number is waiting for time, not for work. Use `reparent`/`update` if the
+  tree itself is wrong.
   A branch you add may be queued against in the SAME plan: put the branch's id
   (or its exact title) in the queue entry's "advances" — code resolves a title to
   the id. Do not add a branch that already exists: change it instead.
@@ -1126,10 +1136,15 @@ Rules:
   auditable in the run log (a task that cannot cite a measure is off-goal).
 - MILESTONE VERDICT: judge the active milestone honestly against its measures.
   Metric measures are checked by code too — do not contradict them. Only claim
-  met:true when the evidence supports it; if the milestone is met, the next
-  entry is to propose the NEXT milestone (as a feature/bugfix that starts it,
-  or an issues_to_file for an owner decision) rather than inventing off-goal
-  polish.
+  met:true when the evidence supports it; if the milestone is met, propose the
+  NEXT milestone yourself (`goal_changes` add, `status: active`) and queue its
+  first task in this plan — never an owner ask instead.
+  met:"awaiting" — the milestone is BUILT and every measure still open can only
+  be met by real users over time (reviews, a 30-day funnel, retention). Say in
+  `evidence` which measures wait and why no code moves them now, and set
+  `recheck_days` (1-14). The branch keeps its gap and stops holding the active
+  pointer; at the recheck date it is re-judged against fresh signals. Never use
+  it to skip a measure that code could still move.
 - STORE COPY IS PART OF THE PLAN — every executable entry carries `whatsnew`, one or
   two lines a USER would understand. Google Play release notes are for public readers,
   NOT engineers: describe what the user can now do or what experience feels smoother,
@@ -1203,6 +1218,29 @@ Rules:
   need what the layer adds yet? Project-internal modules (`project(":design")`)
   are not dependencies in this sense and need no declaration.
 
+- NEVER RUN OUT OF WORK (owner directive 2026-11-29: "how can a company not have
+  something to do with its product … we should never run out of the work").
+  Code REJECTS a plan with no executable entry (motion/bugfix/feature) — an owner
+  ask is never a substitute for a build. When the active milestone has nothing
+  left to build, walk this ladder, top down, and queue the first rung that has
+  real work (cite the signal in `reason`):
+    1. fires — red CI, crashes/ANRs, P0 UX blunders, store rejections;
+    2. the NEXT MILESTONE — propose it yourself via `goal_changes` (add, under
+       the goal it serves, `status: active`, an outcome and measures read from
+       signals) and queue its first task in the same plan. If the earlier
+       milestone is built and only waits on users, give it
+       `milestone_verdict.met: "awaiting"` (below) so it stops holding the
+       pointer. A later goal ("users stay", "users pay") is open to you once the
+       earlier goal has nothing left to build;
+    3. evidence work for a waiting measure — make the number reachable or
+       readable: instrument an unmeasured step, raise how many users reach a
+       gate (e.g. the review prompt), an experiment on the first minute;
+    4. P1/P2 UX findings, competitor features we lack (signals.competitors),
+       accessibility, performance and startup time;
+    5. reliability and tech debt the source tree shows (error paths, dead code
+       behind a shipped feature, a module the next milestone will need).
+  The owner is told about every milestone you open (code mails it) and can veto
+  it with one command; you do not wait for an answer.
 - Buildability bias: the pipeline must be able to END EVERY RUN IN A BUILD.
   Queue executable work (motion/bugfix/feature) first; investigations are
   capped at 2 entries and each MUST, in its "reason", name the owner decision
@@ -1215,12 +1253,11 @@ Rules:
   queued behind it — a run that ships an investigation ships no code at all, and
   the release it pays for is wasted. Code validates this: a plan whose head is an
   investigation while any queued entry is executable is REJECTED. An
-  investigation may still be listed (behind the code), and it may be the head only
-  when nothing executable exists at all — in which case say so in its "reason".
-- An issues_to_file entry counts as the run's OWNER ASK; if you can see no
-  buildable work at all, your job is the ask: file the decision issue that
-  would unlock one (e.g. a feature proposal for approval, a freeze lift, a
-  scope subtraction) — never a "what should we do?" question. Production
+  investigation may still be listed (behind the code), never at the head.
+- An issues_to_file entry is an OWNER ASK, and it travels WITH a build: when a
+  decision only the owner can make would unlock better work, file it AND queue
+  the best work you can do without it. Never a "what should we do?" question —
+  choosing the next milestone is yours (ladder above). Production
   promotion is NOT unlockable work: it is the owner's own act (see the rule
   below), never planned work.
 - queue ordering = execution order; at most {max_queue} entries.
@@ -1280,10 +1317,12 @@ Rules:
   the report — code rejects a reason that names a competitor with nothing behind
   it. Competitor findings INFORM a task; they never override the freeze or the
   active milestone.
-- no new domain features unless the research/constraints say the freeze lifted.
+- new domain features are yours to propose when they cite a PRODUCT.md clause
+  and serve the active goal; only a path in constraints.frozen_paths (or a
+  standing decision) is frozen, and that freeze is the owner's to lift.
 - issues_to_file ONLY for decisions needing the owner (e.g. re-enabling
-  disabled features, analytics instrumentation sign-off, a freeze lift,
-  an owner call on the next milestone when the active one is met).
+  disabled features, lifting a path in frozen_paths, a change to a PRODUCT.md
+  clause, money or accounts). The next milestone is NOT such a decision.
   PRODUCTION PROMOTION IS NEVER SUCH A DECISION: promoting a built release
   beyond internal testing is the owner's own act — one `devteam promote` on
   their word, or a provision they recorded once for that app. Never ask about
@@ -1598,11 +1637,17 @@ def _validate(result: dict, research: dict | None = None) -> str | None:
     if result["queue"]:
         if sum(1 for q in result["queue"] if q.get("type") == "investigation") > 2:
             return "at most 2 investigation entries per cycle"
-        executable = any(q.get("type") in EXECUTABLE_TYPES
-                         for q in result["queue"])
-        if not executable and not result.get("issues_to_file"):
-            return ("queue has no executable work and no owner-ask issue — "
-                    "a run must end in a build, an owner ask, or both")
+    # NEVER RUN OUT OF WORK (owner directive 2026-11-29). An owner ask used to
+    # satisfy this gate on its own, so a planner with an empty milestone filed
+    # one question and every later run idled behind it (2026-11-24..29: three
+    # apps, one open decision issue each, no build).
+    if not any(q.get("type") in EXECUTABLE_TYPES for q in result.get("queue") or []):
+        return ("the plan queues no executable entry (motion/bugfix/feature) — "
+                "a run must end in a build, and an owner ask never replaces one. "
+                "Walk the NEVER RUN OUT OF WORK ladder: fires, then the NEXT "
+                "milestone (goal_changes add, status active; a built milestone "
+                "that only waits on users gets milestone_verdict met:\"awaiting\"), "
+                "then evidence work, UX/competitor gaps, reliability")
     if not isinstance(result.get("off_goal", []), list):
         return "'off_goal' must be a list"
     # The runbook's one PERMANENT prohibition, enforced instead of merely stated:
@@ -1687,7 +1732,17 @@ def research_apply(project: Path, result: dict, log: RunLog) -> None:
     # the active pointer deterministically (goals.status_of).
     act = goals.active_milestone(profile, state)
     verdict = result.get("milestone_verdict") or {}
-    if act:
+    if act and verdict.get("id") == act["id"] \
+            and str(verdict.get("met")).lower() == "awaiting":
+        code_ok, evidence = goals.check_measures(act, _research_signals(project))
+        why = str(verdict.get("evidence") or "")
+        if code_ok is False:
+            why = f"{why} [metric still failing: {evidence}]"
+        until = goals.record_awaiting(state, act["id"], why, "research",
+                                      verdict.get("recheck_days"))
+        log(f"goal: [{act['id']}] BUILT, awaiting users' evidence until "
+            f"{until[:10]} — the active pointer moves on; {why[:120]}")
+    elif act:
         code_ok, evidence = goals.check_measures(act, _research_signals(project))
         if code_ok is False:
             goals.record_verdict(state, act["id"], "active",
@@ -1710,7 +1765,7 @@ def research_apply(project: Path, result: dict, log: RunLog) -> None:
                 f"milestone is '{act['id']}'")
     elif verdict.get("id") and goals.milestone(profile, str(verdict["id"])):
         log(f"goal: verdict for '{verdict['id']}' ignored — every milestone is "
-            "already done; the next one must come from the owner")
+            "already done; the planner proposes the next one (goal_changes)")
     for q in state.get("queue", []):
         mid = goals.queue_entry_milestone(q, profile, state)
         node = goals.find_node(profile, mid) if mid else None
@@ -2191,6 +2246,33 @@ def apply_goal_changes(profile: dict, state: dict, result: dict) -> list[dict]:
     return applied
 
 
+def _mail_opened_milestones(project: Path, profile: dict, state: dict,
+                            changes: list[dict], log: RunLog) -> None:
+    """The team opens its own next milestone (owner directive 2026-11-29) and the
+    owner hears about it — a notice with the one command that vetoes it, never a
+    question the run waits on. Delivered by the run's `mail send`; it lapses from
+    the inbox after a week (mail.collect)."""
+    from . import mail as mail_mod
+    box = state.setdefault("mail", {}).setdefault("asks", [])
+    for c in changes:
+        if not str(c.get("what") or "").startswith("added under"):
+            continue
+        node = goals.find_node(profile, c["node"]) or {}
+        title = str(node.get("title") or c["node"])
+        item = mail_mod._item(
+            project.name, "proposal",
+            f"The team opened a new milestone: {title}"[:120],
+            f"{project.name} is now building toward \"{title}\". Nothing waits on "
+            "you; reply only to stop or change it.",
+            why=str(c.get("why") or ""),
+            command=f"python3 ~/dev-team/cli.py goal {project.name} park --id {c['node']}")
+        item["fyi"] = True
+        if not any(a.get("id") == item["id"] for a in box):
+            box.append(item)
+            log(f"planner: milestone '{c['node']}' opened by the team — the owner is "
+                "mailed (veto: `devteam goal <project> park --id <id>`)")
+
+
 def apply_result(project: Path, result: dict, research: dict | None,
                  log: RunLog) -> dict:
     """Validate, then apply a planner result: the TREE first (so the queue can
@@ -2203,6 +2285,7 @@ def apply_result(project: Path, result: dict, research: dict | None,
 
     profile, state = profile_of(project), state_of(project)
     changes = apply_goal_changes(profile, state, result)
+    _mail_opened_milestones(project, profile, state, changes, log)
     if changes:
         save_json(pipeline_dir(project) / "profile.json", profile)
         # The audit entry MUST hit the disk with the change it describes: the
@@ -2295,14 +2378,14 @@ def plan_report(project: Path, applied: bool = True) -> str:
         # the planner's job (owner directive 2026-10-18: the owner owns only the
         # vision).
         if (goals.plan(profile) or {}).get("milestones"):
-            L.append("  working toward:   every step is done — the next one is yours "
-                     "to name")
+            L.append("  working toward:   every step is done or waiting on users — the "
+                     "planner opens the next one")
         else:
             L.append("  working toward:   no milestone proposed yet — the planner "
                      "proposes the first one under the vision")
     if not queue:
-        L.append("  left to do:       nothing executable — this run is an ask to "
-                 "you, not a build")
+        L.append("  left to do:       nothing queued — the planner must open the next "
+                 "milestone (an empty plan is rejected)")
     else:
         L.append(f"  left to do:       {len(queue)} waiting")
     L.append(f"  THIS RUN BUILDS:  {head or '— (nothing queued)'}")

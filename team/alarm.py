@@ -47,6 +47,26 @@ def check(project, log) -> int:
         problems.append("Pipeline has never succeeded while the queue has work remaining. "
                         "Check dev-team/logs/ for failing runs.")
 
+    # STARVATION (owner directive 2026-11-29: "we should never run out of the
+    # work"). The silence check above only watches motion surfaces; an app whose
+    # planner ran dry looked healthy for days (two apps, 2026-11-24..29). No shipped run for MAX_SILENCE_DAYS while nothing
+    # executable is queued is a defect of the team, not a quiet night.
+    shipped = [r.get("date") for r in state.get("runs", [])
+               if r.get("result") == "shipped" and r.get("date")]
+    exec_queued = any(str(q.get("type") or "") in ("motion", "bugfix", "feature")
+                      for q in state.get("queue", []))
+    if shipped and not exec_queued:
+        try:
+            idle = (datetime.now() - datetime.strptime(max(shipped), "%Y-%m-%d")).days
+        except ValueError:
+            idle = 0
+        if idle >= MAX_SILENCE_DAYS:
+            problems.append(
+                f"STARVED: nothing shipped for {idle} days (last: {max(shipped)}) and "
+                "the queue holds no executable work. The planner must open the next "
+                "milestone itself (docs/planning.md \"Never run out of work\") — an "
+                "owner ask is not a plan.")
+
     # A TRAILING streak, not a lifetime count (2026-11-17): the sum used to keep
     # adding every failed run in the ledger's history, so one project with three
     # old billing-blocked attempts alarmed "3 consecutive failed runs" forever —

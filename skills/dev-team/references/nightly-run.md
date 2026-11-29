@@ -72,8 +72,8 @@ commands, in order, with the reasoning and the failure branches.
       executable work (motion/bugfix/feature) whenever any executable entry is queued —
       an investigation is never the handover while code sits behind it, or the release
       ships analysis a user cannot see. Enforced in code (the plan is rejected); an
-      investigation may head the queue only when nothing executable exists, and then its
-      `reason` says so.
+      investigation never heads the queue — a plan always carries executable work
+      (the "never run out of work" gate).
     - **TEST COVERAGE IS RETIRED — INFORMATION ONLY** (owner policy 2026-11-10:
       "get rid of them completely", after the earlier 2026-11-05 coverage gate).
       `signals.coverage` may still be measured over the shipped tree and `status`
@@ -128,8 +128,13 @@ commands, in order, with the reasoning and the failure branches.
      entry, and the gap closes from the task's own `record --note`. This is the
      one shape that satisfies the code-first head, the closure gap and the
      release at once.
-   - If it leaves nothing executable → `devteam alarm` + OWNER ASK, then stop
-     (see the run-outcome contract). No invented work to fill silence.
+   - It cannot leave nothing executable: the planner gate rejects a plan with no
+     motion/bugfix/feature entry (owner directive 2026-11-29: *"we should never
+     run out of the work"*). When the active milestone is built and only waits on
+     users, the planner marks it `met: "awaiting"`, opens the next milestone
+     itself (`goal_changes`, the owner is mailed and can veto) and queues its
+     first task; otherwise it walks the ladder in docs/planning.md "Never run out
+     of work". An owner ask rides WITH that build, never instead of it.
    - `devteam research <project>` is the same engine with a machine-readable
      JSON result (used when a caller wants the queue dict); `plan` adds the
      review block + the page publish.

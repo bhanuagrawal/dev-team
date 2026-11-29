@@ -608,6 +608,17 @@ def _item(project_name: str, source: str, title: str, question: str,
     }
 
 
+def _age_days(at: str | None) -> float:
+    import datetime as _dt
+    try:
+        then = _dt.datetime.fromisoformat(str(at))
+    except (TypeError, ValueError):
+        return 0.0
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=_dt.timezone.utc)
+    return (_dt.datetime.now(_dt.timezone.utc) - then).total_seconds() / 86400
+
+
 def collect(project: Path) -> list[dict]:
     """Every open escalation only the owner can answer, in the owner's words.
 
@@ -632,6 +643,10 @@ def collect(project: Path) -> list[dict]:
     box = state.get("mail") or {}
     for a in box.get("asks") or []:
         if a.get("resolved_at"):
+            continue
+        # A notice (the team opened a milestone) asks nothing; it lapses after a
+        # week instead of sitting in the owner's inbox forever.
+        if a.get("fyi") and _age_days(a.get("at")) > 7:
             continue
         add(_item(project.name, "proposal", a.get("title") or "?", a.get("question") or "",
                   why=a.get("why") or "", command=a.get("command") or "",

@@ -108,9 +108,14 @@ def node_report(profile: dict, state: dict, research: dict | None,
             missing.append(how)
 
     complete = bool(built or children) and kids_complete and not missing
+    # A branch whose remaining measures wait on real users (goals.record_awaiting)
+    # is still a gap — it stays listed — but it is not the next task.
+    waiting = status.get(nid) == "waiting"
+    if waiting and not built and not children:
+        built = True
     return {"id": nid, "title": str(node.get("title") or nid), "kind": kind,
             "built": built, "complete": complete, "evidence": evidence,
-            "missing": missing, "children": len(children)}
+            "missing": missing, "children": len(children), "waiting": waiting}
 
 
 def audit(project: Path, node_id: str | None = None) -> list[dict[str, Any]]:
@@ -150,6 +155,8 @@ def format_audit(rows: list[dict[str, Any]]) -> str:
     for r in rows:
         if r["complete"]:
             mark = "✓ complete  "
+        elif r.get("waiting"):
+            mark = "⏳ WAITING   "
         elif r["built"]:
             mark = "⚠ GAP       "
         else:
@@ -168,7 +175,8 @@ def format_audit(rows: list[dict[str, Any]]) -> str:
             if r["children"]:
                 for m in r["missing"][:3]:
                     lines.append(f"                 · {m[:96]}")
-    open_gaps = [r for r in rows if r["built"] and not r["complete"]]
+    open_gaps = [r for r in rows if r["built"] and not r["complete"]
+                 and not r.get("waiting")]
     lines.append("")
     if open_gaps:
         lines.append(f"  {len(open_gaps)} node(s) look done by exhaustion but have no "

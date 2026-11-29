@@ -141,6 +141,43 @@ NEXT: `devteam tree <project>` to see where today's work sits, then `devteam
 admit` — refused while an earlier sub-goal's number fails; `devteam closure
 <project>` says which "done" is only a list that ran out.
 
+## Never run out of work (owner directive 2026-11-29)
+
+*"How can a company not have something to do with its product … we should never
+run out of the work."* Between 2026-11-24 and 11-29 three of six apps stopped
+shipping (ZenListKMP, FieldCert, Paddle). Four rules combined into a dead end:
+
+1. A blanket "no new domain features without owner sign-off" sentence sat in every
+   planner prompt — inherited from the 2026-10-16 snapshot of the old
+   MindfulLauncher pipeline, never decided per app.
+2. A milestone whose code was all built but whose measures need real users and
+   time (first reviews, a 30-day funnel) could neither close nor be stepped over.
+3. Later goals were locked while an earlier goal's number failed — even when the
+   earlier goal had nothing left to build.
+4. "A build, an owner ask, or both" passed the plan gate, so one question filed
+   once let every later run idle behind it.
+
+What holds now, in code:
+
+| rule | where |
+|---|---|
+| a plan with no motion/bugfix/feature entry is **rejected** — an owner ask rides with a build, never instead of it | `research.validate_plan` |
+| **awaiting evidence**: `milestone_verdict.met: "awaiting"` (+ `recheck_days`, max 14) marks a built milestone ⏳ *waiting*; it keeps its gap, stops holding the active pointer, and is re-judged when the date passes | `goals.record_awaiting`, `goals.status_of`, `closure` |
+| an earlier goal with nothing left to build (done / waiting / parked) no longer locks later goals | `goals.validate_advances` |
+| the planner **opens the next milestone itself** (`goal_changes` add, `status: active`); the owner is mailed a notice with the veto command `devteam goal <project> park --id <id>`; it lapses after 7 days | `research._mail_opened_milestones`, `mail.collect` |
+| no global freeze: features are allowed when they cite a PRODUCT.md clause and serve the active goal; `frozen_paths` and `standing_decisions` still bind | `research_collect` constraints, prompt |
+| **STARVED** alarm: nothing shipped for 2 days while nothing executable is queued | `alarm.check` |
+
+The ladder the planner walks when the active milestone has nothing left:
+fires → the next milestone (under the next goal once the earlier one has nothing
+to build) → evidence work for a waiting measure (instrument it, widen the funnel
+into its gate, an experiment) → P1/P2 UX and competitor gaps, accessibility,
+performance → reliability and tech debt the tree shows.
+
+Rolling it back is the owner's call: revert the commit that introduced this
+section — no profile or state migration is involved (an `awaiting` verdict in
+`goal_log` simply reads as no verdict to older code).
+
 
 ### The product law is a file, and every task cites it
 
