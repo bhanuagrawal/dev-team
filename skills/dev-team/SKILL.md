@@ -269,7 +269,13 @@ A run ends in EXACTLY ONE of these — never in silence:
   work"*): the planner opens it, the owner is mailed and can veto. An ask about
   product work travels WITH a build; it is the run's only outcome only when
   something outside the team blocks every build (red CI the team cannot fix, a
-  missing credential, user WIP in the way). Production promotion is NOT one of them (see the delivery rule above) —
+  missing credential, user WIP in the way). **A blocker is work before it is a
+  question** (owner directive 2026-11-29: *"try to unblock itself"*): a CLI that is
+  missing or signed out, an API to enable, a reader key to create, a property to
+  link, an analytics event the app does not send — the run's step 0b does it with
+  the shell, browser-control, an MCP connector or a code change; only the one
+  step a person must take (a password, a 2FA tap, a card, a legal answer) is
+  mailed. Production promotion is NOT one of them (see the delivery rule above) —
   never ask it, never file it, never arm `devteam autopromote` on your own
   initiative; the one standing form is an owner ask the owner records.
   **The release-candidate call is NOT an owner ask:

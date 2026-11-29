@@ -1234,7 +1234,12 @@ Rules:
        earlier goal has nothing left to build;
     3. evidence work for a waiting measure — make the number reachable or
        readable: instrument an unmeasured step, raise how many users reach a
-       gate (e.g. the review prompt), an experiment on the first minute;
+       gate (e.g. the review prompt), an experiment on the first minute. A GA4
+       event a measure needs that `signals.ga4` does not carry (missing, zero
+       everywhere, or the collector says unwired) is CODE: queue the
+       instrumentation as a feature entry — it needs no sign-off — and never
+       file an owner ask for it. A collector that cannot READ GA4 (no key, no
+       CLI) is not yours to plan around either: the run's unblock step fixes it;
     4. P1/P2 UX findings, competitor features we lack (signals.competitors),
        accessibility, performance and startup time;
     5. reliability and tech debt the source tree shows (error paths, dead code

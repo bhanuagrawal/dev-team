@@ -21,6 +21,31 @@ commands, in order, with the reasoning and the failure branches.
    direction: a missing goal comes back as an ask to
    pass to the owner, never as a vision the team drafted. Run `status` after it;
    the workflow does not start on an un-adapted project.
+0b. **UNBLOCK YOURSELF — before you plan** (owner directive 2026-11-29: *"try to
+   unblock itself … if ga event not present add, analytics integration not setup,
+   use browser/MCP tool to unblock"*). Run `python3 <team>/cli.py doctor <project>`
+   and `python3 <team>/cli.py asks <project>`. Every line doctor prints as
+   `DO IT (agent · <tool>)` and every `asks` item with verdict AGENT or MIXED is a
+   work order for THIS run, not a line for the report. Do them now, in this order,
+   with the tool the review names:
+   - **shell** — install a missing CLI with Homebrew, start a CLI's own web/device
+     sign-in (`gh auth login --web`, `gcloud auth login --no-launch-browser`);
+   - **browser-control** — the owner's own signed-in Chrome: approve that sign-in,
+     enable an API, create a reader key, grant a role, link a property, change a
+     Play Console setting (`browser-control execute '<playwright steps>'`);
+   - **MCP connectors / desktop-use** — whatever this session has that reaches the
+     surface (e.g. a Google Drive, Gmail or console connector; a macOS settings pane);
+   - **code** — a missing or unwired analytics event is not a console trip: emit it
+     from the app, as an executable queue entry (the planner queues it; no
+     sign-off is needed to measure the product).
+   Hard limits: never type a password, a card, identity/tax/bank details, or accept
+   legal terms for the owner; never promote to production; a key file goes to
+   `~/.config/devteam/` with mode 0600 and never into a repository or a log. A step
+   that hits one of those stops there — mail exactly that one step
+   (`devteam mail ask`) and carry on with the run. Re-run `doctor` after each fix:
+   a cleared check is the only proof. Cap the whole step at ~20 minutes so a
+   stubborn console never costs the night's build; what is left is reported with
+   what was tried.
 1. `python3 <team>/cli.py status <project>` — see queue, shipped, last run.
    `status` is read-only and prints `ADAPT NEEDED` when the project lags the
    team (step 0 is the fix — never migrate by hand). It ends with the

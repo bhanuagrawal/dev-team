@@ -49,6 +49,15 @@ TOOLS: dict[str, dict] = {
         "skill_dirs": ("browser-control",),
         "run": "browser-control execute '<playwright steps above>'",
     },
+    # The agent's own shell: always present. Installing a CLI with the machine's
+    # package manager, or starting a CLI's own sign-in, is work, not a chore.
+    "shell": {
+        "label": "the agent's own shell (Homebrew, the CLI's own commands)",
+        "binaries": ("bash", "zsh"),
+        "config_hints": (),
+        "skill_dirs": (),
+        "run": "run the steps above in the run's shell",
+    },
     "desktop-use": {
         "label": "desktop-use (native macOS windows, menus and system dialogs)",
         "binaries": ("peekaboo", "desktop-use", "cliclick"),
@@ -128,6 +137,11 @@ VETO: list[dict] = [
                 "only when asked"),
     },
     {
+        "id": "password",
+        "match": r"\btype (?:the |your )?password\b|\benter (?:the |your )?password\b",
+        "why": "a password is the owner's; no agent types one (it may start the sign-in)",
+    },
+    {
         "id": "payment-instrument",
         "match": r"\bcredit card\b|\bpayment method\b|\bcard on file\b|\bbilling account\b",
         "why": "a payment instrument is the owner's; no agent types a card",
@@ -176,6 +190,76 @@ AUDIT_VERBS: set[str] = {
 # tool rules — most specific first; the first match wins
 # --------------------------------------------------------------------------- #
 RULES: list[dict] = [
+    # SELF-UNBLOCK (owner directive 2026-11-29: "try to unblock itself … use
+    # browser/MCP tool to unblock"). Doctor's standing blockers — a CLI that is
+    # not installed, a CLI that is not signed in, a GA4 reader key — sat for days
+    # as "ASK OWNER" lines because no rule matched them (or matched the wrong one:
+    # "gcloud CLI available" was read as a Firebase console trip).
+    {
+        "id": "cli-sign-in",
+        "tool": "shell",
+        "site": "the CLI's own web sign-in, approved in the owner's browser",
+        # application-default login is NOT this: it is the shared ADC consent
+        # (Google blocks its default client since 2026-11-05) — left to its rule.
+        "match": (r"\b(?:gh|glab)\b.{0,30}\bauth(?:enticated|\s+login)?\b|"
+                  r"\bgcloud auth login\b|\bfirebase login\b|"
+                  r"\bcli (?:is )?not (?:signed|logged) in\b"),
+        "steps": [
+            "install the CLI first if `command -v <cli>` finds nothing "
+            "(`/opt/homebrew/bin/brew install gh` · `brew install --cask google-cloud-sdk`)",
+            "start the CLI's DEVICE / WEB sign-in in the background and read the one-time "
+            "code it prints (gh: `gh auth login --hostname github.com --git-protocol https "
+            "--web`; gcloud: `gcloud auth login --no-launch-browser`)",
+            "open the device page it names in the owner's own signed-in browser "
+            "(browser-control — never a fresh profile), enter the code, press Authorize",
+            "verify with the CLI itself (`gh auth status`, `gcloud auth list`) — never "
+            "call it done from the click",
+            "if the page asks for a password, a 2FA tap or a passkey: stop there and mail "
+            "that one step to the owner (`devteam mail ask`) — never type a password",
+        ],
+        "action": "complete the CLI's own sign-in",
+    },
+    {
+        "id": "cli-install",
+        "tool": "shell",
+        "site": "Homebrew on this machine",
+        "match": (r"\b(?:cli|sdk|binary|command)\b.{0,20}\b(?:available|installed|missing|"
+                  r"not found)\b|\binstall\b.{0,40}\b(?:cli|sdk|tool|binary|package)\b|"
+                  r"command not found"),
+        "steps": [
+            "install it with the machine's package manager — `/opt/homebrew/bin/brew "
+            "install <formula>` (gh → `gh`, gcloud → `--cask google-cloud-sdk`, "
+            "firebase → `firebase-cli`)",
+            "confirm it answers: `<cli> --version`, from the PATH the nightly uses "
+            "(/opt/homebrew/bin first)",
+            "re-run `devteam doctor <project>`: the check clears itself",
+        ],
+        "action": "install the tool and read its version back",
+    },
+    {
+        "id": "ga4-reader-key",
+        "tool": "browser-control",
+        "site": "Google Cloud console + Google Analytics admin",
+        "match": (r"ga4.{0,240}service.account|service.account.{0,240}\b(?:ga4|analytics)\b|"
+                  r"analytics\.readonly"),
+        "steps": [
+            "in the owner's signed-in browser (browser-control), open the Google Cloud "
+            "project that hosts the app's Firebase/Analytics; APIs & Services → Library → "
+            "enable 'Google Analytics Data API'",
+            "IAM & Admin → Service Accounts → reuse or create `devteam-ga4-reader` (no "
+            "project roles needed) → Keys → Add key → JSON",
+            "move the downloaded key to ~/.config/devteam/ga4-reader.json with mode 0600 "
+            "— never into a repository, never pasted into a chat or a log",
+            "analytics.google.com → Admin → the property the ask names → Property access "
+            "management → add the service account's email as Viewer",
+            "declare it: `connections.ga4.key_file` in the project profile (or "
+            "DEVTEAM_GA4_KEY machine-wide), then `devteam research <project>` and read "
+            "the GA4 signal answer",
+            "a password / 2FA prompt on the way is the only owner step: stop there and "
+            "mail it",
+        ],
+        "action": "create the reader key, grant it Viewer, declare it",
+    },
     {
         "id": "play-console",
         "tool": "browser-control",
@@ -289,6 +373,8 @@ def _page(rule: dict, text: str) -> str:
 
 
 def _steps(rule: dict, text: str) -> list[str]:
+    if rule.get("steps"):
+        return list(rule["steps"])
     page = _page(rule, text)
     if rule["tool"] == "browser-control":
         return [
@@ -427,7 +513,9 @@ def review(title: str, how: str = "", profile: dict | None = None,
                                        "label": rule["tool"], "run": ""}
     owner_input = [note for pattern, note in OWNER_INPUT
                    if re.search(pattern, text, re.I)]
-    if rule["id"] == "firebase-analytics":
+    if rule["id"] == "firebase-analytics" and not re.search(
+            r"property\s*(?:id\s*)?[:#]?\s*\d{6,}|properties/\d{6,}|G-[A-Z0-9]{6,}", text, re.I):
+        # only when the ask does not already name the property
         owner_input.append("which analytics property is the app's (or approval to create one)")
     if re.search(_DECISION[0], text, re.I):
         owner_input.append(_DECISION[1])
@@ -543,6 +631,19 @@ def open_items(project: Path, flags: list[dict] | None = None) -> list[dict]:
                                     "is walked; nothing in the code can unblock it"})
     except Exception:
         pass
+    # Doctor's standing blockers (a CLI missing or signed out, a reader key not
+    # declared) are open items like any flag: before 2026-11-29 they were printed
+    # by doctor and seen by nothing else, so `asks` said "no open asks" while the
+    # same blockers sat in every report for days.
+    seen_req: set[str] = set()
+    for agent, rep in (((state.get("doctor") or {}).get("report")) or {}).items():
+        for b in (rep or {}).get("blocked") or []:
+            req = str(b.get("requirement") or "").strip()
+            if not req or req in seen_req:
+                continue
+            seen_req.add(req)
+            rows.append({"source": "doctor", "title": req, "how": b.get("fix") or "",
+                         "benefit": f"unblocks the {agent}"})
     flags = resolve_collector_flags(project, flags)
     for u in flags:
         rows.append({"source": "agent_flag",
@@ -656,6 +757,13 @@ SELFTEST: list[tuple[str, str, dict | None, str, str | None]] = [
      None, "mixed", "browser-control"),
     ("Connect app analytics", "declare profile.connections.ga4 {property: <GA4 property id>}",
      None, "mixed", "browser-control"),
+    # SELF-UNBLOCK (2026-11-29): doctor's standing blockers are agent work.
+    ("gh authenticated", "run: gh auth login", None, "agent", "shell"),
+    ("gcloud CLI available", "install the gcloud SDK (the GA4 collector mints "
+     "service-account tokens through it)", None, "agent", "shell"),
+    ("GA4 property 123456789 answers a report with the declared credential",
+     "declare a GA4 reader service-account key: set $DEVTEAM_GA4_KEY=<path> and add "
+     "its SA as Viewer on property 123456789", None, "agent", "browser-control"),
     ("Approve screen recording", "System Settings → Privacy & Security → Screen Recording → the app",
      None, "agent", "desktop-use"),
     ("Ship it", "promote the release to production when it looks good", None, "owner", None),

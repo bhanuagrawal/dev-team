@@ -3390,7 +3390,16 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         for agent, r in blocked.items():
             for b in r["blocked"]:
                 verdict = asks_mod.review(b["requirement"], b.get("fix", ""), prof)
-                label = "DO IT (agent)" if verdict["verdict"] == "agent" else "ASK OWNER"
+                # Self-unblock (owner directive 2026-11-29): only a verdict with no
+                # machine path reaches the owner. "mixed" is still the agent's job —
+                # it drives, and the owner supplies one named thing at one point.
+                if verdict["verdict"] == "agent":
+                    label = f"DO IT (agent · {verdict.get('tool') or 'local'})"
+                elif verdict["verdict"] == "mixed":
+                    label = (f"DO IT (agent · {verdict.get('tool')}; owner supplies: "
+                             + "; ".join(verdict.get("owner_input") or []) + ")")
+                else:
+                    label = "ASK OWNER"
                 print(f"{label} ({agent}): {b['requirement']} → {b['fix']}")
         print_page(project)
         return 1
