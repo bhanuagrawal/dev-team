@@ -58,7 +58,7 @@ fi
 PEER=""
 for _ in $(seq 1 6); do
   PEER=$("$CLI" -p "Call ListAgents. Copy its ENTIRE raw output verbatim into your reply — every line, including the 'Peer sessions' header and the status after each name." \
-    --model haiku --permission-mode bypassPermissions 2>/dev/null \
+    --model "$(python3 -c 'import sys, pathlib; sys.path.insert(0, str(pathlib.Path.home() / "agentconfig")); from llm_backends import role_model; print(role_model("nothink"))')" --permission-mode bypassPermissions 2>/dev/null \
     | python3 -c '
 import re, sys
 text = sys.stdin.read()
