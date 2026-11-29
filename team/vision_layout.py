@@ -74,6 +74,7 @@ def config() -> dict[str, Any]:
     except Exception:
         pass
     return {
+        "provider": (os.environ.get("VISION_LLM_PROVIDER") or "").strip(),
         "base_url": (os.environ.get("VISION_LLM_BASE_URL")
                      or os.environ.get("LLM_BASE_URL") or "").rstrip("/"),
         "model": os.environ.get("VISION_LLM_MODEL") or os.environ.get("LLM_MODEL") or "",
@@ -87,7 +88,68 @@ def _data_uri(png: Path) -> str:
     return "data:image/png;base64," + base64.b64encode(png.read_bytes()).decode()
 
 
+def _claude_vision_via_sdk_venv(cfg: dict[str, Any], prompt: str, png: Path) -> str:
+    """Nightly runs on system python (no SDK); run the SDK call in an app venv.
+
+    Reversible by design: this branch only exists for `VISION_LLM_PROVIDER=claude-sub`.
+    Switching vision back to an HTTP provider skips it entirely.
+    """
+    import sys
+    import tempfile
+
+    python = None
+    candidates = [sys.executable] + [str(p) for p in
+                                     sorted(Path.home().glob("*/.venv*/bin/python"))]
+    for cand in candidates:
+        try:
+            probe = subprocess.run([cand, "-c", "import claude_agent_sdk"],
+                                   capture_output=True, timeout=15)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if probe.returncode == 0:
+            python = cand
+            break
+    if not python:
+        raise SystemExit("claude_agent_sdk nahi mila (claude-sub vision ke liye chahiye)")
+
+    script = (
+        "import sys, json, pathlib; "
+        "sys.path[:0] = [str(pathlib.Path.home() / 'dev-team'), "
+        "               str(pathlib.Path.home() / 'agentconfig')]; "
+        "from team.vision_layout import _call; "
+        "pathlib.Path(sys.argv[4]).write_text("
+        "_call(json.loads(sys.argv[1]), sys.argv[2], pathlib.Path(sys.argv[3])))"
+    )
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as fh:
+        out = Path(fh.name)
+    try:
+        proc = subprocess.run(
+            [python, "-c", script, json.dumps(cfg), prompt, str(png), str(out)],
+            capture_output=True, text=True, timeout=300)
+        if proc.returncode != 0:
+            raise SystemExit("claude vision failed: "
+                             + (proc.stderr.strip()[-400:] or proc.stdout.strip()[-400:]))
+        return out.read_text()
+    finally:
+        out.unlink(missing_ok=True)
+
+
 def _call(cfg: dict[str, Any], prompt: str, png: Path, timeout: int = 240) -> str:
+    if cfg["provider"] == "claude-sub":
+        # Same Claude Pro login as the text backends: the SDK sends the image
+        # as an Anthropic content block, so no base URL / key / HTTP proxy.
+        try:
+            from llm_backends import get_chat, ask_vision_sync
+        except ImportError:
+            import sys
+            sys.path.insert(0, str(Path.home() / "agentconfig"))
+            from llm_backends import get_chat, ask_vision_sync
+        try:
+            import claude_agent_sdk  # noqa: F401  (nightly/system python may lack it)
+        except ImportError:
+            return _claude_vision_via_sdk_venv(cfg, prompt, png)
+        chat = get_chat("llm", backend="claude-sub", model=cfg["model"] or None)
+        return ask_vision_sync(chat, prompt, png).text
     if not cfg["base_url"] or not cfg["model"] or not cfg["key"]:
         raise SystemExit(
             "no vision model configured: set VISION_LLM_BASE_URL, VISION_LLM_MODEL and "
