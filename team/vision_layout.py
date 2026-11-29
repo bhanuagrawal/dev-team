@@ -88,6 +88,12 @@ def _data_uri(png: Path) -> str:
     return "data:image/png;base64," + base64.b64encode(png.read_bytes()).decode()
 
 
+# $HOME folders a venv never lives in, and that block a headless scan: macOS
+# guards these behind a privacy (TCC) prompt.
+_NEVER_SCAN = frozenset({"Library", "Applications", "Desktop", "Documents",
+                         "Downloads", "Movies", "Music", "Pictures", "Public"})
+
+
 def _claude_vision_via_sdk_venv(cfg: dict[str, Any], prompt: str, png: Path) -> str:
     """Nightly runs on system python (no SDK); run the SDK call in an app venv.
 
@@ -98,9 +104,43 @@ def _claude_vision_via_sdk_venv(cfg: dict[str, Any], prompt: str, png: Path) -> 
     import tempfile
 
     python = None
-    candidates = [sys.executable] + [str(p) for p in
-                                     sorted(Path.home().glob("*/.venv*/bin/python"))]
-    for cand in candidates:
+    cache = Path.home() / ".cache" / "devteam" / "sdk-python"
+
+    def _candidates():
+        # Lazily, cheapest first. `Path.home().glob("*/.venv*/...")` scanned
+        # every top-level folder of $HOME up front, including a symlinked cloud
+        # mount (~/Google Drive), and a ux-flow walk hung there for 25 minutes
+        # before its first vision call (2026-11-29). Symlinks and the macOS
+        # privacy-protected folders are never scanned: opening ~/Documents from a
+        # headless process waits on a permission prompt nobody can click. The
+        # answer is cached.
+        env = os.environ.get("DEVTEAM_SDK_PYTHON", "").strip()
+        if env:
+            yield env
+        if cache.is_file():
+            yield cache.read_text().strip()
+        yield sys.executable
+        home = Path.home()
+        try:
+            entries = sorted(os.scandir(home), key=lambda e: e.name)
+        except OSError:
+            return
+        for entry in entries:
+            if entry.name.startswith(".") or entry.name in _NEVER_SCAN:
+                continue
+            try:
+                if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                    continue
+                for venv in sorted(Path(entry.path).glob(".venv*")):
+                    py = venv / "bin" / "python"
+                    if py.is_file():
+                        yield str(py)
+            except OSError:
+                continue
+
+    for cand in _candidates():
+        if not cand:
+            continue
         try:
             probe = subprocess.run([cand, "-c", "import claude_agent_sdk"],
                                    capture_output=True, timeout=15)
@@ -108,6 +148,11 @@ def _claude_vision_via_sdk_venv(cfg: dict[str, Any], prompt: str, png: Path) -> 
             continue
         if probe.returncode == 0:
             python = cand
+            try:
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                cache.write_text(cand)
+            except OSError:
+                pass
             break
     if not python:
         raise SystemExit("claude_agent_sdk nahi mila (claude-sub vision ke liye chahiye)")
