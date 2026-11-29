@@ -5115,7 +5115,7 @@ def cmd_autopromote(args: argparse.Namespace) -> int:
         prod = res.get("production_before") or {}
         print(f"AUTOPROMOTE: WEEKLY — production v{prod.get('version') or '?'} last changed "
               f"{prod.get('date') or '?'} ({prod.get('days')} days ago); the owner's "
-              f"weekly rule promotes v{res.get('version')}")
+              f"weekly rule promotes v{res.get('version') or '?'}")
     if status == "not-provisioned":
         print(f"AUTOPROMOTE: not provisioned — {res.get('error')}")
         return 1

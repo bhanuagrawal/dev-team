@@ -406,6 +406,9 @@ def run(project: Path, *, version: str = "", yes: bool = False,
                 f"{verb} v{target}")
         result = promote(project, target, requested_by=due["requested_by"],
                          notes_file=None, dry_run=not yes, log=say)
+        # An ERROR/refused result from promote() names no version; the banner
+        # then read "the weekly rule promotes vNone" (2026-11-29/30, every app).
+        result.setdefault("version", target)
         result["rule"] = "critical" if due is critical else "weekly"
         result["production_before"] = due.get("production") or {}
         if due is critical:

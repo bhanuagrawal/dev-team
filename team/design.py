@@ -949,10 +949,18 @@ def compile_stitch_screen_prompt(
 
     if spec:
         screen_title = spec.get("title", f"{name} - {screen_type}")
+        # The no-CTA fallback line names the surface; a spec without `ctas` used to
+        # crash here with an unbound `label` (2026-11-30).
+        label = str(screen_title).strip()
         context_desc = spec.get("context", vision)
         layout_zones = list(spec.get("zones") or [])
         ctas = list(spec.get("ctas") or [])
-        telemetry = dict(spec.get("telemetry") or {})
+        # `telemetry` is a {label: value} map; a string or list in a hand-written
+        # spec used to raise "dictionary update sequence" instead of being read.
+        raw_tel = spec.get("telemetry") or {}
+        telemetry = (dict(raw_tel) if isinstance(raw_tel, dict)
+                     else {f"copy {i + 1}": str(v) for i, v in enumerate(
+                         raw_tel if isinstance(raw_tel, list) else [raw_tel])})
         aesthetic = spec.get("aesthetic", arch["aesthetic"])
     else:
         aesthetic = arch["aesthetic"]
