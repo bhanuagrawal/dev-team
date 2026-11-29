@@ -59,7 +59,10 @@ print(cfg.get('roles', {}).get('orchestrator', {}).get('model', ''))
   esac
 fi
 
-if [ -z "$MODEL" ]; then
+# MODEL is only required by the OpenCode branch below. The Claude-subscription
+# branch uses its own model alias (CLAUDE_MODEL), so an empty MODEL is not fatal
+# when the backend has been switched to Claude.
+if [ "${LLM_BACKEND:-}" != "claude-sub" ] && [ -z "$MODEL" ]; then
   echo "ERROR: no orchestrator model resolved (check agentconfig env)" >> "$TEAM/logs/launchd.log"
   rm -rf "$LOCK"
   exit 1
@@ -87,7 +90,19 @@ run_capped() {
   return $rc
 }
 
-run_capped 5400 opencode run --title "dev-team $PROJECT $(date +%F)" --model "$MODEL" --auto "$PROMPT"
+# ONE composition root for the orchestrator: agentconfig publishes LLM_BACKEND.
+# `claude-sub` runs the bundled Claude CLI headlessly on the Claude Pro login
+# (no API key, Opus/Sonnet/Haiku by role); anything else keeps OpenCode Go.
+# Swapping back next month is one env change in agentconfig, not a code rewrite.
+CLAUDE_CLI="${CLAUDE_CLI:-$HOME/Generic/.venv-opencode-go-test/lib/python3.15/site-packages/claude_agent_sdk/_bundled/claude}"
+if [ "${LLM_BACKEND:-}" = "claude-sub" ]; then
+  CLAUDE_MODEL="${CLAUDE_MODEL:-${CLAUDE_ORCHESTRATOR_MODEL:-opus}}"
+  echo "=== orchestrator: claude-sub (model $CLAUDE_MODEL) ===" >> "$TEAM/logs/launchd.log"
+  run_capped 5400 "$CLAUDE_CLI" -p "Use the dev-team skill. $PROMPT" \
+    --model "$CLAUDE_MODEL" --permission-mode bypassPermissions
+else
+  run_capped 5400 opencode run --title "dev-team $PROJECT $(date +%F)" --model "$MODEL" --auto "$PROMPT"
+fi
 RC=$?
 if [ $RC -ne 0 ]; then
   echo "=== orchestrator exited rc=$RC ===" >> "$TEAM/logs/launchd.log"
