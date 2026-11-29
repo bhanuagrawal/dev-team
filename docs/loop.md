@@ -229,6 +229,50 @@ last saw, carries that judgement (its findings stay open) and costs no call at
 all. Different screens are judged again. Credentials are saved as the field
 they fill, never as a value.
 
+## Watching a nightly run — one session per app, and the way back to OpenCode
+
+The six nightly runs (launchd `com.devteam.nightly.<app>` → `scripts/nightly.sh
+<App>`) pick their host from **one** variable, `LLM_BACKEND`, published by
+agentconfig (`~/agentconfig/select.json` → `python3 ~/agentconfig/llmctl.py render`):
+
+| `LLM_BACKEND` | `DEVTEAM_RC_MODE` | what you see |
+|---|---|---|
+| `claude-sub` | `session` (default) | each run is its own background Remote Control session, **`dev-team <App> <date>`**, in claude.ai/code and the Claude mobile app (owner, 2026-11-29: *"I would like a experience where I see a session of each workflow run in claude like i used to be in opencode"*) |
+| `claude-sub` | `peer` | the old single shared session (`scripts/rc-server.sh`, `.pipeline/rc-peer.json`) — every app in one conversation |
+| `claude-sub` | `0` | headless `claude -p`; nothing to watch |
+| anything else | — | **OpenCode**: `opencode run --title "dev-team <App> <date>"`, a session per run in OpenCode, exactly as before Claude |
+
+How the `session` mode behaves:
+- started with `claude --bg --remote-control "<name>" -n "<name>"
+  --permission-mode bypassPermissions "<prompt>"`; `logs/launchd.log` records the
+  short id and the session URL (`=== session URL: … ===`).
+- finished when the run touches `logs/rc-done-<App>-<date>.flag`, or the
+  session's turn has ended (`claude agents --json` → `state: done`) for three
+  polls; the 90-minute watchdog stops it. Then emulator teardown, autopromote,
+  alarm and mail run as always.
+- the session stays alive after the run so it can be read and steered from the
+  phone; the **next** run of the same app stops it (the transcript stays).
+- if the session cannot start, the night still runs headless and the log says
+  `session start failed`.
+- needs `"skipDangerousModePermissionPrompt": true` in `~/.claude/settings.json`
+  (the one-time bypass-mode acceptance; set 2026-11-29) — without it `--bg`
+  refuses bypass mode and every night falls back to headless.
+
+**Switching back to OpenCode** (nothing in this repo changes):
+
+```bash
+# ~/agentconfig/select.json: "backend": "openai-compat"   (was "claude-sub")
+python3 ~/agentconfig/llmctl.py render   # live-checks, rewrites agentconfig.env, publishes to launchd
+launchctl getenv LLM_BACKEND         # must no longer print claude-sub
+```
+
+The next nightly takes the OpenCode branch (`OPENCODE_ORCHESTRATOR_*` model from
+agentconfig) and you watch it in OpenCode as before. Optional tidy-up, only once
+you are sure: `launchctl bootout gui/$(id -u)
+~/Library/LaunchAgents/com.devteam.rc-server.plist` stops the shared
+Remote Control session (it serves only `peer` mode). Coming back to Claude is
+the same two commands with `"claude-sub"`.
+
 ## Done means
 
 `verify` PASS (which includes the mandatory **ux-flow audit**: the change you
