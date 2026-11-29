@@ -1807,7 +1807,17 @@ def capability_upgrades(signals: dict, profile: dict, project: Path | None = Non
     up: list[dict] = []
     ga4 = signals.get("ga4", {})
     ga4c = (profile.get("connections") or {}).get("ga4") or {}
-    if ga4.get("status") != "ok" or ga4.get("new_users_7d") is None:
+    try:
+        from . import analytics as _an
+        analytics_off = _an.mode(profile) == "none"
+    except Exception:
+        analytics_off = False
+    if analytics_off:
+        # The product law forbids analytics (profile.analytics.mode 'none',
+        # naming its clause). Asking to connect GA4 would ask the owner to
+        # break their own law — and `asks` relayed it as agent work.
+        pass
+    elif ga4.get("status") != "ok" or ga4.get("new_users_7d") is None:
         up.append({
             "id": "analytics",
             "title": "Connect app analytics (GA4 / Firebase)",
