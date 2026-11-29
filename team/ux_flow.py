@@ -91,8 +91,7 @@ Already done: {history}
 Already filled: {filled}
 {screen}
 {credentials}
-The screenshot IS the current screen. The list below is what is tappable on it
-(read from the app's accessibility tree — tap by INDEX, never invent a place).
+{seeing}
 
 Tappable:
 {targets}
@@ -126,14 +125,7 @@ Choose the SINGLE next action that moves a real user closest to the goal:
 
 Never repeat an action that already did nothing on this screen. Never tap a
 destructive or payment control.
-
-ALSO, while you are here: when THIS screen made you hesitate — a label you had to
-guess, something that looked broken, a wait that felt wrong, a screen that felt
-unfinished — add one short line in the first person as "reaction" (see the shape
-below). Only when it is true; omit it when the step was obvious. This is the note
-a person would say out loud as they go, and it is read at the exact step it
-happened instead of being reconstructed later.
-
+{reaction}
 Reply with JSON only, no prose, no code fences:
   {{"action": "tap", "index": 2, "why": "one short line",
     "reaction": {{"line": "one short line, first person", "kind": "confusing|broken|slow|good"}}}}
@@ -147,6 +139,30 @@ Reply with JSON only, no prose, no code fences:
   {{"action": "back", "why": "one short line"}}
   {{"action": "done", "why": "what proves the goal is reached"}}
   {{"action": "stuck", "why": "what a person would be unable to do here"}}
+"""
+
+# What the model is told it is looking at. With a screenshot, the picture is the
+# screen; without one (the cheap, text-first step), the screen's own words are.
+SEEING_IMAGE = """The screenshot IS the current screen. The list below is what is tappable on it
+(read from the app's accessibility tree — tap by INDEX, never invent a place)."""
+
+SEEING_TEXT = """No screenshot this step: the screen is described by its own words, read from
+the app's accessibility tree, top to bottom:
+{words}
+The list below is what is tappable on it — tap by INDEX, never invent a place.
+If these words are not enough to choose safely (a picture, a canvas, a layout you
+would need to SEE), answer {{"action": "look", "why": "one short line"}} and you
+will be shown the screenshot."""
+
+# Only asked for when the model SEES the screen: a reaction to a picture it was not
+# shown would be invented. The judge still reacts to every frame afterwards.
+REACTION_ASK = """
+ALSO, while you are here: when THIS screen made you hesitate — a label you had to
+guess, something that looked broken, a wait that felt wrong, a screen that felt
+unfinished — add one short line in the first person as "reaction" (see the shape
+below). Only when it is true; omit it when the step was obvious. This is the note
+a person would say out loud as they go, and it is read at the exact step it
+happened instead of being reconstructed later.
 """
 
 JUDGE_PROMPT = """You just watched a first-time user try ONE journey in a mobile app.
@@ -702,11 +718,159 @@ def _window_title(serial: str, pkg: str) -> str:
     return ""
 
 
-def _ask(cfg, prompt: str, png: Path) -> dict:
-    """One vision decision. A model failure is loud, never a silent guess."""
+def _ask(cfg, prompt: str, png: Path | None, calls: list | None = None, *,
+         step: int = 0, purpose: str = "", width: int = 0) -> dict:
+    """One model decision. A model failure is loud, never a silent guess.
+
+    `png=None` asks without a picture. `width` shrinks the picture the model gets
+    (the full-size frame stays on disk as evidence). Every call is appended to
+    `calls` with what it cost, so a walk reports its own bill.
+    """
     from . import vision_layout
-    raw = vision_layout._call(cfg, prompt, png)
+    image, mime, tmp = (vision_layout.shrink(png, width) if png else (None, "", None))
+    try:
+        raw, meta = vision_layout.ask(cfg, prompt, image, mime=mime or "image/png")
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+    if calls is not None:
+        calls.append({**meta, "step": step, "purpose": purpose})
     return vision_layout._json_block(raw)
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(str(os.environ.get(name) or default).strip())
+    except ValueError:
+        return default
+
+
+def _cost(calls: list[dict]) -> dict:
+    """The walk's bill, from its own call log."""
+    by_role: dict[str, int] = {}
+    for c in calls:
+        key = f"{c.get('role') or 'default'}:{c.get('model') or '?'}"
+        by_role[key] = by_role.get(key, 0) + 1
+    return {
+        "calls": len(calls),
+        "image_calls": sum(1 for c in calls if c.get("image_bytes")),
+        "text_calls": sum(1 for c in calls if not c.get("image_bytes")),
+        "by_model": by_role,
+        "est_in": sum(int(c.get("est_in") or 0) for c in calls),
+        "out": sum(int(c.get("out") or 0) for c in calls),
+        "ms": sum(int(c.get("ms") or 0) for c in calls),
+    }
+
+
+# --------------------------------------------------------------------------- #
+# replay: a journey that passed is walked again from its own path, no model
+# --------------------------------------------------------------------------- #
+PATH_FILE = "path.json"
+# How alike a replayed screen must read to the one the judge last saw before
+# its judgement is carried instead of asked again (share of stable words).
+CARRY_SIMILARITY = 0.9
+# How much of the saved goal screen must be back before a replay calls it done.
+DONE_SIMILARITY = 0.7
+
+
+def _norm(text: str) -> str:
+    return " ".join(str(text or "").split()).lower()
+
+
+def _stable(texts: list[str]) -> set[str]:
+    """The words of a screen that describe the UI, not today's data: anything
+    with a digit (a count, a time, a version) changes run to run and is dropped."""
+    return {_norm(t)[:120] for t in texts or []
+            if _norm(t) and len(_norm(t)) > 1 and not re.search(r"\d", t)}
+
+
+def _likeness(a: set[str], b: set[str]) -> float:
+    if not a and not b:
+        return 1.0
+    return len(a & b) / max(1, len(a | b))
+
+
+def _goal_key(flow: dict) -> str:
+    return hashlib.sha1(str(flow.get("goal") or "").encode()).hexdigest()[:12]
+
+
+def load_path(out_dir: Path, flow: dict) -> dict | None:
+    """The saved path of this journey, if it is still the same journey."""
+    try:
+        data = json.loads((out_dir / PATH_FILE).read_text())
+    except (OSError, ValueError):
+        return None
+    if data.get("goal_key") != _goal_key(flow) or not data.get("steps"):
+        return None
+    return data
+
+
+def _save_path(out_dir: Path, flow: dict, steps: list[dict],
+               seen_texts: dict[int, list[str]], verdict: dict, commit: str,
+               frames: dict[int, set[str]] | None = None) -> bool:
+    """Keep the path a JUDGED walk took to its goal, so the next walk can replay it.
+
+    Only steps that moved the journey are kept, by the control's LABEL (an index
+    shifts when a list grows); credentials are kept as the field they fill, never
+    as a value. A path with an unlabelled tap cannot be replayed and is not saved.
+    """
+    kept = []
+    for entry in steps:
+        rep = entry.get("replay")
+        if not rep:
+            continue
+        if rep.get("action") == "tap" and not str(rep.get("label") or "").strip():
+            return False
+        n = int(entry.get("n") or 0)
+        kept.append({**rep,
+                     "texts": sorted(_stable(entry.get("texts") or
+                                             seen_texts.get(n, [])))[:120],
+                     # The screen as it stood when it was photographed: what the
+                     # judge saw. Unlike `texts` (everything that flickered past
+                     # while the model thought), it does not depend on how long a
+                     # step took, so a fast replay can be compared with it.
+                     "frame": sorted((frames or {}).get(n) or [])[:120]})
+    if not kept or kept[-1].get("action") != "done":
+        return False
+    (out_dir / PATH_FILE).write_text(json.dumps({
+        "flow": str(flow.get("id")), "goal_key": _goal_key(flow), "commit": commit,
+        "saved_at": now_iso(), "steps": kept,
+        # What the judge said about THESE screens: carried to a replay that shows
+        # the same screens again, instead of asking the same question twice.
+        "judgement": {k: verdict.get(k) for k in
+                      ("verdict", "reactions", "defects", "premium", "goal_reached")},
+    }, indent=2) + "\n")
+    return True
+
+
+def _replay_decision(planned: dict, targets: list[dict], texts: list[str],
+                     flow: dict, saved_done: list[str]) -> dict | None:
+    """The saved step, placed on THIS screen — or None when the screen differs."""
+    action = planned.get("action")
+    if action == "tap":
+        want = _norm(planned.get("label"))
+        for i, t in enumerate(targets):
+            if _norm(t.get("label")) == want:
+                return {"action": "tap", "index": i, "why": "replayed"}
+        return None
+    if action == "type":
+        want = _norm(planned.get("label"))
+        idx = next((i for i, t in enumerate(targets)
+                    if want and _norm(t.get("label")) == want), None)
+        return {"action": "type", "field": planned.get("field") or "",
+                "text": planned.get("text") or "", "index": idx, "why": "replayed"}
+    if action == "done":
+        asserted = [_norm(x) for x in (flow.get("assert_text") or []) if _norm(x)]
+        blob = "\n".join(_norm(t) for t in texts)
+        if asserted:
+            ok = all(a in blob for a in asserted)
+        else:
+            want = set(saved_done)
+            ok = bool(want) and len(want & _stable(texts)) / len(want) >= DONE_SIMILARITY
+        return {"action": "done", "why": "replayed: the goal screen is back"} if ok else None
+    if action in ("scroll", "wait", "submit", "back"):
+        return {**{k: v for k, v in planned.items() if k != "texts"}, "why": "replayed"}
+    return None
 
 
 def _sheet(stills: list[Path], out: Path) -> Path | None:
@@ -757,7 +921,7 @@ def _deterministic_decision(flow: dict, texts: list[str], step: int) -> dict:
 
 def audit_flow(project: Path, flow: dict, serial: str, log=None,
                max_steps: int | None = None, via: str = "api",
-               commit: str = "") -> dict:
+               commit: str = "", replay: bool = True) -> dict:
     """Drive one goal-declared journey and judge what a person would hit."""
     from . import ux_video, vision_layout
 
@@ -768,12 +932,20 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
     deadline = time.monotonic() + int(flow.get("seconds") or DEFAULT_SECONDS)
     pkg = ux_video.package_name(project)
     app = flow.get("app") or project.name
-    cfg = vision_layout.config()
+    # Two jobs, two models: choosing the next control is cheap work, judging the
+    # journey is not (each falls back to VISION_LLM_MODEL until set).
+    nav_cfg = vision_layout.config("nav")
+    judge_cfg = vision_layout.config("judge")
+    nav_width = _env_int("VISION_NAV_IMAGE_WIDTH", 540)
+    judge_width = _env_int("VISION_JUDGE_IMAGE_WIDTH", 0)
+    text_first = (os.environ.get("VISION_NAV_MODE") or "text-first").strip().lower() != "image"
+    replay = replay and (os.environ.get("DEVTEAM_UX_REPLAY") or "1").strip() != "0"
 
     out_dir = run_dir(project) / _slug(fid)
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in out_dir.glob("step-*.png"):
         old.unlink()
+    saved = load_path(out_dir, flow) if replay and via != "deterministic" else None
 
     ux_video._wake(serial)
     _adb(serial, ["logcat", "-b", "crash", "-c"], timeout=30)
@@ -836,7 +1008,17 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
     tried: dict[str, set[str]] = {}
     filled: set[str] = set()
     frame_digests: list[str] = []
-    model_calls = 0
+    calls: list[dict] = []
+    replaying = saved is not None
+    cursor = replayed = marked = 0
+    frames: dict[int, set[str]] = {}
+    diverged_at: int | None = None
+    likeness_min = 1.0
+    from_replay = False
+    if replaying and log:
+        log(f"~ ux-flow: '{fid}' replays its saved path ({len(saved['steps'])} step(s), "
+            f"saved {str(saved.get('saved_at'))[:10]}) — the model steps in only "
+            "where the screen differs")
     step_no = 0
     live_reactions: list[dict] = []
     seen_texts: dict[int, list[str]] = {}
@@ -849,6 +1031,17 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
 
     for step in range(1, cap + 1):
         step_no = step
+        for entry in steps[marked:]:
+            entry["replayed"] = from_replay
+        marked = len(steps)
+        if replaying and steps and steps[-1].get("replayed") and (
+                steps[-1].get("dead") or "did not" in str(steps[-1].get("then"))
+                or str(steps[-1].get("did") or "").startswith("could not")):
+            # The saved step ran and did nothing this time: the app moved on.
+            replaying, diverged_at = False, step - 1
+            if log:
+                log(f"~ ux-flow: '{fid}' replay diverged at step {step - 1} "
+                    "(the saved step had no effect) — the model takes over")
         if time.monotonic() > deadline:
             outcome, reason = "timeout", f"the {int(flow.get('seconds') or DEFAULT_SECONDS)}s cap was reached"
             break
@@ -877,6 +1070,7 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
                 outcome, reason = "crashed", crash
                 break
         xml = ux_video._ui_xml(serial)
+        frames[step] = _stable(_screen_texts(xml, pkg))
         targets = tappables(xml, pkg)
         in_picker = False
         if not targets:
@@ -926,21 +1120,71 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
         if in_picker:
             screen_line += ("\nThe app's SYSTEM FILE PICKER is open on top of it — this "
                             "list is the chooser's own, so tap the file the goal names.")
-        prompt = DECIDE_PROMPT.format(
-            app=app, flow=fid, goal=goal, step=step, max_steps=cap,
-            history=history, filled=(", ".join(sorted(filled)) or "(none yet)"),
-            screen=screen_line,
-            credentials=credentials,
-            targets=_label_list(targets), dead=dead_line)
-        model_calls += 1
+        words = ("\n".join(f"  {t}" for t in seen_texts.get(step, [])[:120])
+                 or "  (the screen exposes no words)")
+
+        def _prompt(with_image: bool) -> str:
+            return DECIDE_PROMPT.format(
+                app=app, flow=fid, goal=goal, step=step, max_steps=cap,
+                history=history, filled=(", ".join(sorted(filled)) or "(none yet)"),
+                screen=screen_line,
+                credentials=credentials,
+                seeing=(SEEING_IMAGE if with_image else SEEING_TEXT.format(words=words)),
+                reaction=(REACTION_ASK if with_image else ""),
+                targets=_label_list(targets), dead=dead_line)
+
+        # 1) REPLAY: the path a judged walk took, placed on this screen by label.
+        decision = None
+        from_replay = False
+        if replaying:
+            planned = saved["steps"][cursor] if cursor < len(saved["steps"]) else None
+            if planned is not None:
+                likeness_min = min(likeness_min, _likeness(
+                    set(planned.get("frame") or planned.get("texts") or []),
+                    frames.get(step) if planned.get("frame") else
+                    _stable(seen_texts.get(step, []))))
+                decision = _replay_decision(planned, targets, seen_texts.get(step, []),
+                                            flow, saved["steps"][-1].get("texts") or [])
+            if decision is None:
+                replaying, diverged_at = False, step
+                if log:
+                    log(f"~ ux-flow: '{fid}' replay diverged at step {step} "
+                        f"({(planned or {}).get('action', 'path ended')} "
+                        f"{(planned or {}).get('label') or ''}".rstrip()
+                        + " not found on this screen) — the model takes over")
+            else:
+                from_replay = True
+                cursor += 1
+                replayed += 1
         stop = threading.Event()
         watcher = threading.Thread(target=_watch_screen,
                                    args=(serial, pkg, seen_texts[step], stop),
                                    daemon=True)
         watcher.start()
         try:
-            decision = (_deterministic_decision(flow, seen_texts[step], step)
-                        if via == "deterministic" else _ask(cfg, prompt, still))
+            if decision is not None:
+                pass
+            elif via == "deterministic":
+                decision = _deterministic_decision(flow, seen_texts[step], step)
+            else:
+                # 2) TEXT FIRST: a screen whose controls are named is chosen from
+                # its words alone. A step that needs the picture says "look", and
+                # the two verdicts that end a walk (done, stuck) are always
+                # confirmed with eyes.
+                labelled = sum(1 for t in targets if str(t.get("label") or "").strip())
+                if text_first and not in_picker and labelled >= 3:
+                    try:
+                        decision = _ask(nav_cfg, _prompt(False), None, calls,
+                                        step=step, purpose="nav-text")
+                    except SystemExit:
+                        decision = None
+                    if decision is not None and str(decision.get("action") or "").strip(
+                            ).lower() in ("look", "stuck", "ask", "done"):
+                        decision = None
+                # 3) WITH EYES: the (shrunk) screenshot.
+                if decision is None:
+                    decision = _ask(nav_cfg, _prompt(True), still, calls,
+                                    step=step, purpose="nav-image", width=nav_width)
         finally:
             stop.set()
             watcher.join(timeout=6)
@@ -964,7 +1208,8 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
         if action == "done":
             outcome, reason = "done", str(decision.get("why") or "")
             steps.append({"n": step, "did": "reached the goal", "then": reason,
-                          "screen": screen, "action": "done"})
+                          "screen": screen, "action": "done",
+                          "replay": {"action": "done"}})
             break
         if action in ("stuck", "ask"):
             # A wall is not a defect: with no credentials the agent cannot sign in,
@@ -996,7 +1241,8 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
             time.sleep(seconds)
             steps.append({"n": step, "did": f"waited {seconds:.0f}s",
                           "then": "let the screen finish on its own",
-                          "screen": screen, "action": "wait"})
+                          "screen": screen, "action": "wait",
+                          "replay": {"action": "wait", "seconds": seconds}})
             continue
 
         if action == "scroll":
@@ -1012,7 +1258,8 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
             time.sleep(0.9)
             steps.append({"n": step, "did": f"scrolled {direction}",
                           "then": "the screen moved", "screen": screen,
-                          "action": "scroll"})
+                          "action": "scroll",
+                          "replay": {"action": "scroll", "direction": direction}})
             continue
 
         if action == "submit":
@@ -1024,14 +1271,15 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
             time.sleep(1.6)
             steps.append({"n": step, "did": "pressed the keyboard's search key",
                           "then": "the field submitted", "screen": screen,
-                          "action": "submit"})
+                          "action": "submit", "replay": {"action": "submit"}})
             continue
 
         if action == "back":
             _adb(serial, ["shell", "input", "keyevent", "4"], timeout=30)
             time.sleep(1.0)
             steps.append({"n": step, "did": "pressed back", "then": "left the screen",
-                          "screen": screen, "action": "back"})
+                          "screen": screen, "action": "back",
+                          "replay": {"action": "back"}})
             continue
         if action == "type":
             typed += 1
@@ -1075,6 +1323,9 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
                                          "screen": screen})
                             _adb(serial, ["shell", "input", "keyevent", "4"], timeout=30)
                         else:
+                            steps[-1]["replay"] = {"action": "type", "field": field,
+                                                   "text": literal,
+                                                   "label": opener["label"]}
                             filled.add(f"text@{maybe}")
                             _adb(serial, ["shell", "input", "keyevent", "4"], timeout=30)
                         continue
@@ -1137,6 +1388,10 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
             if not typed:
                 dead.append({"step": step, "label": target["label"],
                              "screen": screen})
+            else:
+                # A credential is kept as the FIELD it fills, never its value.
+                steps[-1]["replay"] = {"action": "type", "field": field,
+                                       "text": literal, "label": target["label"]}
             filled.add(role)
             # The keyboard covers the submit control on a 6.4" phone; close it so the
             # next decision sees the screen a person would see after typing.
@@ -1166,6 +1421,8 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
                            else "the screen changed")),
                  "screen": screen, "action": "tap", "label": target["label"],
                  "dead": is_dead}
+        if not is_dead:
+            entry["replay"] = {"action": "tap", "label": target["label"]}
         steps.append(entry)
         if is_dead:
             dead.append({"step": step, "label": target["label"], "screen": screen})
@@ -1176,6 +1433,8 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
             outcome, reason = "crashed", after_crash
             break
 
+    for entry in steps[marked:]:
+        entry["replayed"] = from_replay
     if outcome == "budget":
         reason = f"{cap} step(s) used without reaching the goal"
     _write_record(project, {"flow": fid, "step": len(steps), "state": "judging",
@@ -1185,6 +1444,7 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
     sheet_path = _sheet(stills, out_dir / f"{_slug(fid)}-trajectory.png")
     verdict = {"goal_reached": outcome == "done", "verdict": "", "reactions": [],
                "defects": [], "premium": []}
+    judged = "none"
     if via == "deterministic":
         # The accessibility tree is the evidence; no model is asked to describe a
         # picture it cannot verify. An opt-in flow declared the facts up front.
@@ -1199,17 +1459,27 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
         # the judge to describe a journey that never happened produced invented
         # P0s from a single screenshot, so the error is reported as itself.
         verdict["verdict"] = f"the audit could not drive this journey: {reason}"
+    elif (saved is not None and diverged_at is None and outcome == "done"
+          and steps and all(e.get("replayed") for e in steps)
+          and likeness_min >= CARRY_SIMILARITY
+          and str((saved.get("judgement") or {}).get("verdict") or "").strip()):
+        # Same path, same screens (by their own words) as the walk the judge last
+        # read: its judgement stands, and its findings stay open rather than being
+        # retired by a walk that asked nobody.
+        verdict = {**{k: v for k, v in (saved.get("judgement") or {}).items()
+                      if v is not None}, "goal_reached": True}
+        judged = f"carried from the judged walk of {str(saved.get('saved_at'))[:10]}"
     elif sheet_path is not None:
         history = "\n".join(f"  {s['n']}. {s['did']} → {s['then']}" for s in steps)
         try:
-            model_calls += 1
+            judged = "model"
             notes = "".join(
                 f"  {r['at']} ({r.get('screen') or 'screen'}): {r['line']} [{r['kind']}]\n"
                 for r in live_reactions) or "  (no note taken during the walk)\n"
-            verdict = _ask(cfg, JUDGE_PROMPT.format(
+            verdict = _ask(judge_cfg, JUDGE_PROMPT.format(
                 app=app, flow=fid, goal=goal, outcome=outcome, history=history,
                 notes=notes),
-                Path(sheet_path))
+                Path(sheet_path), calls, step=0, purpose="judge", width=judge_width)
         except SystemExit as exc:      # a model failure is recorded, never faked
             verdict["error"] = str(exc)[:200]
 
@@ -1217,6 +1487,19 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
     # of what it SAW, not only of what it tapped.
     for entry in steps:
         entry.setdefault("texts", seen_texts.get(int(entry.get("n") or 0), []))
+    path_saved = False
+    if (judged == "model" and outcome == "done" and via != "deterministic"
+            and not verdict.get("error")):
+        path_saved = _save_path(out_dir, flow, steps, seen_texts, verdict, commit,
+                                frames=frames)
+    cost = _cost(calls)
+    if log:
+        log(f"~ ux-flow: '{fid}' model: {cost['calls']} call(s) "
+            f"({cost['text_calls']} text, {cost['image_calls']} image; "
+            + ", ".join(f"{k}×{v}" for k, v in cost["by_model"].items())
+            + f") ~{cost['est_in']} input tokens; replayed {replayed}/{len(steps)} step(s)"
+            + (f", diverged at step {diverged_at}" if diverged_at else "")
+            + f"; judgement: {judged}" + ("; path saved" if path_saved else ""))
 
     result = {
         "flow": fid,
@@ -1256,7 +1539,12 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
         "sheet": str(sheet_path) if sheet_path else "",
         "rubric": RUBRIC,
         "video": _stop_video(serial, video_path),
-        "model_calls": model_calls,
+        "model_calls": len(calls),
+        "model": {"calls": calls, "cost": cost},
+        "replay": {"from_saved_path": saved is not None, "replayed_steps": replayed,
+                   "diverged_at": diverged_at, "screen_likeness": round(likeness_min, 3),
+                   "path_saved": path_saved},
+        "judged": judged,
         "at": now_iso(),
     }
     (out_dir / "result.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -1368,7 +1656,7 @@ def store(project: Path, result: dict, log=None) -> dict:
 # --------------------------------------------------------------------------- #
 def run(project: Path, only: str | None = None, log=None, avd: str | None = None,
         keep_emulator: bool = False, max_steps: int | None = None,
-        worktree: Path | None = None, via: str = "api") -> dict:
+        worktree: Path | None = None, via: str = "api", replay: bool = True) -> dict:
     """Audit every goal-declared flow (or one), on a device this pass owns."""
     from . import emulator
 
@@ -1427,7 +1715,7 @@ def run(project: Path, only: str | None = None, log=None, avd: str | None = None
             try:
                 res = audit_flow(
                     project, flow, serial, log=log, max_steps=max_steps,
-                    via=via, commit=walked_commit)
+                    via=via, commit=walked_commit, replay=replay)
             except SystemExit as exc:
                 failed.append({"id": fid, "reason": str(exc)[:300]})
                 continue

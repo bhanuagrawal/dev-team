@@ -2813,6 +2813,7 @@ def cmd_ux_flow(args: argparse.Namespace) -> int:
                       keep_emulator=getattr(args, "keep_emulator", False),
                       max_steps=getattr(args, "max_steps", None),
                       via=getattr(args, "via", "api"),
+                      replay=not getattr(args, "no_replay", False),
                       worktree=(Path(args.worktree).expanduser()
                                 if getattr(args, "worktree", None) else None))
     if not res["planned"]:
@@ -2838,6 +2839,16 @@ def cmd_ux_flow(args: argparse.Namespace) -> int:
             print(f"  video: {r['video']}")
         if r.get("model_calls"):
             print(f"  model calls: {r['model_calls']}")
+            cost = (r.get("model") or {}).get("cost") or {}
+            rp = r.get("replay") or {}
+            if cost or rp:
+                print(f"  cost: {cost.get('text_calls', 0)} text + "
+                      f"{cost.get('image_calls', 0)} image call(s), "
+                      f"~{cost.get('est_in', 0)} input tokens · "
+                      + ", ".join(f"{k}×{v}" for k, v in (cost.get('by_model') or {}).items())
+                      + f" · replayed {rp.get('replayed_steps', 0)} step(s)"
+                      + (f", diverged at {rp['diverged_at']}" if rp.get('diverged_at') else "")
+                      + f" · judgement: {r.get('judged', '?')}")
         if r.get("premium"):
             print("  premium: " + " · ".join(
                 t for t in (ux_audit.as_line(x) for x in r["premium"][:3]) if t))
@@ -6659,6 +6670,9 @@ def main() -> None:
                     help="api: a vision model navigates; deterministic: a flow that "
                          "declares assert_text is judged from the device's own "
                          "accessibility tree, with no model call")
+    uf.add_argument("--no-replay", action="store_true",
+                    help="ignore the journey's saved path and let the model choose every "
+                         "step (a walk that reaches its goal still saves a new path)")
     uf.add_argument("--camera-poster", metavar="IMAGE",
                     help="put this image on the emulator's virtual-scene wall so a "
                          "camera-only journey (e.g. a shelf photo) has a real frame to "

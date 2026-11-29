@@ -211,6 +211,23 @@ credential or a filter, and logs every action under `.pipeline/runs/`. This is
 the half that lets the accepted-offer loop be audited end to end; `ux-flow`
 still walks the app's own three journeys.
 
+### What a walk costs, and how it stays cheap
+
+A walk reports its own bill (`cost:` in the summary, `model.cost` in
+`result.json`). Three things keep it small, all from the environment:
+
+| setting | default | what it does |
+|---|---|---|
+| `VISION_NAV_MODEL` / `VISION_JUDGE_MODEL` | `VISION_LLM_MODEL` | one model picks the next control, another judges the journey; e.g. `haiku` / `sonnet` |
+| `VISION_NAV_MODE` | `text-first` | a step whose controls are named is chosen from the screen's words; `look`, `done` and `stuck` are confirmed with the screenshot. `image` restores a picture every step |
+| `VISION_NAV_IMAGE_WIDTH` / `VISION_JUDGE_IMAGE_WIDTH` | `540` / `0` | the picture the model gets is shrunk (0 = full size); the full PNG stays as evidence |
+| `DEVTEAM_UX_REPLAY` (or `ux-flow --no-replay`) | on | a journey that reached its goal under a judge saves `ux_flows/<id>/path.json`; the next walk replays it by control label, and the model takes over only where the screen differs |
+
+A replay that runs the whole path, over screens whose words match what the judge
+last saw, carries that judgement (its findings stay open) and costs no call at
+all. Different screens are judged again. Credentials are saved as the field
+they fill, never as a value.
+
 ## Done means
 
 `verify` PASS (which includes the mandatory **ux-flow audit**: the change you
