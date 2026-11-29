@@ -842,6 +842,18 @@ def push_and_deliver(project: Path, worktree: Path, task: dict, new_version: str
                         "error": "CI failed and the run id is unknown — cannot re-run; "
                                  "fix the cause and release again (a new version is allocated openly)",
                         "ci": {}}
+            # A billed-out account fails every re-run the same way: re-running it
+            # twice cost ~2 minutes per release (2026-11-30) before the fallback
+            # below ran. Ask first; a billing block goes straight to the
+            # self-hosted dispatch.
+            try:
+                blocked, _why = billing_blocked(project, run_id, log)
+            except Exception:  # an unreadable annotation is not a verdict — retry as before
+                blocked = False
+            if blocked:
+                log(f"CI run {run_id} was refused by GitHub Actions billing — "
+                    "skipping re-runs, going to the self-hosted runner")
+                break
             log(f"retry {attempt}/{max_retries}: re-running CI run {run_id} for v{new_version} "
                 "(same version, same commit)")
             rr = run(["gh", "run", "rerun", str(run_id), "-R", profile["repo_slug"]],
