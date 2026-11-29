@@ -404,10 +404,17 @@ def run(args: list[str], cwd: Path | None, timeout: int = 300, env: dict | None 
     e = os.environ.copy()
     if env:
         e.update(env)
-    return subprocess.run(
-        args, cwd=str(cwd) if cwd else None, env=e,
-        capture_output=capture, text=True, timeout=timeout,
-    )
+    try:
+        return subprocess.run(
+            args, cwd=str(cwd) if cwd else None, env=e,
+            capture_output=capture, text=True, timeout=timeout,
+        )
+    except FileNotFoundError:
+        # A tool that is not installed is an answer ("not available", exit 127,
+        # like a shell), not a crash: `doctor` asked `gh auth status` on a machine
+        # with no gh and took `plan` down with a traceback (2026-11-29).
+        return subprocess.CompletedProcess(
+            args, 127, stdout="", stderr=f"{args[0]}: command not found")
 
 
 # --------------------------------------------------------------------------- #

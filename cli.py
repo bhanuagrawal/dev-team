@@ -5423,6 +5423,15 @@ def cmd_stitch_screen(args: argparse.Namespace) -> int:
     design_system = str(design_cfg.get("design_system_id") or "") or None
 
     existing = _resolve_stitch_screen_entry(project, screen_type, stitch_pid=stitch_pid)
+    existing_device = str((existing or {}).get("deviceType") or "").upper()
+    if existing and existing_device and existing_device != str(device or "MOBILE").upper():
+        # A screen for ANOTHER device is a different surface, not this one's draft.
+        # Treating a title match across devices as the same surface is how a phone
+        # "Wishes near you" was adopted onto the DESKTOP screen's id and overwrote
+        # the export the web client is built from (2026-11-29).
+        print(f"  ~ '{existing.get('title')}' is a {existing_device} screen; "
+              f"generating a separate {str(device).upper()} screen")
+        existing = None
     if existing and getattr(args, "generate", False) and not force:
         print(f"  ! Existing Stitch screen matches '{screen_type}': {existing.get('title')} (id: {existing.get('id')})")
         print("    Prefer a targeted in-place tweak instead of generating a new screen from scratch:")
