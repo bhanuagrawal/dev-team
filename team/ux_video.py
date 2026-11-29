@@ -333,9 +333,14 @@ def build_and_install(project: Path, serial: str, log=None,
     from . import scan
     from . import storefront_preview as sp
 
+    # Say WHICH tree the APK comes from: a walk on a task worktree that logs
+    # "from the delivery tree" reads as if the change under test was never
+    # installed, and sends whoever reads the log chasing the wrong cause.
+    source = "the delivery tree (origin/main)"
     if tree is None:
         tree = scan.origin_tree(project, log)
     else:
+        source = f"the task tree {tree}"
         tree = Path(tree)
         if not (tree / "gradlew").is_file() and log:
             log(f"~ ux: building from {tree} (not a delivery checkout)")
@@ -349,7 +354,7 @@ def build_and_install(project: Path, serial: str, log=None,
     variant = f"{cap}Debug" if cap else "Debug"
     task = f":{module.name}:assemble{variant}"
     if log:
-        log(f"~ ux-video: building {task} from the delivery tree")
+        log(f"~ ux-video: building {task} from {source}")
     try:
         r = subprocess.run([str(gw), task, "--no-configuration-cache", "--console=plain", "-q"],
                            cwd=tree, capture_output=True, text=True, timeout=1800)
