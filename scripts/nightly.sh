@@ -121,6 +121,7 @@ if [ "${LLM_BACKEND:-}" = "claude-sub" ]; then
   RC_MODE="${DEVTEAM_RC_MODE:-session}"
   SENTINEL="$TEAM/logs/rc-done-${PROJECT}-$(date +%F).flag"
   RUN_PROMPT="Use the dev-team skill. ${PROMPT} When the workflow is completely finished, create an empty file at ${SENTINEL} using your Bash tool."
+  UNATTENDED_NOTE="This is a scheduled, unattended run: nobody is watching live and nobody will answer a question. Never stop to wait for input or approval. A decision only the owner can make is recorded with the dev-team asks/mail verbs and the run carries on or ends with a report."
   # One field of a background session from `claude agents --json` (empty = gone).
   bg_field() {
     "$CLAUDE_CLI" agents --json 2>/dev/null | python3 -c '
@@ -144,8 +145,15 @@ for a in json.load(sys.stdin):
 ' "$PROJECT" 2>/dev/null | while read -r old; do
       "$CLAUDE_CLI" stop "$old" >> "$TEAM/logs/launchd.log" 2>&1
     done
-    OUT=$("$CLAUDE_CLI" --bg --remote-control "$SESSION_NAME" -n "$SESSION_NAME" \
-      --model "$CLAUDE_MODEL" --permission-mode bypassPermissions "$RUN_PROMPT" 2>&1)
+    # Unattended: nothing may stop to wait for a person at 2am. Bypass mode
+    # covers tool approvals; the question and plan-approval tools are denied
+    # (owner decisions go through `devteam asks` / mail, as in every run).
+    # From the team dir, always: a --bg session refuses a folder Claude has not
+    # been told to trust ("Workspace not trusted"), and launchd may start us in /.
+    OUT=$(cd "$TEAM" && "$CLAUDE_CLI" --bg --remote-control "$SESSION_NAME" -n "$SESSION_NAME" \
+      --model "$CLAUDE_MODEL" --permission-mode bypassPermissions \
+      --disallowedTools=AskUserQuestion,EnterPlanMode,ExitPlanMode \
+      --append-system-prompt="$UNATTENDED_NOTE" "$RUN_PROMPT" 2>&1)
     BG_ID=$(printf '%s\n' "$OUT" | sed -nE 's/.*backgrounded · ([0-9a-f]+).*/\1/p' | head -1)
   fi
   if [ "$RC_MODE" = "session" ] && [ -n "$BG_ID" ]; then

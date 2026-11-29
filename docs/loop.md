@@ -254,9 +254,19 @@ How the `session` mode behaves:
   phone; the **next** run of the same app stops it (the transcript stays).
 - if the session cannot start, the night still runs headless and the log says
   `session start failed`.
+- unattended by construction (verified under launchd 2026-11-29): bypass mode
+  for tool approvals; `AskUserQuestion`, `EnterPlanMode` and `ExitPlanMode` are
+  denied and an appended system note says nobody answers live, so owner
+  decisions go through `asks`/`mail` instead of a prompt that waits all night.
 - needs `"skipDangerousModePermissionPrompt": true` in `~/.claude/settings.json`
   (the one-time bypass-mode acceptance; set 2026-11-29) — without it `--bg`
   refuses bypass mode and every night falls back to headless.
+- is started from `~/dev-team` (already trusted): a `--bg` session in an
+  untrusted folder is refused with "Workspace not trusted", and launchd can
+  start the script in `/`.
+- the one step no agent can do: the first time a session is opened at
+  claude.ai/code or in the app it may ask **"Sign in again to verify your
+  device"** — tap Sign in, once per device.
 
 **Switching back to OpenCode** (nothing in this repo changes):
 
