@@ -5536,6 +5536,27 @@ def cmd_stitch_write(args: argparse.Namespace) -> int:
         print(f"  ✗ {html_path} is empty — refusing to blank the screen")
         return 1
     png = Path(args.png).read_bytes() if getattr(args, "png", None) else None
+    if png is None:
+        # Writing the HTML alone leaves Stitch's OLD screenshot on the screen, and
+        # the export below then downloads it byte-for-byte: the snapshot showed a
+        # control the HTML had removed (2026-11-29, a header close button). The
+        # new HTML's own render IS the screen, at the geometry of the snapshot it
+        # replaces.
+        import struct
+        import tempfile
+        old_png = root / "docs" / "stitch" / "screens" / repo_id / "screen.png"
+        w, h = 780, 1768
+        if old_png.is_file():
+            head = old_png.read_bytes()[:24]
+            if head[:8] == b"\x89PNG\r\n\x1a\n":
+                w, h = struct.unpack(">II", head[16:24])
+        with tempfile.TemporaryDirectory() as tmp:
+            rendered = Path(tmp) / "screen.png"
+            if stitch_mcp._render_html_png(html_path, rendered, w, h, log=print):
+                png = rendered.read_bytes()
+            else:
+                print("  ! could not render the new HTML; Stitch keeps its old screenshot "
+                      "— pass --png with the screen's picture")
 
     try:
         stitch_mcp.update_screen_content(clean_pid, sid, html=html, png=png)

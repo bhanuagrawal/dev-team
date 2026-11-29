@@ -598,15 +598,37 @@ def _render_html_png(html_path: Path, out_png: Path, width: int, height: int,
     w = max(320, int(width or 780))
     h = max(320, int(height or 1768))
     out_png.parent.mkdir(parents=True, exist_ok=True)
+    # Headless Chrome never lays a page out narrower than ~500 CSS px, whatever
+    # --window-size says: a 430px phone screen rendered wide and was clipped on
+    # the right (2026-11-29, offer-page). Below that floor, pin the page to its
+    # own width, centred in a floor-wide window, then centre-crop back to `w`.
+    floor = 500
+    src = html_path
+    tmpdir = None
+    if w < floor:
+        import tempfile
+        tmpdir = tempfile.TemporaryDirectory()
+        pin = (f"<style>html{{width:{w}px !important;max-width:{w}px !important;"
+               "margin:0 auto !important;overflow-x:hidden !important}</style>")
+        text = html_path.read_text(errors="ignore")
+        text = text.replace("</head>", pin + "</head>", 1) if "</head>" in text else pin + text
+        src = Path(tmpdir.name) / html_path.name
+        src.write_text(text)
     try:
         subprocess.run([chrome, "--headless", "--disable-gpu", "--hide-scrollbars",
                         "--force-device-scale-factor=1",
-                        f"--window-size={w},{h}",
-                        f"--screenshot={out_png.resolve()}", html_path.resolve().as_uri()],
+                        f"--window-size={max(w, floor)},{h}",
+                        f"--screenshot={out_png.resolve()}", src.resolve().as_uri()],
                        capture_output=True, text=True, timeout=120)
+        if w < floor and out_png.is_file():
+            subprocess.run(["sips", "-c", str(h), str(w), str(out_png)],
+                           capture_output=True, text=True, timeout=60)
     except Exception as exc:  # noqa: BLE001 - a render must never kill the export
         log(f"  ! {html_path.name}: screen render failed — {exc}")
         return False
+    finally:
+        if tmpdir is not None:
+            tmpdir.cleanup()
     return out_png.is_file() and out_png.stat().st_size > 0
 
 
