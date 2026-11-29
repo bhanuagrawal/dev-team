@@ -647,7 +647,8 @@ def _walk_text(project: Path, walked_flow: dict) -> str:
 
 
 def _walk_showed_problem(project: Path, spec: dict | None,
-                         walked_flow: dict) -> str | None:
+                         walked_flow: dict,
+                         also: list[dict] | None = None) -> str | None:
     """A green walk is evidence of THIS change only if it saw the change.
 
     The 2026-11-21 phone report — "no message visible on app until feed arrived,
@@ -677,7 +678,11 @@ def _walk_showed_problem(project: Path, spec: dict | None,
             "`walk.observables` to the task spec — the words that can only be on "
             "screen if this diff runs — and walk again "
             f"(`devteam ux-flow {project.name} --worktree <tree> --flow {fid}`)")
-    seen = _walk_text(project, walked_flow)
+    # A task that pins several journeys (one change visible on Library, another
+    # on the deal page) is judged on what ALL of its post-change walks saw: the
+    # newest walk alone can never show both, and re-walking one hides the other
+    # (2026-11-29). `also` holds only pinned walks newer than the change.
+    seen = "\n".join(_walk_text(project, f) for f in [walked_flow, *(also or [])])
     missing = [o for o in observables if o not in seen]
     if missing:
         return (
@@ -767,10 +772,30 @@ def flow_gate(project: Path, worktree: Path, spec: dict | None,
             f"the newest walk on this tree ('{fid}') does not show the change "
             f"working — {stop}. Fix what stopped it and walk again "
             f"(`devteam ux-flow {project.name} --worktree <tree> --flow {fid}`).")
-    unshown = _walk_showed_problem(project, spec, walked_flow)
+    also: list[dict] = []
+    if pinned:
+        for flow in flows:
+            if flow is walked_flow:
+                continue
+            result = (ux_flow.run_dir(project) / ux_flow._slug(str(flow["id"]))
+                      / "result.json")
+            try:
+                fresh = result.stat().st_mtime >= newest
+            except OSError:
+                continue
+            if not fresh:
+                continue
+            stop = ux_flow.walk_problem(project, flow)
+            if stop:
+                return False, (
+                    f"the pinned walk '{flow['id']}' on this tree does not show the "
+                    f"change working — {stop}. Fix what stopped it and walk again.")
+            also.append(flow)
+    unshown = _walk_showed_problem(project, spec, walked_flow, also)
     if unshown:
         return False, unshown
-    return True, f"the change in {which} was run on a device (walk: '{fid}')"
+    names = ", ".join(f"'{f['id']}'" for f in [walked_flow, *also])
+    return True, f"the change in {which} was run on a device (walk: {names})"
 
 
 def design_gate(project: Path, worktree: Path, spec: dict | None,
