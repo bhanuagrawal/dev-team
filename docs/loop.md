@@ -218,7 +218,8 @@ A walk reports its own bill (`cost:` in the summary, `model.cost` in
 
 | setting | default | what it does |
 |---|---|---|
-| `VISION_NAV_MODEL` / `VISION_JUDGE_MODEL` | `VISION_LLM_MODEL` | one model picks the next control, another judges the journey; e.g. `haiku` / `sonnet` |
+| models: Claude path (`VISION_LLM_PROVIDER=claude-sub`) | `~/agentconfig/claude-config/models.json` | role `vision_nav` picks the next control, role `vision` judges; `agentconfig.env` is never read for the model |
+| models: HTTP path — `VISION_NAV_MODEL` / `VISION_JUDGE_MODEL` | `VISION_LLM_MODEL` | the same split for an OpenAI-compatible provider |
 | `VISION_NAV_MODE` | `text-first` | a step whose controls are named is chosen from the screen's words; `look`, `done` and `stuck` are confirmed with the screenshot. `image` restores a picture every step |
 | `VISION_NAV_IMAGE_WIDTH` / `VISION_JUDGE_IMAGE_WIDTH` | `540` / `0` | the picture the model gets is shrunk (0 = full size); the full PNG stays as evidence |
 | `DEVTEAM_UX_REPLAY` (or `ux-flow --no-replay`) | on | a journey that reached its goal under a judge saves `ux_flows/<id>/path.json`; the next walk replays it by control label, and the model takes over only where the screen differs |

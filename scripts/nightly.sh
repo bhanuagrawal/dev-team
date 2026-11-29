@@ -95,8 +95,19 @@ run_capped() {
 # (no API key, Opus/Sonnet/Haiku by role); anything else keeps OpenCode Go.
 # Swapping back next month is one env change in agentconfig, not a code rewrite.
 CLAUDE_CLI="${CLAUDE_CLI:-$HOME/Generic/.venv-opencode-go-test/lib/python3.15/site-packages/claude_agent_sdk/_bundled/claude}"
+# The Claude path's models come from claude-config/models.json by role — never
+# a hard-coded alias, never agentconfig.env (that is the OpenAI-compatible path).
+claude_role_model() {
+  python3 -c 'import sys, pathlib; sys.path.insert(0, str(pathlib.Path.home() / "agentconfig")); from llm_backends import role_model; print(role_model(sys.argv[1]))' "$1" 2>/dev/null
+}
 if [ "${LLM_BACKEND:-}" = "claude-sub" ]; then
-  CLAUDE_MODEL="${CLAUDE_MODEL:-${CLAUDE_ORCHESTRATOR_MODEL:-opus}}"
+  CLAUDE_MODEL="${CLAUDE_MODEL:-$(claude_role_model thinker)}"
+  MESSENGER_MODEL="$(claude_role_model nothink)"
+  if [ -z "$CLAUDE_MODEL" ] || [ -z "$MESSENGER_MODEL" ]; then
+    echo "ERROR: no Claude model for role thinker/nothink (check ~/agentconfig/claude-config/models.json)" >> "$TEAM/logs/launchd.log"
+    rm -rf "$LOCK"
+    exit 1
+  fi
   RC_PEER_FILE="$TEAM/.pipeline/rc-peer.json"
   RC_PEER=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("peer") or "")' "$RC_PEER_FILE" 2>/dev/null)
   # Remote-control mode is opt-out. When the persistent RC server is up and has
@@ -108,7 +119,7 @@ if [ "${LLM_BACKEND:-}" = "claude-sub" ]; then
     rm -f "$SENTINEL"
     echo "=== orchestrator: claude-sub RC session peer=$RC_PEER ===" >> "$TEAM/logs/launchd.log"
     run_capped 300 "$CLAUDE_CLI" -p "Call ListAgents. Send this exact instruction to the peer session named '$RC_PEER': 'Use the dev-team skill. ${PROMPT} When the workflow is completely finished, create an empty file at ${SENTINEL} using your Bash tool.' Reply with the SendMessage result." \
-      --model haiku --permission-mode bypassPermissions
+      --model "$MESSENGER_MODEL" --permission-mode bypassPermissions
     RC=$?
     if [ "$RC" -ne 0 ]; then
       # No message was delivered, so no sentinel can ever appear. Do not hold
