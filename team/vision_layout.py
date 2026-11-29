@@ -64,8 +64,15 @@ LAYOUT_KEYS = ("canvas", "phone", "badge", "headline", "sub", "chips", "palette"
 # --------------------------------------------------------------------------- #
 # model access (OpenAI-compatible; configured by VISION_LLM_*)
 # --------------------------------------------------------------------------- #
-def config() -> dict[str, Any]:
-    """Resolve the vision model from the environment, falling back to the chat one."""
+def config(role: str = "") -> dict[str, Any]:
+    """Resolve the vision model from the environment, falling back to the chat one.
+
+    `role` picks a model per job, so the cheap decision and the expensive one do
+    not have to share a model: "nav" (which control to touch next) reads
+    VISION_NAV_MODEL, "judge" (what a person would think of the journey) reads
+    VISION_JUDGE_MODEL. Each falls back to VISION_LLM_MODEL, so nothing changes
+    until a role model is set.
+    """
     key_var = os.environ.get("VISION_LLM_API_KEY_ENV") or os.environ.get("LLM_API_KEY_ENV") or ""
     key = os.environ.get(key_var, "") if key_var else ""
     headers = {"Content-Type": "application/json", "User-Agent": "devteam/1.0"}
@@ -73,19 +80,57 @@ def config() -> dict[str, Any]:
         headers.update(json.loads(os.environ.get("VISION_LLM_HEADERS_JSON") or "{}"))
     except Exception:
         pass
+    role_var = {"nav": "VISION_NAV_MODEL", "judge": "VISION_JUDGE_MODEL"}.get(role, "")
+    model = ((os.environ.get(role_var) if role_var else "")
+             or os.environ.get("VISION_LLM_MODEL") or os.environ.get("LLM_MODEL") or "")
     return {
         "provider": (os.environ.get("VISION_LLM_PROVIDER") or "").strip(),
         "base_url": (os.environ.get("VISION_LLM_BASE_URL")
                      or os.environ.get("LLM_BASE_URL") or "").rstrip("/"),
-        "model": os.environ.get("VISION_LLM_MODEL") or os.environ.get("LLM_MODEL") or "",
+        "model": model.strip(),
+        "role": role,
         "key": key,
         "key_env": key_var,
         "headers": headers,
     }
 
 
-def _data_uri(png: Path) -> str:
-    return "data:image/png;base64," + base64.b64encode(png.read_bytes()).decode()
+def shrink(png: Path, width: int) -> tuple[Path, str, Path | None]:
+    """A smaller copy of a screenshot for the model: (path, mime, temp to delete).
+
+    A phone capture is 1080 px wide; the model reads a 540 px JPEG of the same
+    screen just as well when it only has to pick the next control, for roughly
+    half the image tokens. The full-size PNG stays on disk as the evidence.
+    Anything that cannot be shrunk (no `sips`, a failed conversion, a width of
+    0, an image already narrower) goes to the model as it is.
+    """
+    if width <= 0 or not png.is_file():
+        return png, "image/png", None
+    try:
+        head = png.read_bytes()[:24]
+        import struct
+        if head[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">I", head[16:20])[0] <= width:
+            return png, "image/png", None
+    except OSError:
+        return png, "image/png", None
+    import tempfile
+    fd, tmp = tempfile.mkstemp(suffix=".jpg")
+    os.close(fd)
+    out = Path(tmp)
+    try:
+        r = subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "70",
+                            "--resampleWidth", str(width), str(png), "--out", str(out)],
+                           capture_output=True, text=True, timeout=60)
+        if r.returncode == 0 and out.is_file() and out.stat().st_size > 0:
+            return out, "image/jpeg", out
+    except (OSError, subprocess.SubprocessError):
+        pass
+    out.unlink(missing_ok=True)
+    return png, "image/png", None
+
+
+def _data_uri(png: Path, mime: str = "image/png") -> str:
+    return f"data:{mime};base64," + base64.b64encode(png.read_bytes()).decode()
 
 
 # $HOME folders a venv never lives in, and that block a headless scan: macOS
@@ -94,14 +139,25 @@ _NEVER_SCAN = frozenset({"Library", "Applications", "Desktop", "Documents",
                          "Downloads", "Movies", "Music", "Pictures", "Public"})
 
 
-def _claude_vision_via_sdk_venv(cfg: dict[str, Any], prompt: str, png: Path) -> str:
-    """Nightly runs on system python (no SDK); run the SDK call in an app venv.
+def image_tokens(image: Path | None) -> int:
+    """Claude's own rule of thumb for an image: width x height / 750 tokens, after
+    the image is fitted inside 1568 px on its long edge. 0 when there is none."""
+    if not image or not image.is_file():
+        return 0
+    try:
+        r = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(image)],
+                           capture_output=True, text=True, timeout=30)
+        dims = dict(re.findall(r"pixel(Width|Height):\s*(\d+)", r.stdout))
+        w, h = int(dims["Width"]), int(dims["Height"])
+    except (OSError, subprocess.SubprocessError, KeyError, ValueError):
+        return 0
+    scale = min(1.0, 1568 / max(w, h))
+    return int((w * scale) * (h * scale) / 750)
 
-    Reversible by design: this branch only exists for `VISION_LLM_PROVIDER=claude-sub`.
-    Switching vision back to an HTTP provider skips it entirely.
-    """
+
+def _sdk_python() -> str:
+    """A python that can import claude_agent_sdk (the nightly's own may not)."""
     import sys
-    import tempfile
 
     python = None
     cache = Path.home() / ".cache" / "devteam" / "sdk-python"
@@ -156,59 +212,103 @@ def _claude_vision_via_sdk_venv(cfg: dict[str, Any], prompt: str, png: Path) -> 
             break
     if not python:
         raise SystemExit("claude_agent_sdk nahi mila (claude-sub vision ke liye chahiye)")
+    return python
 
+
+
+def _claude_vision_via_sdk_venv(cfg: dict[str, Any], prompt: str, png: Path | None,
+                                mime: str = "image/png") -> tuple[str, dict[str, Any]]:
+    """Nightly runs on system python (no SDK); run the SDK call in an app venv.
+
+    Reversible by design: this branch only exists for `VISION_LLM_PROVIDER=claude-sub`.
+    Switching vision back to an HTTP provider skips it entirely.
+    """
+    import tempfile
+
+    python = _sdk_python()
     script = (
         "import sys, json, pathlib; "
         "sys.path[:0] = [str(pathlib.Path.home() / 'dev-team'), "
         "               str(pathlib.Path.home() / 'agentconfig')]; "
-        "from team.vision_layout import _call; "
-        "pathlib.Path(sys.argv[4]).write_text("
-        "_call(json.loads(sys.argv[1]), sys.argv[2], pathlib.Path(sys.argv[3])))"
+        "from team.vision_layout import ask; "
+        "img = pathlib.Path(sys.argv[3]) if sys.argv[3] else None; "
+        "text, meta = ask(json.loads(sys.argv[1]), sys.argv[2], img, mime=sys.argv[5]); "
+        "pathlib.Path(sys.argv[4]).write_text(json.dumps({'text': text, 'meta': meta}))"
     )
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as fh:
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as fh:
         out = Path(fh.name)
     try:
         proc = subprocess.run(
-            [python, "-c", script, json.dumps(cfg), prompt, str(png), str(out)],
+            [python, "-c", script, json.dumps(cfg), prompt, str(png or ""), str(out), mime],
             capture_output=True, text=True, timeout=300)
         if proc.returncode != 0:
             raise SystemExit("claude vision failed: "
                              + (proc.stderr.strip()[-400:] or proc.stdout.strip()[-400:]))
-        return out.read_text()
+        data = json.loads(out.read_text())
+        return str(data.get("text") or ""), dict(data.get("meta") or {})
     finally:
         out.unlink(missing_ok=True)
 
 
-def _call(cfg: dict[str, Any], prompt: str, png: Path, timeout: int = 240) -> str:
+def ask(cfg: dict[str, Any], prompt: str, image: Path | None, *, mime: str = "image/png",
+        timeout: int = 240) -> tuple[str, dict[str, Any]]:
+    """One model call, metered: (text, meta).
+
+    `image=None` is a text-only call — the cheap way to choose the next control
+    when the screen's own accessibility tree already names everything on it.
+    `meta` carries what the call cost: the model that answered, input/output
+    tokens when the backend reports them, the image bytes sent and the time.
+    """
+    import time
+    t0 = time.monotonic()
+    meta: dict[str, Any] = {"role": cfg.get("role") or "", "model": cfg.get("model") or "",
+                            "image_bytes": (image.stat().st_size if image else 0),
+                            "mime": mime if image else "", "in": 0, "out": 0,
+                            # The subscription backend reports input tokens without
+                            # the cached part, so a call reads as "2 tokens in".
+                            # This estimate is what the call actually carried.
+                            "est_in": len(prompt) // 4 + image_tokens(image)}
+
+    def done(text: str) -> tuple[str, dict[str, Any]]:
+        meta["ms"] = int((time.monotonic() - t0) * 1000)
+        return text, meta
+
     if cfg["provider"] == "claude-sub":
         # Same Claude Pro login as the text backends: the SDK sends the image
         # as an Anthropic content block, so no base URL / key / HTTP proxy.
         try:
-            from llm_backends import get_chat, ask_vision_sync
+            from llm_backends import get_chat, ask_vision_sync, ask_sync
         except ImportError:
             import sys
             sys.path.insert(0, str(Path.home() / "agentconfig"))
-            from llm_backends import get_chat, ask_vision_sync
+            from llm_backends import get_chat, ask_vision_sync, ask_sync
         try:
             import claude_agent_sdk  # noqa: F401  (nightly/system python may lack it)
         except ImportError:
-            return _claude_vision_via_sdk_venv(cfg, prompt, png)
+            text, child = _claude_vision_via_sdk_venv(cfg, prompt, image, mime)
+            for k in ("model", "in", "out"):
+                if child.get(k):
+                    meta[k] = child[k]
+            return done(text)
         chat = get_chat("llm", backend="claude-sub", model=cfg["model"] or None)
-        return ask_vision_sync(chat, prompt, png).text
+        reply = (ask_vision_sync(chat, prompt, image, mime=mime) if image
+                 else ask_sync(chat, prompt))
+        usage = getattr(reply, "usage", None)
+        meta["model"] = getattr(reply, "model", "") or meta["model"]
+        meta["in"] = int(getattr(usage, "prompt_tokens", 0) or 0)
+        meta["out"] = int(getattr(usage, "completion_tokens", 0) or 0)
+        return done(reply.text)
     if not cfg["base_url"] or not cfg["model"] or not cfg["key"]:
         raise SystemExit(
             "no vision model configured: set VISION_LLM_BASE_URL, VISION_LLM_MODEL and "
             "VISION_LLM_API_KEY_ENV in the environment")
+    content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+    if image:
+        content.append({"type": "image_url", "image_url": {"url": _data_uri(image, mime)}})
     body = {
         "model": cfg["model"],
         "temperature": 0.2,
-        "messages": [{
-            "role": "user",
-            "content": [
-                {"type": "text", "text": prompt},
-                {"type": "image_url", "image_url": {"url": _data_uri(png)}},
-            ],
-        }],
+        "messages": [{"role": "user", "content": content}],
     }
     headers = dict(cfg["headers"])
     headers["Authorization"] = f"Bearer {cfg['key']}"
@@ -222,10 +322,19 @@ def _call(cfg: dict[str, Any], prompt: str, png: Path, timeout: int = 240) -> st
         raise SystemExit(f"vision model failed ({exc.code}): {detail}")
     except Exception as exc:
         raise SystemExit(f"vision model failed: {exc}")
+    usage = data.get("usage") or {}
+    meta["in"] = int(usage.get("prompt_tokens") or 0)
+    meta["out"] = int(usage.get("completion_tokens") or 0)
+    meta["model"] = str(data.get("model") or meta["model"])
     try:
-        return data["choices"][0]["message"]["content"]
+        return done(data["choices"][0]["message"]["content"])
     except Exception:
         raise SystemExit(f"unexpected vision response: {json.dumps(data)[:400]}")
+
+
+def _call(cfg: dict[str, Any], prompt: str, png: Path, timeout: int = 240) -> str:
+    """The unmetered form every older caller uses: the reply text only."""
+    return ask(cfg, prompt, png, timeout=timeout)[0]
 
 
 def _json_block(text: str) -> dict[str, Any]:
