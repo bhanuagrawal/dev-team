@@ -290,7 +290,10 @@ def ask(cfg: dict[str, Any], prompt: str, image: Path | None, *, mime: str = "im
                 if child.get(k):
                     meta[k] = child[k]
             return done(text)
-        chat = get_chat("llm", backend="claude-sub", model=cfg["model"] or None)
+        # The Claude path takes its model from claude-config/models.json by role
+        # (vision / vision_nav), never from agentconfig.env's VISION_LLM_MODEL.
+        sdk_role = {"nav": "vision_nav"}.get(cfg.get("role") or "", "vision")
+        chat = get_chat(sdk_role, backend="claude-sub")
         reply = (ask_vision_sync(chat, prompt, image, mime=mime) if image
                  else ask_sync(chat, prompt))
         usage = getattr(reply, "usage", None)
