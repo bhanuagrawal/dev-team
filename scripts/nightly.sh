@@ -111,18 +111,21 @@ if [ "${LLM_BACKEND:-}" = "claude-sub" ]; then
       --model haiku --permission-mode bypassPermissions
     RC=$?
     if [ "$RC" -ne 0 ]; then
-      echo "=== RC messenger exited rc=$RC ===" >> "$TEAM/logs/launchd.log"
-    fi
-    # Emulator teardown below must not fire while the workflow is still running.
-    waited=0
-    while [ ! -f "$SENTINEL" ] && [ "$waited" -lt 5400 ]; do
-      sleep 10
-      waited=$((waited + 10))
-    done
-    if [ -f "$SENTINEL" ]; then
-      echo "=== RC workflow done in ${waited}s ===" >> "$TEAM/logs/launchd.log"
+      # No message was delivered, so no sentinel can ever appear. Do not hold
+      # the emulator (or the nightly slot) for a watchdog that cannot fire.
+      echo "=== RC messenger exited rc=$RC; skipping sentinel wait ===" >> "$TEAM/logs/launchd.log"
     else
-      echo "=== RC workflow watchdog: no completion after 5400s ===" >> "$TEAM/logs/launchd.log"
+      # Emulator teardown below must not fire while the workflow is still running.
+      waited=0
+      while [ ! -f "$SENTINEL" ] && [ "$waited" -lt 5400 ]; do
+        sleep 10
+        waited=$((waited + 10))
+      done
+      if [ -f "$SENTINEL" ]; then
+        echo "=== RC workflow done in ${waited}s ===" >> "$TEAM/logs/launchd.log"
+      else
+        echo "=== RC workflow watchdog: no completion after 5400s ===" >> "$TEAM/logs/launchd.log"
+      fi
     fi
     [ "$RC" -eq 0 ]
   else
