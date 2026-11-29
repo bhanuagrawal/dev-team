@@ -97,9 +97,39 @@ run_capped() {
 CLAUDE_CLI="${CLAUDE_CLI:-$HOME/Generic/.venv-opencode-go-test/lib/python3.15/site-packages/claude_agent_sdk/_bundled/claude}"
 if [ "${LLM_BACKEND:-}" = "claude-sub" ]; then
   CLAUDE_MODEL="${CLAUDE_MODEL:-${CLAUDE_ORCHESTRATOR_MODEL:-opus}}"
-  echo "=== orchestrator: claude-sub (model $CLAUDE_MODEL) ===" >> "$TEAM/logs/launchd.log"
-  run_capped 5400 "$CLAUDE_CLI" -p "Use the dev-team skill. $PROMPT" \
-    --model "$CLAUDE_MODEL" --permission-mode bypassPermissions
+  RC_PEER_FILE="$TEAM/.pipeline/rc-peer.json"
+  RC_PEER=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("peer") or "")' "$RC_PEER_FILE" 2>/dev/null)
+  # Remote-control mode is opt-out. When the persistent RC server is up and has
+  # published its peer name, the agentic turn runs INSIDE the session the owner
+  # can watch and steer at claude.ai/code. Set DEVTEAM_RC_MODE=0 to keep the
+  # old headless -p run (the one-line rollback path).
+  if [ "${DEVTEAM_RC_MODE:-1}" = "1" ] && [ -n "$RC_PEER" ]; then
+    SENTINEL="$TEAM/logs/rc-done-${PROJECT}-$(date +%F).flag"
+    rm -f "$SENTINEL"
+    echo "=== orchestrator: claude-sub RC session peer=$RC_PEER ===" >> "$TEAM/logs/launchd.log"
+    run_capped 300 "$CLAUDE_CLI" -p "Call ListAgents. Send this exact instruction to the peer session named '$RC_PEER': 'Use the dev-team skill. ${PROMPT} When the workflow is completely finished, create an empty file at ${SENTINEL} using your Bash tool.' Reply with the SendMessage result." \
+      --model haiku --permission-mode bypassPermissions
+    RC=$?
+    if [ "$RC" -ne 0 ]; then
+      echo "=== RC messenger exited rc=$RC ===" >> "$TEAM/logs/launchd.log"
+    fi
+    # Emulator teardown below must not fire while the workflow is still running.
+    waited=0
+    while [ ! -f "$SENTINEL" ] && [ "$waited" -lt 5400 ]; do
+      sleep 10
+      waited=$((waited + 10))
+    done
+    if [ -f "$SENTINEL" ]; then
+      echo "=== RC workflow done in ${waited}s ===" >> "$TEAM/logs/launchd.log"
+    else
+      echo "=== RC workflow watchdog: no completion after 5400s ===" >> "$TEAM/logs/launchd.log"
+    fi
+    [ "$RC" -eq 0 ]
+  else
+    echo "=== orchestrator: claude-sub (model $CLAUDE_MODEL) ===" >> "$TEAM/logs/launchd.log"
+    run_capped 5400 "$CLAUDE_CLI" -p "Use the dev-team skill. $PROMPT" \
+      --model "$CLAUDE_MODEL" --permission-mode bypassPermissions
+  fi
 else
   run_capped 5400 opencode run --title "dev-team $PROJECT $(date +%F)" --model "$MODEL" --auto "$PROMPT"
 fi
