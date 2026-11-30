@@ -352,7 +352,19 @@ def promote(project: Path, version: str, *, requested_by: str,
         committed = _commit(pkg, edit, project, token)
     if committed.get("_error"):
         _discard(pkg, edit, project, token)
-        return {"status": "ERROR", "error": f"commit refused: {committed['_error']}"}
+        err = f"commit refused: {committed['_error']}"
+        if "PERMISSION_DENIED" in str(committed["_error"]):
+            # Seen every night 2026-11-07..11-30 on every app whose service
+            # account held only "Release apps to testing tracks": the track PUT
+            # passes, the commit is denied. Name the one missing grant so the
+            # unblock step (browser-control) can do it instead of re-reporting.
+            err += ("  — the Play service account lacks \"Release to production, "
+                    "exclude devices, and use Play App Signing\" for this app: Play "
+                    "Console → Users and permissions → the service account → App "
+                    "permissions → this app → Manage permissions → tick it → Apply → "
+                    "Save changes → Yes")
+        return {"status": "ERROR", "version": version, "versionCodes": codes,
+                "error": err}
 
     review_pending = bool(committed.get("_review_pending"))
     if review_pending:

@@ -406,6 +406,7 @@ def run(project: Path, *, version: str = "", yes: bool = False,
                 f"{verb} v{target}")
         result = promote(project, target, requested_by=due["requested_by"],
                          notes_file=None, dry_run=not yes, log=say)
+        result.setdefault("version", target)  # an ERROR result names it too
         result["rule"] = "critical" if due is critical else "weekly"
         result["production_before"] = due.get("production") or {}
         if due is critical:
