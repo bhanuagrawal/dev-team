@@ -424,9 +424,47 @@ def run(project: Path, *, version: str = "", yes: bool = False,
                          notes_file=None, dry_run=not yes, log=say)
         result["provision"] = {"after_ci": True, "requested_by": words,
                                "at": prov.get("at") or ""}
+    # A refusal's dict from `promote()` does not echo the version it was asked
+    # to send; the banner then read "promotes vNone" (2026-11-30).
+    result.setdefault("version", target)
+    if yes and result.get("status") == "ERROR":
+        _ask_owner_if_denied(project, result)
     if yes or result.get("status") in ("refused", "ERROR", "held"):
         _record(project, state_of(project), result)
     return result
+
+
+def _ask_owner_if_denied(project: Path, result: dict) -> None:
+    """Mail the ONE step only the owner can take when Play refuses on permission.
+
+    Seen 2026-11-30: the weekly rule fired for a production 29 days old and Play
+    refused the commit with PERMISSION_DENIED — the reader key can read tracks
+    but cannot release to production. That error had repeated for weeks while the
+    nightly printed it and nobody was told: a standing owner ask that cannot run
+    is the owner's to unblock (granting a role is an account act, and an agent
+    never launches production through the console by itself). Idempotent: the
+    same proposal is recorded once and mailed once.
+    """
+    err = str(result.get("error") or "")
+    if "PERMISSION_DENIED" not in err and "does not have permission" not in err:
+        return
+    try:
+        from . import mail
+        version = str(result.get("version") or "?")
+        mail.add_proposal(
+            project,
+            title="Production promotion is blocked: the Play API key may not release to production",
+            question=(f"Your weekly rule tried to send v{version} to production and Play "
+                      "refused it (PERMISSION_DENIED). Either grant the service account "
+                      "'Release to production' in Play Console → Users and permissions, "
+                      f"or launch v{version} from Play Console yourself and record it with "
+                      f"`devteam promote {project.name} --version {version} --console --yes "
+                      "--requested-by \"<your words>\"`."),
+            why=err[:300],
+            command=f"python3 ~/dev-team/cli.py autopromote {project.name} --run --yes",
+        )
+    except Exception:  # never let the escalation break the nightly's promotion step
+        pass
 
 
 def line(project: Path) -> str:
