@@ -5302,11 +5302,13 @@ def _retire_stitch_screen(project: Path, root: Path, logical_id: str, old_stitch
         if reason:
             row["reason"] = reason
         row["title"] = row.get("title") or title
-    if new:
-        for r in retired:
-            if (str(r.get("replaced_by") or "") == old
-                    and str(r.get("stitch_id") or "") != old):
-                r["replaced_by"] = new
+    # Re-point even when there is NO successor: a row left naming a now-dead id
+    # is a dangling link the ledger gate refuses (2026-12-01: retiring a surface
+    # with no successor left two older duplicates pointing at it).
+    for r in retired:
+        if (str(r.get("replaced_by") or "") == old
+                and str(r.get("stitch_id") or "") != old):
+            r["replaced_by"] = new
     manifest["retired_screens"] = retired
 
     # 2. one canonical entry per surface: a retired id is never one of them
