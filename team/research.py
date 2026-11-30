@@ -1807,7 +1807,14 @@ def capability_upgrades(signals: dict, profile: dict, project: Path | None = Non
     up: list[dict] = []
     ga4 = signals.get("ga4", {})
     ga4c = (profile.get("connections") or {}).get("ga4") or {}
-    if ga4.get("status") != "ok" or ga4.get("new_users_7d") is None:
+    from . import analytics as _analytics_mode
+    if _analytics_mode.mode(profile) == "none":
+        # The app's law forbids analytics (`analytics.mode: none`, naming its
+        # clause). 2026-12-01: such an app was still flagged "Connect app
+        # analytics" every run and the asks review called it agent work — the
+        # one upgrade the law says must never be done. No upgrade, by law.
+        pass
+    elif ga4.get("status") != "ok" or ga4.get("new_users_7d") is None:
         up.append({
             "id": "analytics",
             "title": "Connect app analytics (GA4 / Firebase)",

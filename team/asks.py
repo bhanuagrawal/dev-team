@@ -574,6 +574,16 @@ def resolve_collector_flags(project: Path, flags: list[dict]) -> list[dict]:
     silence is dropped. No network, no model; a missing or unreadable file
     leaves every flag in place, because a broken audit must never erase a flag.
     """
+    # An app whose law forbids analytics (`analytics.mode: none`) never owes a
+    # GA4 connection; a plan-time snapshot taken before that rule existed must
+    # not keep relaying it as agent work (2026-12-01).
+    try:
+        from .core import profile_of
+        from . import analytics as _analytics_mode
+        if _analytics_mode.mode(profile_of(Path(project))) == "none":
+            flags = [u for u in flags if str(u.get("id", "")) != "analytics"]
+    except Exception:
+        pass
     ids = {str(u.get("id", "")) for u in flags} & set(_COLLECTOR_FLAGS)
     if not ids:
         return flags
