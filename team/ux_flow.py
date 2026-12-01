@@ -118,6 +118,8 @@ Choose the SINGLE next action that moves a real user closest to the goal:
             look again when the time has passed and then decide. This is the right
             action for a timer, never stuck — a screen that will advance itself is
             not a wall.
+  draw    — index of a drawing area (a signature pad, a canvas): draw on it like a
+            person signing. Use this when the goal asks to sign or draw.
   back    — leave a screen that cannot progress this journey
   done    — the goal is reached on this screen
   stuck   — the app blocks a person here (say what is missing), or the journey
@@ -136,6 +138,7 @@ Reply with JSON only, no prose, no code fences:
   {{"action": "type", "index": 6, "field": "name", "why": "one short line"}}
   {{"action": "scroll", "direction": "down", "why": "one short line"}}
   {{"action": "wait", "seconds": 7, "why": "the breath is still counting down"}}
+  {{"action": "draw", "index": 5, "why": "sign on the pad"}}
   {{"action": "back", "why": "one short line"}}
   {{"action": "done", "why": "what proves the goal is reached"}}
   {{"action": "stuck", "why": "what a person would be unable to do here"}}
@@ -331,6 +334,7 @@ def tappables(xml: str, pkg: str = "") -> list[dict]:
             continue
         cls = str(attrs.get("class") or "")
         out.append({"label": label[:60], "x": (x1 + x2) // 2, "y": (y1 + y2) // 2,
+                    "box": (x1, y1, x2, y2),
                     "clickable": clickable,
                     "package": str(attrs.get("package") or ""),
                     # A field that takes focus without repainting the screen is not a
@@ -379,7 +383,15 @@ def tappables(xml: str, pkg: str = "") -> list[dict]:
 # into whatever else the phone happens to be showing.
 _PICKER_PKGS = ("com.google.android.documentsui", "com.android.documentsui",
                 "com.google.android.providers.media.module",
-                "com.android.providers.media.module")
+                "com.android.providers.media.module",
+                # The windows an app opens for a person and that a person answers:
+                # the runtime permission prompt and the camera. A core walk is not
+                # pre-granted anything (2026-12-01: FieldCert never asked for the
+                # camera, and a walk that granted it in advance could not notice).
+                "com.google.android.permissioncontroller",
+                "com.android.permissioncontroller",
+                "com.android.camera2", "com.android.camera",
+                "com.google.android.GoogleCamera")
 
 
 def picker_targets(xml: str) -> list[dict]:
@@ -819,7 +831,7 @@ def _save_path(out_dir: Path, flow: dict, steps: list[dict],
         rep = entry.get("replay")
         if not rep:
             continue
-        if rep.get("action") == "tap" and not str(rep.get("label") or "").strip():
+        if rep.get("action") in ("tap", "draw") and not str(rep.get("label") or "").strip():
             return False
         n = int(entry.get("n") or 0)
         kept.append({**rep,
@@ -870,6 +882,12 @@ def _replay_decision(planned: dict, targets: list[dict], texts: list[str],
         return {"action": "done", "why": "replayed: the goal screen is back"} if ok else None
     if action in ("scroll", "wait", "submit", "back"):
         return {**{k: v for k, v in planned.items() if k != "texts"}, "why": "replayed"}
+    if action == "draw":
+        want = _norm(planned.get("label"))
+        for i, t in enumerate(targets):
+            if want and _norm(t.get("label")) == want:
+                return {"action": "draw", "index": i, "why": "replayed"}
+        return None
     return None
 
 
@@ -958,8 +976,19 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
                              f"declared fresh) — got {word or 'no answer'}")
     # A fresh flow clears app data; a runtime grant must be re-asserted before
     # the app asks for it, or the audit meets a system dialog it cannot tap.
-    for permission in ("android.permission.CAMERA",):
-        _adb(serial, ["shell", "pm", "grant", pkg, permission], timeout=30)
+    # A CORE journey stands for a real user, who was granted nothing: the app has
+    # to ask, and the walk answers the system prompt like a person would.
+    from . import core_walk
+    core = core_walk.is_core(flow)
+    if not core:
+        for permission in ("android.permission.CAMERA",):
+            _adb(serial, ["shell", "pm", "grant", pkg, permission], timeout=30)
+    else:
+        for permission in ("android.permission.CAMERA",):
+            _adb(serial, ["shell", "pm", "revoke", pkg, permission], timeout=30)
+        for permission in (flow.get("grant") or []):
+            _adb(serial, ["shell", "pm", "grant", pkg, str(permission)], timeout=30)
+    expect_snapshot = core_walk.snapshot(serial, pkg, flow) if flow.get("expect") else {}
     _launch(serial, pkg, flow)
     opening_texts: list[str] = []
     settled, waited = _settle(serial, pkg, seen=opening_texts)
@@ -1274,6 +1303,29 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
                           "action": "submit", "replay": {"action": "submit"}})
             continue
 
+        if action == "draw":
+            idx = decision.get("index")
+            if not isinstance(idx, int) or not (0 <= idx < len(targets)):
+                outcome, reason = "error", f"draw needs a listed index, got {idx!r}"
+                break
+            target = targets[idx]
+            drew = core_walk.draw(serial, target, out_dir, step)
+            ink = drew.get("ink_first")
+            then = (drew.get("why") if not drew.get("ok") else
+                    "the first stroke could not be measured" if ink is None else
+                    f"first stroke changed {ink:.2%} of the area"
+                    + ("" if ink >= core_walk.DEFAULT_INK else
+                       " — NOTHING APPEARED while drawing"))
+            if log:
+                log(f"~ ux-flow: '{fid}' step {step} — drew on "
+                    f"{target.get('label') or 'the drawing area'}: {then}")
+            steps.append({"n": step,
+                          "did": f"drew on {target.get('label') or 'the drawing area'!r}",
+                          "then": then, "screen": screen, "action": "draw",
+                          "ink_first": ink, "ink_total": drew.get("ink_total"),
+                          "replay": {"action": "draw", "label": target.get("label") or ""}})
+            continue
+
         if action == "back":
             _adb(serial, ["shell", "input", "keyevent", "4"], timeout=30)
             time.sleep(1.0)
@@ -1501,8 +1553,25 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
             + (f", diverged at step {diverged_at}" if diverged_at else "")
             + f"; judgement: {judged}" + ("; path saved" if path_saved else ""))
 
+    # The results a machine reads off the device: ink on the pad, a file in the
+    # app's storage, words on screen. A goal "reached" with a failed expect is a
+    # journey that LOOKED done and did not do the job.
+    if flow.get("expect"):
+        expects = (core_walk.evaluate(serial, pkg, flow, expect_snapshot, steps, seen_texts)
+                   if outcome == "done" else
+                   [{"kind": "walk", "ok": False,
+                     "detail": f"the walk did not finish ({outcome})"}])
+    else:
+        expects = None
+    if log and expects:
+        for e in expects:
+            log(f"~ ux-flow: '{fid}' expect {e['kind']}: "
+                f"{'ok' if e['ok'] else 'FAILED'} — {e['detail']}")
+
     result = {
         "flow": fid,
+        "core": core,
+        "expects": expects,
         # WHAT was walked. Without this a green walk from any earlier release
         # answered for every later one, which is how a search that never ran on
         # a device shipped on 2026-11-20 (the gate only re-walked when a diff
@@ -1692,6 +1761,13 @@ def run(project: Path, only: str | None = None, log=None, avd: str | None = None
         # The commit every walk in this pass is evidence about. A worktree walk
         # names that tree's HEAD; a delivery walk names origin/main.
         walked_commit = tree_commit(Path(worktree) if worktree else project)
+        # The files the build was made from, uncommitted edits included: a task
+        # walk runs before `release` commits the change, so HEAD alone does not
+        # name the build. Delivery walks build origin/main, whose commit is exact.
+        walked_tree = ""
+        if worktree:
+            from . import core_walk
+            walked_tree = core_walk.work_tree_hash(Path(worktree))
         if log:
             log(f"~ ux-flow: auditing {build['source']}")
         for flow in todo:
@@ -1736,6 +1812,15 @@ def run(project: Path, only: str | None = None, log=None, avd: str | None = None
                 })
                 continue
             res["build"] = build
+            if walked_tree:
+                res["tree"] = walked_tree
+                rpath = run_dir(project) / _slug(fid) / "result.json"
+                try:
+                    stored = json.loads(rpath.read_text())
+                    stored["tree"] = walked_tree
+                    rpath.write_text(json.dumps(stored, indent=2) + "\n")
+                except Exception:
+                    pass
             results.append(res)
             store(project, res, log=log)
     finally:
@@ -1887,6 +1972,12 @@ def walk_problem(project: Path, flow: dict) -> str | None:
                     "against the real backend")
         return (f"last walk did not reach the goal ({data.get('outcome') or '?'})"
                 + (f": {reason[:160]}" if reason else "") + hint)
+    failed = [e for e in (data.get("expects") or []) if not e.get("ok")]
+    if failed:
+        return ("the walk reached the screen but the job did not happen: "
+                + "; ".join(f"{e.get('kind')}: {e.get('detail')}" for e in failed))
+    if flow.get("core") and flow.get("expect") and data.get("expects") is None:
+        return "core journey walked before its results were checked — walk it again"
     return None
 
 

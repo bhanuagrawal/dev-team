@@ -497,10 +497,40 @@ def check_measures(ms: dict, research: dict | None) -> tuple[bool | None, str]:
     return (not failed), "; ".join(notes)
 
 
+def core_done_refusal(project) -> str | None:
+    """Why no milestone of this app may be called done yet, or None.
+
+    Owner rule 2026-12-01 (after FieldCert): a milestone is done when the app's
+    job was DONE on a device, never because the code exists — FieldCert closed
+    "photo burst" on `BurstRecorder.kt` and nobody ever took a burst. So while
+    the app's core journeys do not pass with their results checked, an agent's
+    "done" is recorded as still active, with the reason.
+    """
+    if project is None:
+        return None
+    try:
+        from . import core_walk
+        s = core_walk.status(project)
+    except Exception as exc:  # a gate that cannot read says so, never "ok"
+        return f"core journeys could not be read ({exc})"
+    if s["ok"]:
+        return None
+    return "; ".join(s["problems"][:2])
+
+
 def record_verdict(state: dict, mid: str, verdict: str, evidence: str,
-                   by: str) -> None:
+                   by: str, project=None) -> None:
     """Append-only milestone verdict. 'done'/'dropped' retire the milestone and
-    therefore advance the active pointer (see status_of)."""
+    therefore advance the active pointer (see status_of).
+
+    With `project`, an agent's 'done' is held to the core-journey gate
+    (`core_done_refusal`); the owner's own verdict (`by="owner"`) is theirs."""
+    if verdict == "done" and str(by or "").strip().lower() != "owner":
+        why = core_done_refusal(project)
+        if why:
+            verdict = "active"
+            evidence = (f"NOT DONE — the app's job is not proven on a device: {why} "
+                        f"(claimed: {evidence or 'no evidence'})")
     state.setdefault("goal_log", []).append({
         "at": now_iso(), "milestone": mid, "verdict": verdict,
         "evidence": (evidence or "")[:400], "by": by,
@@ -566,7 +596,7 @@ def with_awaiting(state: dict, result: dict | None) -> dict:
 
 
 def record_status_verdict(state: dict, node_id: str, status: str, why: str,
-                          by: str = "agent") -> None:
+                          by: str = "agent", project=None) -> None:
     """A plan change to a branch's STATUS is itself the latest statement about it.
 
     `status_of` treats a recorded 'done' verdict as final — correct for a metric
@@ -583,7 +613,7 @@ def record_status_verdict(state: dict, node_id: str, status: str, why: str,
     if st in ("active", "pending"):
         record_verdict(state, node_id, "active", why, by)
     elif st in ("done",):
-        record_verdict(state, node_id, "done", why, by)
+        record_verdict(state, node_id, "done", why, by, project=project)
     elif st in ("parked", "retired", "dropped"):
         # Any non-'done' verdict clears a stale retirement; the raw status is what
         # makes the branch parked.

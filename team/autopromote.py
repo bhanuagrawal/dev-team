@@ -393,6 +393,21 @@ def run(project: Path, *, version: str = "", yes: bool = False,
         _record(project, state, result)
         return result
 
+    # Nothing an agent promotes reaches users unless the app's core journeys passed,
+    # results checked, on THIS build (owner rule 2026-12-01, after FieldCert went
+    # to production review with a signature pad and a camera that did not work).
+    # `devteam promote` on the owner's own word is not held here.
+    from . import core_walk
+    unproven = core_walk.release_refusal(project, target)
+    if unproven:
+        result = {"status": "held", "version": target,
+                  "error": (f"{unproven} — walk them on this build "
+                            f"(`devteam ux-flow {project.name}`), or the owner "
+                            f"promotes by name (`devteam promote {project.name} "
+                            f"--version {target} --requested-by \"…\" --yes`)")}
+        _record(project, state, result)
+        return result
+
     if due:
         # A team-wide ask decides — including for an app nobody armed. The record
         # still names the owner's sentence (and, for a critical fix, the marker's

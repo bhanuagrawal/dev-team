@@ -644,6 +644,18 @@ def cmd_rc(args: argparse.Namespace) -> None:
     if not version:
         raise SystemExit("no shipped version to answer for — pass --version <ver>")
     by = "owner" if args.owner else "agent"
+    if args.yes and by != "owner":
+        # Owner rule 2026-12-01: "yes, but the core action was not walked" is not a
+        # call an agent may make. FieldCert's v1.0.54 was called a candidate with
+        # "not walked: share" in its note and went to production review anyway.
+        from team import core_walk
+        unproven = core_walk.release_refusal(project, version)
+        if unproven:
+            raise SystemExit(
+                f"refused: {unproven}. Walk the core journeys on this build "
+                f"(`devteam ux-flow {project.name}`) and call again, or record "
+                f"`devteam rc {project.name} --version {version} --no --note \"…\"`; "
+                "the owner may still call it with --owner")
     critical = bool(getattr(args, "critical", False)) and bool(args.yes)
     entry = {"version": version, "rc": bool(args.yes), "note": args.note or "",
              "why": args.note or "", "date": today(), "by": by}
@@ -1121,7 +1133,8 @@ def cmd_queue(args: argparse.Namespace) -> None:
             return 2
         verdict = "done" if args.met == "yes" else "active"
         goals.record_verdict(state, mid, verdict,
-                             str(args.evidence or ""), args.by or "agent")
+                             str(args.evidence or ""), args.by or "agent",
+                             project=project)
         save_state(project, state)
         print(f"verdict recorded: [{mid}] {'MET' if args.met == 'yes' else 'NOT MET'} — "
               f"{str(args.evidence or '')[:140]}")
@@ -1913,7 +1926,8 @@ def cmd_goal(args: argparse.Namespace) -> int:
             return 2
         verdict = "done" if args.met == "yes" else "active"
         goals.record_verdict(state, mid, verdict,
-                             str(args.evidence or ""), args.by or "agent")
+                             str(args.evidence or ""), args.by or "agent",
+                             project=project)
         save_state(project, state)
         print(f"verdict recorded: [{mid}] {'MET' if args.met == 'yes' else 'NOT MET'} — "
               f"{str(args.evidence or '')[:140]}")
@@ -1960,6 +1974,14 @@ def cmd_goal(args: argparse.Namespace) -> int:
         raise SystemExit("this project has no plan yet — the owner must state the "
                          "long-term goal first (devteam onboard / profile['goals'])")
     node_id = args.id or ""
+    if (str(getattr(args, "status", "") or "").lower() == "done"
+            and str(getattr(args, "by", "agent") or "agent") != "owner"):
+        why = goals.core_done_refusal(project)
+        if why:
+            raise SystemExit(
+                f"refused: '{node_id}' cannot be done while the app's core journeys "
+                f"are not proven on a device — {why}. Walk them "
+                f"(`devteam ux-flow {project.name}`), or the owner says so with --by owner")
 
     def _new_id(title: str) -> str:
         import re as _re
@@ -2078,7 +2100,7 @@ def cmd_goal(args: argparse.Namespace) -> int:
     if action in ("park", "set-status", "update") and args.status:
         goals.record_status_verdict(
             state, node_id, str(args.status), args.why or "(no reason given)",
-            by=args.by)
+            by=args.by, project=project)
     save_json(pfile, profile)
     save_state(project, state)
     from team import tree as tree_mod
@@ -2312,6 +2334,19 @@ def cmd_status(args: argparse.Namespace) -> None:
             print("law:        " + line)
     except Exception:
         pass
+    # THE APP'S JOB, on a device (owner rule 2026-12-01). Every done milestone is
+    # UNPROVEN while this line is red: "done" was once "the file exists".
+    try:
+        from team import core_walk
+        print("core:       " + core_walk.summary_line(project).replace("core job: ", ""))
+        if not core_walk.status(project)["ok"]:
+            done = [mid for mid, st in goals.status_of(profile, state).items()
+                    if st == "done" and goals.milestone(profile, mid)]
+            if done:
+                print(f"            {len(done)} milestone(s) marked done are UNPROVEN "
+                      "until the core journeys pass")
+    except Exception as exc:
+        print(f"core:       could not be read ({exc})")
     # A branch can look finished because its list is empty. Say which ones, so the
     # next task is the gap rather than the next feature (team/closure.py).
     try:

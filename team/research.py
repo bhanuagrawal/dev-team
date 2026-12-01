@@ -1755,13 +1755,15 @@ def research_apply(project: Path, result: dict, log: RunLog) -> None:
             log(f"goal: [{act['id']}] not met — {evidence}")
         elif code_ok is True and verdict.get("id", act["id"]) == act["id"]:
             goals.record_verdict(state, act["id"], "done",
-                                 f"all metric measures pass: {evidence}", "code")
+                                 f"all metric measures pass: {evidence}", "code",
+                                 project=project)
             log(f"goal: [{act['id']}] MET by code — {evidence}; advancing to the "
                 "next milestone")
         elif verdict.get("id") == act["id"]:
             goals.record_verdict(state, act["id"],
                                  "done" if verdict.get("met") else "active",
-                                 str(verdict.get("evidence", "")), "research")
+                                 str(verdict.get("evidence", "")), "research",
+                                 project=project)
             log(f"goal: [{act['id']}] verdict "
                 f"{'MET' if verdict.get('met') else 'not met'} (research) — "
                 f"{str(verdict.get('evidence',''))[:120]}")
@@ -2212,6 +2214,18 @@ def validate_plan(project: Path, result: dict, research: dict | None) -> str | N
         err = _validate_law(project, result)
     if not err:
         err = goals.validate_changes(result)
+    if not err:
+        # A branch is done when the app's job was done on a device, not because
+        # the code exists (owner rule 2026-12-01, after FieldCert).
+        closing = [str(c.get("id") or "") for c in result.get("goal_changes") or []
+                   if isinstance(c, dict)
+                   and str(c.get("status") or "").strip().lower() == "done"]
+        if closing:
+            why = goals.core_done_refusal(project)
+            if why:
+                err = (f"goal_changes sets {', '.join(closing)} to done, but the app's "
+                       f"core journeys are not proven on a device: {why}. Leave it "
+                       "active and queue the fix that makes the core journey pass")
     trial = profile
     if not err:
         trial, added, err = _preview_goal_changes(profile, result)
