@@ -584,6 +584,17 @@ def run_doctor(project: Path, log) -> dict:
         from . import mail as mail_mod
         st = mail_mod.status()
         waiting = [r for r in mail_mod.inbox(project)["items"] if not r["sent_at"]]
+        # A stored consent is not a working one: Google revokes the refresh token
+        # (an unverified client in Testing expires it after 7 days), and doctor
+        # used to print "ready" while every send failed with invalid_grant
+        # (2026-12-01: two decisions sat undelivered behind a "ready" line).
+        # Mint one access token — the same call a send makes — before saying so.
+        if st["configured"] and st.get("transport") == "gmail-api":
+            try:
+                mail_mod.gmail_access_token(
+                    mail_mod.gmail_credential(mail_mod.load_config()))
+            except mail_mod.MailError as exc:
+                st = dict(st, configured=False, why=str(exc))
         if st["configured"]:
             note = (f"{len(waiting)} waiting to be delivered" if waiting
                     else "every open decision has been delivered")
