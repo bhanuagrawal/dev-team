@@ -1119,7 +1119,10 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
                                                 if t not in opening_texts]
         screen = _window_title(serial, pkg)
         if in_picker and not screen:
-            screen = "system file picker"
+            owner_pkg = str((targets[0] if targets else {}).get("package") or "")
+            screen = ("system permission prompt" if "permissioncontroller" in owner_pkg
+                      else "camera" if "camera" in owner_pkg.lower()
+                      else "system file picker")
         if log and any(x.get("editable") for x in targets):
             log("~ ux-flow: fields on this screen: " + ", ".join(
                 f"{i}:{t['label'] or '(unlabelled)'}" for i, t in enumerate(targets)
