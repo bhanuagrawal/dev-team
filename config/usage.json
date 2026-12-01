@@ -1,5 +1,5 @@
 {
-  "_comment": "Owner rule 2026-12-01 (after FieldCert ran 8 milestones with no measurable user): an app that has been in production for min_weeks with fewer than min_weekly_users weekly active users gets no new feature milestone; the owner is asked continue / rebuild / drop. Nothing is dropped automatically. Users are read from GA4 (active_users_7d) or, for an app whose law forbids analytics, from Play's own reports; an unknown count after min_weeks counts as below the line, because the team cannot justify building for users it cannot see.",
+  "_comment": "Owner rule 2026-12-01 (after one app ran 8 milestones with no measurable user): an app that has been in production for min_weeks with fewer than min_weekly_users weekly active users gets no new feature milestone; the owner is asked continue / rebuild / drop. Nothing is dropped automatically. Users are read from GA4 (active_users_7d) or, for an app whose law forbids analytics, from Play's own reports; an unknown count after min_weeks counts as below the line, because the team cannot justify building for users it cannot see.",
   "min_weeks": 8,
   "min_weekly_users": 20,
   "requested_by": "Go for everything you have proposed (usage check: 8 weeks in production with fewer than 20 weekly users stops new feature milestones and asks continue / rebuild / drop) — owner confirmed 2026-12-01",

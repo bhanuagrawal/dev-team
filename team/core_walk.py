@@ -1,8 +1,8 @@
 """Core journeys: the app's job, done on a device, with a result a machine checks.
 
-WHY THIS EXISTS (owner, 2026-12-01, after FieldCert)
+WHY THIS EXISTS (owner, 2026-12-01, after one app shipped broken)
 ----------------------------------------------------
-FieldCert shipped 54 releases while its signature pad, its camera and its photo
+One app shipped 54 releases while its signature pad, its camera and its photo
 burst did not work. Every gate was green, because every gate asked the wrong
 question:
 
@@ -151,7 +151,7 @@ def changed_fraction(before: Path, after: Path,
 def draw(serial: str, target: dict, work: Path, step: int) -> dict:
     """Draw like a person signing: two strokes, the first measured on its own.
 
-    The first stroke is the one a broken pad drops (FieldCert painted it only
+    The first stroke is the one a broken pad drops (one app painted it only
     when the next touch forced a redraw), so its ink is recorded alone.
     """
     box = target.get("box") or (0, 0, 0, 0)

@@ -2294,7 +2294,7 @@ def validate_plan(project: Path, result: dict, research: dict | None) -> str | N
         err = usage_mod.plan_refusal(project, result)
     if not err:
         # A branch is done when the app's job was done on a device, not because
-        # the code exists (owner rule 2026-12-01, after FieldCert).
+        # the code exists (owner rule 2026-12-01, after one app shipped broken).
         closing = [str(c.get("id") or "") for c in result.get("goal_changes") or []
                    if isinstance(c, dict)
                    and str(c.get("status") or "").strip().lower() == "done"]

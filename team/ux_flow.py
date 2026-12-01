@@ -386,7 +386,7 @@ _PICKER_PKGS = ("com.google.android.documentsui", "com.android.documentsui",
                 "com.android.providers.media.module",
                 # The windows an app opens for a person and that a person answers:
                 # the runtime permission prompt and the camera. A core walk is not
-                # pre-granted anything (2026-12-01: FieldCert never asked for the
+                # pre-granted anything (2026-12-01: one app never asked for the
                 # camera, and a walk that granted it in advance could not notice).
                 "com.google.android.permissioncontroller",
                 "com.android.permissioncontroller",

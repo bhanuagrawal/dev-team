@@ -60,6 +60,20 @@ Never assume; ask in ONE message:
 Backup ask (one line): after you generate the keystore, they copy it + password
 off-machine (you generate; they never generate).
 
+## STEP 1b — the concept card and the core journey (owner rule 2026-12-01)
+Before any scaffold, write `docs/CONCEPT.md` with five headings, each answered in
+real sentences (`team/concept.py` holds the exact titles; `doctor concept`
+BLOCKS an app created on or after 2026-12-01 until all five are answered):
+**Who uses it · The job · Who pays · Why switch · When we stop.** Draft it from
+the owner's idea and the competitor scan, then put it to the owner in the same
+intake message — a concept nobody can answer "who pays" or "why switch" for is
+the owner's call to make NOW, not after a month of releases (an app was built for
+a month on a concept that failed both, 2026-12-01).
+"The job" becomes the app's first CORE journey in `docs/ux-flows.json`
+(`"core": true`, a `goal`, and `expect` checks read from the device — ink, a file
+in storage, words on screen). `pick` builds nothing but core fixes until
+`devteam checkup <project>` passes, so declare it at creation, not later.
+
 ## STEP 2 — project creation (official sources, not hand-rolled)
 1. Scaffold from the official JetBrains KMP template. The old
    `JetBrains/KotlinMultiplatformTemplate` repo is GONE — if that clone 404s,

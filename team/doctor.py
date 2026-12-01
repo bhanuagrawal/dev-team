@@ -809,6 +809,30 @@ def run_doctor(project: Path, log) -> dict:
     except Exception as e:  # an inventory check must never hide the report
         log(f"doctor platforms: could not check ({e})")
 
+    # THE CONCEPT and THE CORE JOB (owner rule 2026-12-01, after one app shipped broken): does
+    # anyone need this app, and does its one job work on a phone?
+    try:
+        from . import concept as concept_mod, core_walk
+        gaps = concept_mod.missing(project)
+        if gaps:
+            fix = (f"answer {', '.join(gaps)} in {concept_mod.REL} (who uses it, the job, "
+                   "who pays, why switch, when we stop)")
+            if concept_mod.required(state_of(project)):
+                report["concept"] = {"status": "blocked", "checks_passed": 0,
+                                     "blocked": [{"requirement": "the concept card is "
+                                                  "answered", "fix": fix}], "note": fix}
+                log("doctor concept: BLOCKED — " + fix)
+            else:
+                report["concept"] = {"status": "ready", "blocked": [], "checks_passed": 0,
+                                     "note": fix}
+                log("doctor concept: WARN — " + fix)
+        else:
+            report["concept"] = {"status": "ready", "blocked": [], "checks_passed": 5}
+            log("doctor concept: ready — the five questions are answered")
+        log("doctor core: " + core_walk.summary_line(project).replace("core job: ", ""))
+    except Exception as e:  # a check must never hide the report
+        log(f"doctor concept: could not check ({e})")
+
     # THE LAW — is the product law DECIDED, alive, cited and obeyed? Declaring
     # the law is mandatory (owner decision 2026-11-22): a managed app with no
     # PRODUCT.md is BLOCKED, and the only other legal state is an owner waiver in

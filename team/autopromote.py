@@ -394,7 +394,7 @@ def run(project: Path, *, version: str = "", yes: bool = False,
         return result
 
     # Nothing an agent promotes reaches users unless the app's core journeys passed,
-    # results checked, on THIS build (owner rule 2026-12-01, after FieldCert went
+    # results checked, on THIS build (owner rule 2026-12-01, after one app went
     # to production review with a signature pad and a camera that did not work).
     # `devteam promote` on the owner's own word is not held here.
     from . import core_walk

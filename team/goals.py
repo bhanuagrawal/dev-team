@@ -500,8 +500,8 @@ def check_measures(ms: dict, research: dict | None) -> tuple[bool | None, str]:
 def core_done_refusal(project) -> str | None:
     """Why no milestone of this app may be called done yet, or None.
 
-    Owner rule 2026-12-01 (after FieldCert): a milestone is done when the app's
-    job was DONE on a device, never because the code exists — FieldCert closed
+    Owner rule 2026-12-01 (after one app shipped broken): a milestone is done when the app's
+    job was DONE on a device, never because the code exists — one app closed
     "photo burst" on `BurstRecorder.kt` and nobody ever took a burst. So while
     the app's core journeys do not pass with their results checked, an agent's
     "done" is recorded as still active, with the reason.

@@ -243,4 +243,8 @@ python3 "$TEAM/cli.py" alarm "$PROJECT" >> "$TEAM/logs/launchd.log" 2>&1
 # relay was down or unconfigured. Deduplicated in the project ledger: an open
 # question already delivered is not mailed again.
 python3 "$TEAM/cli.py" mail send "$PROJECT" >> "$TEAM/logs/launchd.log" 2>&1
+# The weekly digest (owner rule 2026-12-01: "I have lost track of it"): every app,
+# three lines — does the core job work on a phone, users, what shipped. Whichever
+# app's nightly runs first in a week sends it; the rest are no-ops.
+python3 "$TEAM/cli.py" digest --send >> "$TEAM/logs/launchd.log" 2>&1
 echo "=== nightly done $(date '+%F %T') ===" >> "$TEAM/logs/launchd.log"

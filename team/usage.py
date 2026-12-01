@@ -2,7 +2,7 @@
 
 WHY THIS EXISTS (owner rule 2026-12-01)
 ---------------------------------------
-FieldCert was in production for weeks while the planner opened milestone after
+One app was in production for weeks while the planner opened milestone after
 milestone under "never run out of work" — for an app with no measurable user,
 no analytics by law and no reviews connected. Building more was the only move
 the team had, so it kept making it.

@@ -160,6 +160,10 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
                       "is asked continue / rebuild / drop",
      "state usage (owner's answer), mail proposal",
      "--continue-until without the owner's words", True),
+    ("digest", "deliver", "the weekly owner email: per app, does the core job work on a "
+                          "phone, how many users, what shipped, what waits on the owner",
+     "~/.config/devteam/digest.json (last sent), one email",
+     "mail not configured (prints instead)", True),
     ("flow-peer", "build", "drive the OTHER reader through the real API so one app "
                            "can be walked through accept → number → handover → return",
      ".pipeline/runs/flow-peer-*.log", "no peer credential; no --with-reader; no "

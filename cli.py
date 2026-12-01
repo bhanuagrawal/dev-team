@@ -646,7 +646,7 @@ def cmd_rc(args: argparse.Namespace) -> None:
     by = "owner" if args.owner else "agent"
     if args.yes and by != "owner":
         # Owner rule 2026-12-01: "yes, but the core action was not walked" is not a
-        # call an agent may make. FieldCert's v1.0.54 was called a candidate with
+        # call an agent may make. One app's v1.0.54 was called a candidate with
         # "not walked: share" in its note and went to production review anyway.
         from team import core_walk
         unproven = core_walk.release_refusal(project, version)
@@ -1767,7 +1767,7 @@ def cmd_pick(args: argparse.Namespace) -> int:
         print_page(project, "this project declares no product law")
         _mail_owner_quietly(project)
         return 5
-    # THE CHECK-UP (owner rule 2026-12-01, after FieldCert): until the app's core
+    # THE CHECK-UP (owner rule 2026-12-01, after one app shipped broken): until the app's core
     # journeys have passed once on a device, only the fixes the check-up queued
     # are built. rc=6: the next command is `devteam checkup <project>`.
     from team import core_walk
@@ -2846,6 +2846,27 @@ def cmd_flow_peer(args: argparse.Namespace) -> int:
     project = resolve_project(args.project)
     from team import flow_peer
     return flow_peer.main(project, args)
+
+
+def cmd_digest(args: argparse.Namespace) -> int:
+    """The owner's weekly page in an email: core job, users, shipped — per app."""
+    from team import digest
+    from team.report import projects
+    apps = projects()
+    if not getattr(args, "send", False):
+        subject, body = digest.build(apps)
+        print(subject)
+        print()
+        print(body)
+        return 0
+    try:
+        res = digest.send(apps, force=getattr(args, "force", False),
+                          dry_run=getattr(args, "dry_run", False))
+    except Exception as exc:
+        print(f"digest: not sent — {exc}")
+        return 1
+    print(f"digest: {res['status']}" + (f" — {res.get('subject') or res.get('why')}"))
+    return 0
 
 
 def cmd_usage(args: argparse.Namespace) -> int:
@@ -6803,6 +6824,13 @@ def main() -> None:
     us.add_argument("--requested-by", help="the owner's own words (required with "
                                            "--continue-until)")
     us.set_defaults(fn=cmd_usage)
+    dg = sub.add_parser("digest", help="the weekly owner email across all apps: does the "
+                                        "core job work on a phone, how many users, what "
+                                        "shipped (prints; --send mails at most weekly)")
+    dg.add_argument("--send", action="store_true", help="mail it (no-op within 7 days)")
+    dg.add_argument("--force", action="store_true", help="send even if sent this week")
+    dg.add_argument("--dry-run", action="store_true", help="build and stop before sending")
+    dg.set_defaults(fn=cmd_digest)
     fp = sub.add_parser("flow-peer", help="drive the OTHER reader through the real API so "
                                           "one app can be walked through accept → number → "
                                           "handover → return (run twice, swapping which side is the app)")

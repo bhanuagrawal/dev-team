@@ -92,6 +92,24 @@ missing kind/milestone) answers before anything executes.
    a `search` walk passed while the progress card was never on screen, because
    search submits over REST and only the feed's turn goes through A2A.
    Full text: `docs/guarantees.md` item 8.
+   **Amended by the owner 2026-12-01** (*"Go for everything you have proposed"*,
+   after an app shipped 54 releases with a signature pad and a camera that did
+   not work): the changed screen is not enough. Every app declares 1-3 **core
+   journeys** — the job a user installs it for — in `docs/ux-flows.json`
+   (`"core": true`) with `expect` checks read from the device (ink on the first
+   stroke, a new file in the app's storage, words on screen), and **every build
+   that can reach a user re-walks them** (`verify` core gate). A core walk is
+   granted no permission in advance. Until an app's core journeys have passed
+   once, `pick` returns rc=6 and builds only the fixes `devteam checkup` queued.
+   An agent may not record a milestone done, call a release candidate, or
+   auto-promote while they are unproven on that build — "done" means the job was
+   done on a phone, never "the file exists". The owner's own word is not held.
+   A usage check rides on it (`config/usage.json`): 8 weeks in production below 20
+   weekly users opens no new feature milestone and asks the owner continue /
+   rebuild / drop — the 2026-11-29 "never run out of work" rule stops there. A
+   new app writes `docs/CONCEPT.md` (who uses it, the job, who pays, why switch,
+   when we stop) before it is built, and `devteam digest` mails the owner every
+   app's core job, users and shipped work once a week.
 6. **Commit every artefact, and say which ref holds it.** Code is not the only
    thing a run produces; the rent is paid per artefact, in the same turn:
    - a finished task on a worktree branch → commit **and push** `dt/<task-id>`
@@ -140,6 +158,7 @@ page or a dead link, so the map above cannot rot.
 
 ## Done means
 
+The app's core journeys pass on the build (`status` prints `core: ✅`) →
 `verify` PASS → `release` delivered → `record` + `rc` printed → the run's
 `autopromote --run` (per-app provision + the weekly rule, decided from live Play
 data) printed its decision → `alarm` printed → worktrees pruned → the report

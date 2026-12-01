@@ -185,7 +185,7 @@ commands, in order, with the reasoning and the failure branches.
    rc=4 NO GOAL — the project has no long-term goal: nothing is picked. Put the
      ask to the owner in plain words, in the same message (the run's terminal
      state is the OWNER ASK; `devteam vision <project> "<sentence>"` sets it).
-   rc=6 CHECK-UP FIRST (owner rule 2026-12-01, after FieldCert shipped 54
+   rc=6 CHECK-UP FIRST (owner rule 2026-12-01, after one app shipped 54
      releases with a signature pad and a camera that did not work): the app's
      CORE journeys have not passed on a device. Run `devteam checkup <project>`
      — it walks them on the delivered build with their results checked (ink on
