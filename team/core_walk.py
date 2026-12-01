@@ -92,8 +92,10 @@ def spec_problems(flow: dict) -> list[str]:
 # device evidence
 # --------------------------------------------------------------------------- #
 def _adb(serial: str, args: list[str], timeout: int = 60, binary: bool = False):
-    return subprocess.run(["adb", "-s", serial, *args], capture_output=True,
-                          text=not binary, timeout=timeout)
+    # The same adb the walker uses (resolved from the SDK, not PATH: a nightly's
+    # PATH has no platform-tools).
+    from .ux_video import _adb as adb_call
+    return adb_call(serial, args, timeout=timeout, binary=binary)
 
 
 def list_files(serial: str, pkg: str, path: str) -> set[str] | None:
@@ -507,11 +509,19 @@ def checkup(project: Path, log=None, avd: str | None = None) -> dict:
         say(f"checkup: {project.name} — every core journey passes; baseline recorded")
         return {"status": "passed", "core": s}
     state = state_of(project)
-    queued = []
+    queued, unwalked = [], []
     have = {str(q.get("label") or "") for q in state.get("queue") or []}
     for f in flows:
         why = s["flows"].get(str(f["id"]))
         if why in (None, "ok"):
+            continue
+        data = _result(project, str(f["id"]))
+        if (not data or data.get("outcome") == "error" or data.get("blocked_on")
+                or not data.get("steps")):
+            # The TOOL failed (no device, no adb, a driver error, a wall only a
+            # person can pass): that is not the app failing, and it must never
+            # become a product bugfix at the head of the queue.
+            unwalked.append(f"{f['id']}: {data.get('reason') or why}")
             continue
         entry = checkup_entry(project, f, why)
         if entry["label"] in have:
@@ -521,7 +531,11 @@ def checkup(project: Path, log=None, avd: str | None = None) -> dict:
     save_state(project, state)
     for label in queued:
         say(f"checkup: queued at the head — {label}")
-    return {"status": "failed", "core": s, "queued": queued}
+    for line in unwalked:
+        say(f"checkup: could not walk (not an app failure) — {line}")
+    return {"status": "failed" if queued else "incomplete", "core": s,
+            "queued": queued, "unwalked": unwalked,
+            "why": ("; ".join(unwalked) if unwalked and not queued else "")}
 
 
 def pick_refusal(project: Path, head: dict | None) -> dict | None:
