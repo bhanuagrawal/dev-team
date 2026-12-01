@@ -401,6 +401,14 @@
       "kind": "code",
       "enforced_by": "team/storefront_preview: the scene task runs with --rerun-tasks",
       "note": "observed 2026-11-15 on a --force repaint: the test was cached, wrote no PNGs, and the error blamed the harness's output property"
+    },
+    {
+      "id": "core-walk-leaves-no-open-write",
+      "rule": "a core walk that writes to the real backend (sends an offer, posts a record) must undo its write when it ends, or the next walk shortcuts through the leftover instead of exercising the journey",
+      "doc": "docs/guarantees.md",
+      "kind": "enforcible",
+      "proposal": "ux-flow: a flow in docs/ux-flows.json may declare `cleanup` (an API call template the profile resolves, e.g. decline the audit account's newest open offer); ux-flow runs it after every walk and records it, and checkup refuses a core flow that writes without one",
+      "note": "observed 2026-12-02 on a core request-a-book walk: walk 1 sent a real offer; walk 2 tapped 'View Offer' on that leftover and reached the goal without composing, so the diff it had to watch never rendered; the agent declined the offers by hand through the app API"
     }
   ]
 }
