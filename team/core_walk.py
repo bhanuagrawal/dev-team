@@ -97,9 +97,18 @@ def _adb(serial: str, args: list[str], timeout: int = 60, binary: bool = False):
 
 
 def list_files(serial: str, pkg: str, path: str) -> set[str] | None:
-    """Names under `path` in the app's own storage; None when unreadable."""
-    rel = path.strip().strip("/")
-    r = _adb(serial, ["shell", "run-as", pkg, "ls", "-1", rel], timeout=30)
+    """Names under `path`; None when unreadable.
+
+    A relative path is the app's own storage (`files/…`, read with run-as); an
+    absolute one is shared storage an app writes through MediaStore
+    (`/sdcard/Documents/…`), read as the shell user.
+    """
+    if path.strip().startswith("/"):
+        import shlex
+        r = _adb(serial, ["shell", f"ls -1 {shlex.quote(path.strip())}"], timeout=30)
+    else:
+        rel = path.strip().strip("/")
+        r = _adb(serial, ["shell", "run-as", pkg, "ls", "-1", rel], timeout=30)
     out = (r.stdout or "").strip()
     err = (r.stderr or "")
     if "No such file" in out + err:
