@@ -155,6 +155,11 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
                          "the fixes at the head — pick builds nothing else until it passes",
      ".pipeline/ux_flows/*, state core.baseline_passed_at, queue",
      "no core journey declared; a core journey with no expect", True),
+    ("usage", "plan", "is anyone using it? past N weeks in production below the "
+                      "weekly-user line, no new feature milestone opens and the owner "
+                      "is asked continue / rebuild / drop",
+     "state usage (owner's answer), mail proposal",
+     "--continue-until without the owner's words", True),
     ("flow-peer", "build", "drive the OTHER reader through the real API so one app "
                            "can be walked through accept → number → handover → return",
      ".pipeline/runs/flow-peer-*.log", "no peer credential; no --with-reader; no "

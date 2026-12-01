@@ -417,6 +417,78 @@ def _play_get(url: str, project: Path, token: str, body: dict | None = None) -> 
     return out if isinstance(out, dict) else {"_error": "unexpected payload"}
 
 
+_PLAY_STORAGE_SCOPE = "https://www.googleapis.com/auth/devstorage.read_only"
+
+
+def _play_usage_pull(project: Path, profile: dict) -> dict:
+    """Installs and active devices from Play's own monthly reports (Cloud Storage).
+
+    Owner rule 2026-12-01: an app whose law forbids analytics still has users,
+    and Google already counts them. These are Play's numbers about the store,
+    not telemetry the app sends, so they never conflict with a no-analytics law.
+    Declared as `connections.play_usage {bucket, key_file?}`; the key defaults to
+    the Play vitals/listing service account, which needs "View app information
+    and download bulk reports" in Play Console.
+    """
+    conns = profile.get("connections") or {}
+    conf = conns.get("play_usage") or {}
+    bucket = str(conf.get("bucket") or "").strip()
+    pkg = str(conf.get("package") or (conns.get("play_vitals") or {}).get("package")
+              or profile.get("package") or "").strip()
+    if not bucket or not pkg:
+        return {"status": "unconfigured",
+                "reason": "connections.play_usage.bucket (pubsite_prod_…) is not declared"}
+    key_conf = conf if conf.get("key_file") else (conns.get("play_vitals") or
+                                                  conns.get("play_listing") or {})
+    token, why = _play_token(key_conf, _PLAY_STORAGE_SCOPE, project)
+    if not token:
+        return {"status": "unavailable", "reason": why}
+    import urllib.parse as _up
+    today = _date.today()
+    months = [today.strftime("%Y%m"),
+              (today.replace(day=1) - _timedelta(days=1)).strftime("%Y%m")]
+    for month in months:
+        obj = f"stats/installs/installs_{pkg}_{month}_overview.csv"
+        url = (f"https://storage.googleapis.com/storage/v1/b/{bucket}/o/"
+               f"{_up.quote(obj, safe='')}?alt=media")
+        import tempfile as _tf
+        with _tf.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "installs.csv"
+            r = run(["curl", "-s", "-o", str(dest), "-w", "%{http_code}", "-H",
+                     f"Authorization: Bearer {token}", url], project, timeout=90)
+            if (r.stdout or "").strip() != "200" or not dest.is_file():
+                continue
+            raw = dest.read_bytes()
+        text = (raw.decode("utf-16", "ignore") if raw[:2] in (b"\xff\xfe", b"\xfe\xff")
+                else raw.decode("utf-8", "ignore"))
+        rows = [l.split(",") for l in text.splitlines() if l.strip()]
+        if len(rows) < 2:
+            continue
+        head = [h.strip().lower() for h in rows[0]]
+
+        def col(name: str) -> int | None:
+            return next((i for i, h in enumerate(head) if h == name), None)
+
+        i_active = col("active device installs")
+        i_installs = col("daily device installs")
+        last = rows[-1]
+        week = rows[-7:]
+        try:
+            active = int(float(last[i_active])) if i_active is not None else None
+            installs_7d = (sum(int(float(r_[i_installs] or 0)) for r_ in week)
+                           if i_installs is not None else None)
+        except (ValueError, IndexError):
+            continue
+        return {"status": "ok", "package": pkg, "month": month,
+                "date": last[0].strip(), "active_devices_7d": active,
+                "installs_7d": installs_7d,
+                "note": "active device installs = devices that have the app installed "
+                        "(Play's own count, not opens)"}
+    return {"status": "unavailable",
+            "reason": f"no installs report readable in gs://{bucket} for {pkg} "
+                      "(the service account needs 'download bulk reports' in Play Console)"}
+
+
 def _play_vitals_pull(project: Path, profile: dict) -> dict:
     """Crash/ANR per released version, from the Play Developer Reporting API.
     status=ok only when the API answered — that is what silences the upgrade
@@ -874,6 +946,7 @@ def research_collect(project: Path, log: RunLog) -> dict:
         "signals": {
             "ga4": _ga4_pull(project, profile),
             "vitals": _play_vitals_pull(project, profile),
+            "play_usage": _play_usage_pull(project, profile),
             "reviews": _play_reviews_pull(project, profile),
             "store_readiness": _store_readiness_pull(project, tree=read_tree),
             "ux": _ux_pull(project, profile),
@@ -2214,6 +2287,11 @@ def validate_plan(project: Path, result: dict, research: dict | None) -> str | N
         err = _validate_law(project, result)
     if not err:
         err = goals.validate_changes(result)
+    if not err:
+        # Owner rule 2026-12-01: no new feature milestone for an app nobody is
+        # measurably using; the owner is asked continue / rebuild / drop instead.
+        from . import usage as usage_mod
+        err = usage_mod.plan_refusal(project, result)
     if not err:
         # A branch is done when the app's job was done on a device, not because
         # the code exists (owner rule 2026-12-01, after FieldCert).

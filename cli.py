@@ -2357,6 +2357,11 @@ def cmd_status(args: argparse.Namespace) -> None:
                       "until the core journeys pass")
     except Exception as exc:
         print(f"core:       could not be read ({exc})")
+    try:
+        from team import usage as usage_mod
+        print("usage:      " + usage_mod.line(project))
+    except Exception as exc:
+        print(f"usage:      could not be read ({exc})")
     # A branch can look finished because its list is empty. Say which ones, so the
     # next task is the gap rather than the next feature (team/closure.py).
     try:
@@ -2841,6 +2846,25 @@ def cmd_flow_peer(args: argparse.Namespace) -> int:
     project = resolve_project(args.project)
     from team import flow_peer
     return flow_peer.main(project, args)
+
+
+def cmd_usage(args: argparse.Namespace) -> int:
+    """The usage check (owner rule 2026-12-01), and the owner's answer to it."""
+    project = resolve_project(args.project)
+    from team import usage
+    if getattr(args, "continue_until", None):
+        rec = usage.record_continue(project, args.continue_until,
+                                    getattr(args, "requested_by", "") or "")
+        print(f"usage: {project.name} continues until {rec['continue_until']} "
+              f"(owner: {rec['requested_by'][:100]})")
+        return 0
+    c = usage.check(project)
+    print(f"usage: {project.name} — {usage.line(project)}")
+    if c["due"]:
+        usage.ask_owner(project, c)
+        print("  asked the owner: continue / rebuild / drop (mailed by the run's "
+              "`mail send`); no new feature milestone opens until they answer")
+    return 1 if c["due"] else 0
 
 
 def cmd_checkup(args: argparse.Namespace) -> int:
@@ -6769,6 +6793,16 @@ def main() -> None:
     cu.add_argument("--camera-poster", metavar="IMAGE",
                     help="image on the emulator's virtual-scene wall for camera journeys")
     cu.set_defaults(fn=cmd_checkup)
+    us = sub.add_parser("usage", help="is anyone using this app? after N weeks in production "
+                                       "below the weekly-user line, no new feature "
+                                       "milestone opens and the owner is asked continue / "
+                                       "rebuild / drop (config/usage.json)")
+    us.add_argument("project")
+    us.add_argument("--continue-until", metavar="YYYY-MM-DD",
+                    help="record the owner's answer: keep building until this date")
+    us.add_argument("--requested-by", help="the owner's own words (required with "
+                                           "--continue-until)")
+    us.set_defaults(fn=cmd_usage)
     fp = sub.add_parser("flow-peer", help="drive the OTHER reader through the real API so "
                                           "one app can be walked through accept → number → "
                                           "handover → return (run twice, swapping which side is the app)")
