@@ -845,9 +845,22 @@ def add_proposal(project: Path, *, title: str, question: str, why: str = "",
     asks = box.setdefault("asks", [])
     item = _item(project.name, "proposal", title, question, why=why,
                  command=command, law=law)
-    if not any(a.get("id") == item["id"] for a in asks):
-        asks.append(item)
-        save_state(project, state)
+    if any(a.get("id") == item["id"] for a in asks):
+        return {"ok": True, "item": item}
+    # One subject, one open ask. A proposal whose question names a moving value
+    # (the version a refused promotion tried to send) hashes to a new id on every
+    # run, so the owner was mailed the same decision once per release (observed
+    # 2026-12-01: "Production promotion is blocked" open twice, for v1.5.69 and
+    # v1.5.70). The newer question replaces an open one with the same title; the
+    # replaced id is closed, never left waiting beside it.
+    for old in [a for a in asks if a.get("source") == "proposal"
+                and str(a.get("title") or "").strip() == title]:
+        asks.remove(old)
+        rec = box.setdefault("items", {}).setdefault(old.get("id"), {})
+        rec["resolved_at"] = now_iso()
+        rec["superseded_by"] = item["id"]
+    asks.append(item)
+    save_state(project, state)
     return {"ok": True, "item": item}
 
 
