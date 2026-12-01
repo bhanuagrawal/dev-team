@@ -371,12 +371,36 @@ def status(project: Path, release_commit: str | None = None) -> dict:
     return res
 
 
-def commit_of(state: dict, version: str) -> str:
-    """The release commit the ledger recorded for `version`, newest first."""
+def commit_of(state: dict, version: str, repo: Path | None = None) -> str:
+    """The release commit of `version`.
+
+    The release TAG is the build CI shipped, so it wins. The ledger is the
+    fallback, and it is not one row per release: `record` writes one row per
+    target, and a target the diff never touched carries the last commit that
+    touched THAT file — an older release's. Taking the newest row's commit made
+    `rc` judge v1.5.44 against v1.5.43's commit (2026-12-01) whenever such a
+    target was listed last. So among the version's rows, the commit that
+    descends from all the others is the release; only without a repo does the
+    newest row decide.
+    """
+    if repo is not None:
+        for tag in (f"v{version}", str(version)):
+            r = _git(repo, ["rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}"])
+            if r.returncode == 0 and r.stdout.strip():
+                return r.stdout.strip()
+    commits: list[str] = []
     for row in reversed(state.get("shipped") or []):
         if str(row.get("version") or "") == str(version) and row.get("commit"):
-            return str(row["commit"])
-    return ""
+            if str(row["commit"]) not in commits:
+                commits.append(str(row["commit"]))
+    if not commits:
+        return ""
+    if repo is not None and len(commits) > 1:
+        for c in commits:
+            if all(o == c or _git(repo, ["merge-base", "--is-ancestor", o, c]).returncode == 0
+                   for o in commits):
+                return c
+    return commits[0]
 
 
 def release_refusal(project: Path, version: str) -> str | None:
@@ -386,7 +410,7 @@ def release_refusal(project: Path, version: str) -> str | None:
     journeys passed, results checked, on THAT build. The owner's own word
     (`devteam promote`, `rc --owner`) is not held by this."""
     from .core import state_of
-    commit = commit_of(state_of(project), version)
+    commit = commit_of(state_of(project), version, project)
     if not commit:
         return f"the ledger names no release commit for v{version}"
     s = status(project, commit)
