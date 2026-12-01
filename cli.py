@@ -1767,6 +1767,16 @@ def cmd_pick(args: argparse.Namespace) -> int:
         print_page(project, "this project declares no product law")
         _mail_owner_quietly(project)
         return 5
+    # THE CHECK-UP (owner rule 2026-12-01, after FieldCert): until the app's core
+    # journeys have passed once on a device, only the fixes the check-up queued
+    # are built. rc=6: the next command is `devteam checkup <project>`.
+    from team import core_walk
+    head = (state_of(project).get("queue") or [None])[0]
+    refusal = core_walk.pick_refusal(project, head)
+    if refusal:
+        print(json.dumps({"pick": None, "checkup_required": True, **refusal},
+                         indent=2))
+        return 6
     from team import scan
     from team.scan import next_task, scan_surfaces
     surfaces = scan_surfaces(project)
@@ -2831,6 +2841,26 @@ def cmd_flow_peer(args: argparse.Namespace) -> int:
     project = resolve_project(args.project)
     from team import flow_peer
     return flow_peer.main(project, args)
+
+
+def cmd_checkup(args: argparse.Namespace) -> int:
+    """The one-time core check-up: is the app's job done on a phone today?"""
+    project = resolve_project(args.project)
+    log = RunLog(project, "checkup-" + today())
+    poster = (getattr(args, "camera_poster", None) or "").strip()
+    if poster:
+        os.environ["DEVTEAM_CAMERA_POSTER"] = str(Path(poster).expanduser())
+    from team import core_walk
+    res = core_walk.checkup(project, log=log, avd=getattr(args, "avd", None))
+    core = res.get("core") or {}
+    print(f"CHECKUP {project.name}: {res['status'].upper()}")
+    for fid, why in (core.get("flows") or {}).items():
+        print(f"  {'✓' if why == 'ok' else '✗'} {fid}: {why}")
+    if res.get("why"):
+        print(f"  {res['why']}")
+    for label in res.get("queued") or []:
+        print(f"  queued at the head: {label}")
+    return 0 if res["status"] == "passed" else 1
 
 
 def cmd_ux_flow(args: argparse.Namespace) -> int:
@@ -6731,6 +6761,14 @@ def main() -> None:
                          "camera-only journey (e.g. a shelf photo) has a real frame to "
                          "capture — an emulator has no shelf in front of it")
     uf.set_defaults(fn=cmd_ux_flow)
+    cu = sub.add_parser("checkup", help="walk the app's CORE journeys on the delivered build: "
+                                         "green records the baseline, red queues the fixes "
+                                         "at the head (owner rule 2026-12-01)")
+    cu.add_argument("project")
+    cu.add_argument("--avd", help="AVD to boot when none is running")
+    cu.add_argument("--camera-poster", metavar="IMAGE",
+                    help="image on the emulator's virtual-scene wall for camera journeys")
+    cu.set_defaults(fn=cmd_checkup)
     fp = sub.add_parser("flow-peer", help="drive the OTHER reader through the real API so "
                                           "one app can be walked through accept → number → "
                                           "handover → return (run twice, swapping which side is the app)")

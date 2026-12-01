@@ -1725,11 +1725,14 @@ def store(project: Path, result: dict, log=None) -> dict:
 # --------------------------------------------------------------------------- #
 def run(project: Path, only: str | None = None, log=None, avd: str | None = None,
         keep_emulator: bool = False, max_steps: int | None = None,
-        worktree: Path | None = None, via: str = "api", replay: bool = True) -> dict:
+        worktree: Path | None = None, via: str = "api", replay: bool = True,
+        core_only: bool = False) -> dict:
     """Audit every goal-declared flow (or one), on a device this pass owns."""
     from . import emulator
 
     todo = declared(project, root=(Path(worktree) if worktree else None))
+    if core_only:
+        todo = [f for f in todo if f.get("core")]
     if only:
         todo = [f for f in todo if str(f.get("id")) == only]
         if not todo:
@@ -1761,6 +1764,14 @@ def run(project: Path, only: str | None = None, log=None, avd: str | None = None
         # The commit every walk in this pass is evidence about. A worktree walk
         # names that tree's HEAD; a delivery walk names origin/main.
         walked_commit = tree_commit(Path(worktree) if worktree else project)
+        if not worktree:
+            # The delivery build is origin/main, not whatever the owner's
+            # checkout is parked on (it lags): name the commit that was built.
+            try:
+                from . import scan as scan_mod
+                walked_commit = tree_commit(Path(scan_mod.origin_tree(project))) or walked_commit
+            except Exception:
+                pass
         # The files the build was made from, uncommitted edits included: a task
         # walk runs before `release` commits the change, so HEAD alone does not
         # name the build. Delivery walks build origin/main, whose commit is exact.

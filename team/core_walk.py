@@ -279,9 +279,11 @@ def same_build(repo: Path, walked: str, release: str,
     else:
         if walked == release or release.startswith(walked) or walked.startswith(release):
             return True, "same commit"
-        anc = _git(repo, ["merge-base", "--is-ancestor", walked, release])
-        if anc.returncode != 0:
-            return False, f"walked {walked[:8]}, which is not part of {release[:8]}"
+        kind = _git(repo, ["cat-file", "-t", release]).stdout.strip()
+        if kind == "commit":
+            anc = _git(repo, ["merge-base", "--is-ancestor", walked, release])
+            if anc.returncode != 0:
+                return False, f"walked {walked[:8]}, which is not part of {release[:8]}"
         base = walked
     diff = _git(repo, ["diff", "--name-only", base, release])
     if diff.returncode != 0:
@@ -400,6 +402,132 @@ def note_baseline(project: Path) -> bool:
         core["baseline_passed_at"] = now_iso()
         save_state(project, st)
     return True
+
+
+def verify_gate(project: Path, worktree: Path) -> tuple[bool, str]:
+    """The release gate: every core journey passed, results checked, on THIS tree.
+
+    Owner rule 2026-12-01: the changed screen is not enough — the app's job is
+    re-walked for every build that can reach a user. A walk on an earlier tree
+    still counts when only version/store/doc files moved since.
+    """
+    flows = core_flows(project, root=worktree)
+    if not flows:
+        return False, ("no core journey declared in docs/ux-flows.json — declare the "
+                       "1-3 journeys a user installs the app for (\"core\": true, with "
+                       "`expect`), then walk them")
+    tree = work_tree_hash(worktree)
+    if not tree:
+        return False, "could not fingerprint the worktree to match it with a walk"
+    bad = []
+    for f in flows:
+        fid = str(f["id"])
+        spec = spec_problems(f)
+        if spec:
+            bad.append(spec[0])
+            continue
+        data = _result(project, fid)
+        ok, detail = walk_ok(data)
+        if ok:
+            same, how = same_build(project, str(data.get("commit") or ""), tree,
+                                   str(data.get("tree") or ""))
+            if not same:
+                ok, detail = False, f"walked another build ({how})"
+        if not ok:
+            bad.append(f"{fid}: {detail}")
+    if bad:
+        return False, ("the app's core journeys are not proven on this build — "
+                       + "; ".join(bad[:3])
+                       + f" — walk them: devteam ux-flow {project.name} --worktree "
+                         f"{worktree} (each core flow, or all of them)")
+    return True, f"{len(flows)} core journey(s) pass on this build, results checked"
+
+
+CHECKUP_SOURCE = "core-checkup"
+
+
+def checkup_entry(project: Path, flow: dict, why: str) -> dict:
+    """The bugfix a failed core journey becomes: pinned, at the head, sized."""
+    from . import goals, law as law_mod
+    from .core import profile_of, state_of
+    profile, state = profile_of(project), state_of(project)
+    act = goals.active_milestone(profile, state)
+    clauses = [str(c) for c in (flow.get("law") or [])]
+    if not clauses:
+        declared = law_mod.clauses(project)
+        clauses = [declared[0]["id"]] if declared else []
+    fid = str(flow["id"])
+    return {
+        "type": "bugfix",
+        "label": f"The core job works on a phone: {fid}",
+        "target": str(flow.get("target") or flow.get("surface") or "app"),
+        "effort_min": 180,
+        "priority": 1,
+        "reason": f"core journey '{fid}' failed on the delivered build: {why}",
+        "problem": f"A user cannot do what the app is for: {why}",
+        "done_when": [f"`devteam ux-flow {project.name} --flow {fid}` reaches its goal "
+                      "and every expect passes on the device",
+                      str(flow.get("goal") or "")[:300]],
+        "whatsnew": "Fixes the main task in the app so it works the first time.",
+        "advances": act["id"] if act else "none",
+        "law": clauses,
+        "law_effect": "obeys",
+        "walk": {"flows": [fid], "observables": []},
+        "pinned": True,
+        "source": CHECKUP_SOURCE,
+    }
+
+
+def checkup(project: Path, log=None, avd: str | None = None) -> dict:
+    """The one-time check-up (owner rule 2026-12-01): walk the core journeys on
+    the delivered build; green records the baseline, red queues the fixes."""
+    from . import queue as qmod, ux_flow
+    from .core import save_state, state_of
+    say = log or (lambda *_: None)
+    flows = core_flows(project)
+    if not flows:
+        return {"status": "undeclared",
+                "why": "no core journey declared in docs/ux-flows.json"}
+    bad_specs = [p for f in flows for p in spec_problems(f)]
+    if bad_specs:
+        return {"status": "bad-spec", "why": "; ".join(bad_specs)}
+    ux_flow.run(project, log=say, avd=avd, core_only=True)
+    s = status(project)
+    if s["ok"]:
+        note_baseline(project)
+        say(f"checkup: {project.name} — every core journey passes; baseline recorded")
+        return {"status": "passed", "core": s}
+    state = state_of(project)
+    queued = []
+    have = {str(q.get("label") or "") for q in state.get("queue") or []}
+    for f in flows:
+        why = s["flows"].get(str(f["id"]))
+        if why in (None, "ok"):
+            continue
+        entry = checkup_entry(project, f, why)
+        if entry["label"] in have:
+            continue
+        qmod.add_task(state, entry, source=CHECKUP_SOURCE, position="head")
+        queued.append(entry["label"])
+    save_state(project, state)
+    for label in queued:
+        say(f"checkup: queued at the head — {label}")
+    return {"status": "failed", "core": s, "queued": queued}
+
+
+def pick_refusal(project: Path, head: dict | None) -> dict | None:
+    """Until the check-up passes, only its own fixes may be built."""
+    if not core_flows(project):
+        return {"why": "no core journey declared — declare 1-3 in docs/ux-flows.json "
+                       "(\"core\": true, with `expect`) before more work is built",
+                "next": f"edit docs/ux-flows.json, then devteam checkup {project.name}"}
+    if baseline_passed(project) or note_baseline(project):
+        return None
+    if head and str(head.get("source") or "") == CHECKUP_SOURCE:
+        return None
+    return {"why": "the app's core journeys have not passed on a device yet — the "
+                   "check-up comes before any feature",
+            "next": f"devteam checkup {project.name}"}
 
 
 def summary_line(project: Path, release_commit: str | None = None) -> str:

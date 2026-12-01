@@ -721,6 +721,16 @@ def _change_walked_problem(project: Path, worktree: Path, files: list[str],
             "<tree>`)")
 
 
+def core_gate(project: Path, worktree: Path, files: list[str]) -> tuple[bool, str]:
+    """Owner rule 2026-12-01: every build that can reach a user re-walks the app's
+    core journeys with their results checked — not only the changed screen."""
+    from . import core_walk
+    try:
+        return core_walk.verify_gate(project, Path(worktree))
+    except Exception as exc:  # a gate that cannot read says so, never "ok"
+        return False, f"core journeys could not be checked ({exc})"
+
+
 def flow_gate(project: Path, worktree: Path, spec: dict | None,
               files: list[str]) -> tuple[bool, str]:
     """THE device test: the change you made has been run on an emulator.
@@ -1284,6 +1294,12 @@ def verify_all(project: Path, worktree: Path, base: str, log, gradle: bool = Tru
         failures.append(msg)
     else:
         log("flow: " + (msg or "no declared journey touches this diff"))
+    ok, msg = core_gate(project, worktree, files)
+    if not ok:
+        log("core: FAIL — " + msg[:300])
+        failures.append(msg)
+    else:
+        log("core: " + msg)
     ok, msg = scope_check(profile, files)
     log(f"scope: {msg.replace(chr(10), ' | ')}" if not ok else f"scope ok ({len(files)} files)")
     if not ok:

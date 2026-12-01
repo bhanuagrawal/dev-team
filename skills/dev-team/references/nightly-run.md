@@ -185,6 +185,16 @@ commands, in order, with the reasoning and the failure branches.
    rc=4 NO GOAL — the project has no long-term goal: nothing is picked. Put the
      ask to the owner in plain words, in the same message (the run's terminal
      state is the OWNER ASK; `devteam vision <project> "<sentence>"` sets it).
+   rc=6 CHECK-UP FIRST (owner rule 2026-12-01, after FieldCert shipped 54
+     releases with a signature pad and a camera that did not work): the app's
+     CORE journeys have not passed on a device. Run `devteam checkup <project>`
+     — it walks them on the delivered build with their results checked (ink on
+     the pad, a file in storage, words on screen). Green records the baseline
+     and the next `pick` proceeds; red queues one pinned bugfix per failing
+     journey at the head, and `pick` then builds those and nothing else. A
+     project with no core journey declared gets them declared first (1-3, the
+     job a user installs the app for, each with `expect`) — that is this run's
+     work, not an owner ask.
    rc=3 only supervised remain (ask human). The pick is code-verifiable; you
    review and proceed — you do not re-derive selection logic. If `pick` prints
    `NOTE: plan review … NOT reviewed today` on stderr, step 2 was skipped — run

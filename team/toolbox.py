@@ -150,6 +150,11 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
                          "virtual-scene wall)",
      ".pipeline/ux_flows/*", "a journey not walked on this diff; a walk that did not "
                              "reach its goal; no emulator", True),
+    ("checkup", "build", "walk the app's CORE journeys (results checked on the device) "
+                         "on the delivered build; green records the baseline, red queues "
+                         "the fixes at the head — pick builds nothing else until it passes",
+     ".pipeline/ux_flows/*, state core.baseline_passed_at, queue",
+     "no core journey declared; a core journey with no expect", True),
     ("flow-peer", "build", "drive the OTHER reader through the real API so one app "
                            "can be walked through accept → number → handover → return",
      ".pipeline/runs/flow-peer-*.log", "no peer credential; no --with-reader; no "
