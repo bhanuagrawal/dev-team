@@ -530,8 +530,17 @@ def storefront_listing_fresh_check(worktree: Path,
         return True, ("stale, but this diff draws no screen — "
                       + msg.replace("LISTING FRAMES DESCRIBE AN OLDER BUILD: ", "")
                       + " — store-publish still refuses it")
+    # The remedy the freshness check names renders the DELIVERY tree, which cannot
+    # describe a diff that is not on main yet — run from a task worktree it re-draws
+    # origin/main and this gate refuses again. Name the command that renders THIS
+    # tree (lesson 2026-12-02: the run had to find `--tree` in the source).
+    tree_remedy = ""
+    if (worktree / ".git").is_file():  # a linked worktree, not the project checkout
+        tree_remedy = (f" — from this task tree run: devteam storefront-scenes <project> "
+                       f"--render --frame --tree {worktree}, then re-render from origin/main "
+                       f"after release")
     return False, msg + (f" (this diff draws it: {drawing[0]}"
-                         + (", …" if len(drawing) > 1 else "") + ")")
+                         + (", …" if len(drawing) > 1 else "") + ")" + tree_remedy)
 
 
 def _repo_relative(project: Path, raw: str) -> str:
