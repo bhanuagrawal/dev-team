@@ -156,7 +156,10 @@ OWNER_INPUT: list[tuple[str, str]] = [
      "approve the sign-in / 2FA / CAPTCHA prompt when it appears (the agent drives, you tap)"),
     (r"application-default login|gcloud auth login|one[- ]time .{0,20}sign[- ]?in",
      "a one-time sign-in as you (the account consent is yours; the agent starts the flow)"),
-    (r"\bprice\b|\bpricing\b|\$\s?\d",
+    # Only while the ask names NO amount: "$3.99" in the ask IS the owner's answer
+    # (2026-12-02 — the Play product sat a month as an owner chore although its
+    # issue named the price, the type and the steps). See _NAMED_AMOUNT.
+    (r"\bprice\b|\bpricing\b",
      "the price the item should carry"),
     (r"content rating|data safety|declaration form|\blegal\b|terms of service",
      "the factual / legal answers the form asks for"),
@@ -164,11 +167,21 @@ OWNER_INPUT: list[tuple[str, str]] = [
      "your identity / tax / bank details — never typed by an agent"),
 ]
 
+# An amount the ask already names: the price decision is made, so it is not an
+# input the owner still has to supply.
+_NAMED_AMOUNT = (r"[$₹£€]\s?\d|\b\d+(?:[.,]\d{1,2})?\s?"
+                 r"(?:usd|inr|eur|gbp|dollars?|rupees?)\b")
+
 # A decision the ask itself spells out (which property, which account, approve or
 # not) is the owner's to make, even when the tooling is obvious. Deliberately
 # narrow: the bare verb "approve" in a title ("Approve screen recording") is the
 # ACTION, not a decision, and must not turn a mechanical task into an owner ask.
-_DECISION = (r"\bwhich\b|\bchoose\b|\bdecide\b|\bconfirm you want\b|\byour approval\b",
+# "which" counts only as a QUESTION about a thing to pick ("which property is the
+# app's"), never as a relative pronoun: "none of which a single $3.99 product
+# needs" made a fully specified ask read as an open decision (2026-12-02).
+_DECISION = (r"\bwhich (?:property|account|app|one|option|plan|tier|name|version|"
+             r"track|group|price|currency)\b|\bchoose\b|\bdecide\b|"
+             r"\bconfirm you want\b|\byour approval\b",
              "the choice the ask names (the agent cannot make it for you)")
 
 # Verbs that REPORT and never repair. Naming one is not "the fix is this command":
@@ -259,6 +272,30 @@ RULES: list[dict] = [
             "mail it",
         ],
         "action": "create the reader key, grant it Viewer, declare it",
+    },
+    {
+        # "open the paywall and buy the product on a device" (the money-lands
+        # analytics flag). Everything up to the tap is console work an agent does;
+        # only the purchase on the owner's own phone is theirs (2026-12-02).
+        "id": "test-purchase",
+        "tool": "browser-control",
+        "site": "Play Console (products + license testing)",
+        # Narrow on purpose: an issue that merely MENTIONS a paywall's buy
+        # button is a product-creation ask, not a request to buy (2026-12-02).
+        "match": (r"\bbuy the product\b|\btest purchase\b|"
+                  r"\b(?:make|do) a (?:test )?purchase\b"),
+        "steps": [
+            "read the product ID the shipped code queries on the delivery ref "
+            "(`git grep -nE 'setProductId|PRODUCT_ID' origin/main`) — the code is the truth",
+            "Play Console → the app → Monetize with Play → One-time products (or "
+            "Subscriptions): confirm a product with THAT id exists and is Active; if it "
+            "does not, create it (rule `play-console`, in-app product recipe)",
+            "Play Console → License testing (`/developers/<id>/license-tester`): "
+            "confirm the owner's account is in a CHECKED list with response "
+            "RESPOND_NORMALLY, so the purchase is a free test card",
+            "report what you verified; the one owner step is the purchase itself",
+        ],
+        "action": "make the purchase possible and free; leave only the tap",
     },
     {
         "id": "play-console",
@@ -513,6 +550,11 @@ def review(title: str, how: str = "", profile: dict | None = None,
                                        "label": rule["tool"], "run": ""}
     owner_input = [note for pattern, note in OWNER_INPUT
                    if re.search(pattern, text, re.I)]
+    if re.search(_NAMED_AMOUNT, text, re.I):
+        owner_input = [n for n in owner_input if n != "the price the item should carry"]
+    if rule["id"] == "test-purchase":
+        owner_input.append("one purchase on your own phone (paywall → Buy → Play's "
+                           "test card; no charge as a license tester)")
     if rule["id"] == "firebase-analytics" and not re.search(
             r"property\s*(?:id\s*)?[:#]?\s*\d{6,}|properties/\d{6,}|G-[A-Z0-9]{6,}", text, re.I):
         # only when the ask does not already name the property
@@ -532,6 +574,25 @@ def review(title: str, how: str = "", profile: dict | None = None,
         why=f"the ask names {rule['site']} — a surface a machine can drive",
         run=str(meta.get("run") or ""),
     )
+    if rule["id"] == "play-console" and re.search(
+            r"in-app product|one-time product|\biap\b|product id|subscription", text, re.I):
+        # The recipe that cleared a month-old ask in one run (2026-12-02).
+        row["steps"] = [
+            "read the product ID the shipped code queries on the delivery ref "
+            "(`git grep -nE 'setProductId|PRODUCT_ID' origin/main`): a Play product ID "
+            "can never be changed or reused, so the CODE wins over the ask's text "
+            "(an issue once named a different id than the one the app looked up)",
+            "Play Console → the app → Monetize with Play → One-time products → "
+            "Create (browser-control in the owner's signed-in Chrome)",
+            "fill ID, a user-facing name and a ≥50-char description; purchase option "
+            "id `buy`, type Buy; Set prices → Bulk edit pricing → select all regions → "
+            "Continue → the named amount in its currency (Play converts the rest) → "
+            "Apply → Activate",
+            "verify from a fresh read of the products list (id + 'Active purchase "
+            "options' = 1), and that the owner is a license tester",
+            "close the ask (issue / mail) with what was done and every decision taken "
+            "— the owner is told, not asked",
+        ]
     if re.search(r"declare|declared|profile\.", text, re.I):
         row["steps"].append(
             "write the identifier the console showed into the project profile "
@@ -654,6 +715,20 @@ def open_items(project: Path, flags: list[dict] | None = None) -> list[dict]:
             seen_req.add(req)
             rows.append({"source": "doctor", "title": req, "how": b.get("fix") or "",
                          "benefit": f"unblocks the {agent}"})
+    # An owner-action ISSUE is an ask like any other (2026-12-02: an issue "create
+    # the in-app product" sat a month on GitHub, never reviewed, although every
+    # step was browser work). Read from the research snapshot, no network here.
+    try:
+        import json
+        repo = (json.loads((Path(project) / ".pipeline" / "research.json").read_text())
+                .get("signals", {}).get("repo", {}))
+        for iss in repo.get("open_asks") or []:
+            t = str(iss.get("title") or "")
+            if re.search(r"^\s*owner\b|\bowner (?:action|ask|decision)\b", t, re.I):
+                rows.append({"source": f"issue #{iss.get('number')}", "title": t,
+                             "how": str(iss.get("body") or "")[:2000], "benefit": ""})
+    except Exception:
+        pass
     flags = resolve_collector_flags(project, flags)
     for u in flags:
         rows.append({"source": "agent_flag",
@@ -763,8 +838,22 @@ SELFTEST: list[tuple[str, str, dict | None, str, str | None]] = [
     ("Enable playdeveloperreporting.googleapis.com on the upload project and grant "
      "'View app information' in Play Console",
      "", None, "agent", "browser-control"),
+    # The price named in the ask IS the owner's decision (2026-12-02): agent work.
     ("Create the in-app product for the paid feature", "the product should carry a $3.99 price",
+     None, "agent", "browser-control"),
+    ("Create the in-app product for the paid feature", "set whatever price fits",
      None, "mixed", "browser-control"),
+    # A fully specified owner-action issue (2026-12-02): its body mentions a
+    # paywall's buy button and says "none of which" — neither is a decision or a
+    # purchase. It is console work, done and reported.
+    ("Owner action: create the $3.99 in-app product in Play Console",
+     "Product ID: `voice_scoring`; type one-time; activate it. Until then the paywall "
+     "shows 'not available yet' instead of a dead buy button. RevenueCat adds "
+     "entitlements and experiments, none of which a single product needs.",
+     None, "agent", "browser-control"),
+    ("Analytics contract — money lands",
+     "open the paywall and buy the product on a device (a payment sandbox licence counts) "
+     "before believing the conversion rate", None, "mixed", "browser-control"),
     ("Connect app analytics", "declare profile.connections.ga4 {property: <GA4 property id>}",
      None, "mixed", "browser-control"),
     # SELF-UNBLOCK (2026-11-29): doctor's standing blockers are agent work.

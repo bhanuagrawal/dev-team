@@ -698,13 +698,18 @@ def _open_asks_pull(profile: dict) -> list[dict]:
         return []
     from . import alarm
     r = run(["gh", "issue", "list", "-R", slug, "--state", "open",
-             "--json", "number,title"], None, timeout=60)
+             "--json", "number,title,body"], None, timeout=60)
     if r.returncode != 0:
         return []
     try:
-        return json.loads(r.stdout or "[]")
+        issues = json.loads(r.stdout or "[]")
     except json.JSONDecodeError:
         return []
+    # The body rides along (capped) so `asks` can review an owner-action issue by
+    # its own steps, not only its title.
+    for i in issues:
+        i["body"] = str(i.get("body") or "")[:2000]
+    return issues
 
 
 def _store_readiness_pull(project: Path, tree: Path | None = None) -> dict:

@@ -740,9 +740,19 @@ def validate_advances(result: dict, profile: dict, state: dict,
     if built_gaps:
         order = [n["id"] for n in flat]
         gap_ids = {r["id"] for r in built_gaps}
+        # A core-journey fix the check-up pinned outranks a closure gap: until the
+        # app's core job works on a phone, `pick` builds nothing else (rc=6), so a
+        # gate that refuses it leaves the planner unable to restate its own queue.
+        # The planner's JSON does not carry `source`, so match on the queued label.
+        from .core_walk import CHECKUP_SOURCE
+        checkup_labels = {str(e.get("label") or "") for e in state.get("queue") or []
+                          if str(e.get("source") or "") == CHECKUP_SOURCE}
         for q in (result.get("queue") or [])[:1]:
             mid = str(q.get("advances") or "").strip()
             if mid in gap_ids or mid not in order:
+                continue
+            if (str(q.get("source") or "") == CHECKUP_SOURCE
+                    or str(q.get("label") or "") in checkup_labels):
                 continue
             gid = goal_of(profile, mid)
             for g in built_gaps:
