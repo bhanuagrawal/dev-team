@@ -97,6 +97,13 @@ is agent work and is never mailed):
 The mail names the change, the evidence, the clause, and the command that answers
 it — plus the hosted plan page so the question has context.
 
+**A decision the agent could take is not mailed as a question** (owner, 2026-12-02:
+*"just update me if the decisions took"*). An ask whose text already settles the
+choice (a named price, a named product type) is AGENT work: the agent does it,
+closes the ask with the decisions it took, and the run report lists them under
+DECISIONS TAKEN. The owner hears what was decided and how to undo it — never the
+same question twice.
+
 ### Proposing a product change from data
 
 An agent that reads analytics, reviews or a walk and concludes **the product

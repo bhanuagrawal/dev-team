@@ -46,6 +46,21 @@ commands, in order, with the reasoning and the failure branches.
    a cleared check is the only proof. Cap the whole step at ~20 minutes so a
    stubborn console never costs the night's build; what is left is reported with
    what was tried.
+   **DECIDE, DO, THEN TELL** (owner directive 2026-12-02: *"Update dev team to
+   unblock this way and just update me if the decisions took"*). An open
+   owner-action ISSUE is an ask like any other (`asks` reviews them from
+   `signals.repo.open_asks`). When its own text, the code and the product law
+   settle a choice, the agent makes it — it does not re-ask what the ask already
+   answered (a named price IS the price decision). When the ask's text and the
+   delivery ref disagree on something permanent (a Play product ID, a package
+   name), **the code wins**: on 2026-12-02 an issue named a prefixed product id while
+   the app queried the bare one, and a product made from the issue's text would
+   never have been found. Do it in the owner's signed-in browser, verify
+   from a fresh page read, then close the ask (`gh issue close --comment`, `devteam
+   mail resolve`) naming every decision taken. The run report carries a
+   **DECISIONS TAKEN** list — what was decided, why, and how to undo it. The owner
+   is updated, not asked; only the residual human step (a tap on their phone, a
+   password, a card, a legal answer) stays an ask.
 1. `python3 <team>/cli.py status <project>` — see queue, shipped, last run.
    `status` is read-only and prints `ADAPT NEEDED` when the project lags the
    team (step 0 is the fix — never migrate by hand). It ends with the
