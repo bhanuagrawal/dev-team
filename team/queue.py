@@ -320,8 +320,19 @@ def apply_plan(state: dict, incoming: list[dict], source: str = "research",
     for u in unexplained:
         _record(state, source, "dropped", label_of(u),
                 "not carried forward by the new plan")
-    return impact_block(source, new_queue, verdicts, unexplained,
-                        existing_labels={_norm(label_of(q)) for q in existing})
+    block = impact_block(source, new_queue, verdicts, unexplained,
+                         existing_labels={_norm(label_of(q)) for q in existing})
+    # A plan that DROPS a pinned owner request is overruled (above), and saying
+    # only "kept" hid that the drop was refused (2026-12-03: a pin whose work had
+    # already landed in another repo stayed the head with no word why).
+    pinned_labels = {_norm(label_of(q)) for q in pinned}
+    refused = [d.get("label") for d in (explicit_drops or [])
+               if d.get("label") and _norm(d.get("label")) in pinned_labels]
+    for label in refused:
+        block += (f"\n  ! drop REFUSED  {label} — a pinned owner request stays until it "
+                  f"ships; if it is already delivered, retire it with "
+                  f"`devteam queue <project> --done {label}` and say so in the report")
+    return block
 
 
 def review(state: dict) -> str:
