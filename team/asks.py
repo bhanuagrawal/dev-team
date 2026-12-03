@@ -137,6 +137,20 @@ VETO: list[dict] = [
                 "only when asked"),
     },
     {
+        # An ask the team itself titled "Owner call:" / "Owner sign-off:" is a
+        # product or policy DECISION (what the paid tier includes, an annual price,
+        # a freeze lift). Its body describes the console steps that follow the
+        # answer, and on 2026-12-03 those words ("GA4", "Play product", "price")
+        # made the rule table hand three such decisions to browser-control — one
+        # as "AGENT end to end". Anchored to the start of the text, i.e. the TITLE:
+        # an "Owner action:" with a fully specified body stays agent work.
+        "id": "owner-decision",
+        "match": r"\A\s*owner (?:call|sign-?off|decision)\s*:",
+        "why": ("the ask is titled as the owner's decision — a product or policy call "
+                "the agent cannot make; the console work its body describes follows the "
+                "answer and is the agent's then"),
+    },
+    {
         "id": "password",
         "match": r"\btype (?:the |your )?password\b|\benter (?:the |your )?password\b",
         "why": "a password is the owner's; no agent types one (it may start the sign-in)",
@@ -866,6 +880,13 @@ SELFTEST: list[tuple[str, str, dict | None, str, str | None]] = [
     ("Approve screen recording", "System Settings → Privacy & Security → Screen Recording → the app",
      None, "agent", "desktop-use"),
     ("Ship it", "promote the release to production when it looks good", None, "owner", None),
+    # A decision titled as the owner's is not console work, whatever its body names
+    # (2026-12-03: "what does the paid tier include?" was read as "create a Play product").
+    ("Owner call: what does the paid tier actually include?",
+     "build the paid surface, or rewrite the offer; a new Play product check follows",
+     None, "owner", None),
+    ("Owner sign-off: replace the unreachable feedback dialog (freeze lift + instrumentation approval)",
+     "add a GA4 funnel event and a reachable trigger", None, "owner", None),
     ("Add a payment method", "put a credit card on the account", None, "owner", None),
     ("Find out why the nightly loop stopped", "no console surface is configured",
      None, "owner", None),
