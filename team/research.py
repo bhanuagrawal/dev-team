@@ -1846,8 +1846,22 @@ def research_apply(project: Path, result: dict, log: RunLog) -> None:
                 f"{'MET' if verdict.get('met') else 'not met'} (research) — "
                 f"{str(verdict.get('evidence',''))[:120]}")
         if verdict.get("id") and verdict.get("id") != act["id"]:
-            log(f"goal: ignored verdict for '{verdict['id']}' — the active "
-                f"milestone is '{act['id']}'")
+            # The validator judged this plan WITH the awaiting verdict applied
+            # (goals.with_awaiting), whichever milestone it names: a built gap
+            # that only waits on users is cleared so the head may step past it.
+            # Dropping it here let the plan pass and the NEXT cycle refuse the
+            # same head for the same gap (2026-12-03).
+            vid = str(verdict["id"])
+            if str(verdict.get("met")).lower() == "awaiting" \
+                    and goals.milestone(profile, vid):
+                until = goals.record_awaiting(
+                    state, vid, str(verdict.get("evidence") or ""), "research",
+                    verdict.get("recheck_days"))
+                log(f"goal: [{vid}] BUILT, awaiting users' evidence until "
+                    f"{until[:10]} (not the active milestone '{act['id']}')")
+            else:
+                log(f"goal: ignored verdict for '{verdict['id']}' — the active "
+                    f"milestone is '{act['id']}'")
     elif verdict.get("id") and goals.milestone(profile, str(verdict["id"])):
         log(f"goal: verdict for '{verdict['id']}' ignored — every milestone is "
             "already done; the planner proposes the next one (goal_changes)")
