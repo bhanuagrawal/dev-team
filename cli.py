@@ -3967,7 +3967,21 @@ def cmd_storefront_scenes(args: argparse.Namespace) -> int:
 
     if getattr(args, "review", False):
         from team import storefront_review as sr
-        spec = sp.load_spec(project, create=False)
+        # The review belongs to the spec the frames will be composed from. With
+        # `--tree` that is the task tree's spec, and the frame step reads the review
+        # from that tree too; reviewing the checkout's spec instead wrote the review
+        # into the checkout, pushed it to origin/main, and left the tree's edited spec
+        # unreviewed (observed 2026-12-03: an edited scene spec in a task tree could
+        # never get its review, and main gained a review of an older spec).
+        review_root = project
+        if getattr(args, "tree", None):
+            review_root = Path(args.tree).expanduser().resolve()
+            if not (review_root / ".git").exists():
+                print(f"  ✗ --tree {review_root} is not a git tree (no .git)")
+                return 2
+            print(f"  review: --tree {review_root} — the review is saved in THAT tree "
+                  f"and ships with its work, not committed to main")
+        spec = sp.load_spec(review_root, create=False)
         if getattr(args, "apply", None):
             raw = json.loads(Path(args.apply).read_text())
             try:
@@ -3987,9 +4001,9 @@ def cmd_storefront_scenes(args: argparse.Namespace) -> int:
             print(f"  devteam storefront-scenes {args.project} --review --apply <review.json>")
             print("  (or re-run with --llm when a reviewer model is configured)")
             return 0
-        path = sr.save_review(project, review)
+        path = sr.save_review(review_root, review)
         print(sr.format_review(review))
-        print(f"  saved -> {path.relative_to(project)}")
+        print(f"  saved -> {path.relative_to(review_root)}")
 
     render_tree: Path | None = None
     frame_root: Path = project
