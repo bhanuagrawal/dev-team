@@ -408,7 +408,7 @@
       "doc": "docs/guarantees.md",
       "kind": "enforcible",
       "proposal": "ux-flow: a flow in docs/ux-flows.json may declare `cleanup` (an API call template the profile resolves, e.g. decline the audit account's newest open offer); ux-flow runs it after every walk and records it, and checkup refuses a core flow that writes without one",
-      "note": "observed 2026-12-02 on a core request-a-book walk: walk 1 sent a real offer; walk 2 tapped 'View Offer' on that leftover and reached the goal without composing, so the diff it had to watch never rendered; the agent declined the offers by hand through the app API"
+      "note": "observed 2026-12-02 on a core request-a-book walk: walk 1 sent a real offer; walk 2 tapped 'View Offer' on that leftover and reached the goal without composing, so the diff it had to watch never rendered; the agent declined the offers by hand through the app API; seen again 2026-12-04 with the opposite symptom: the leftover MATCH_PROPOSED offer on the same ad made every later send fail server-side (rpc_reply_to_wish OFFER_ALREADY_OPEN \u2192 HTTP 400), the app said only 'The offer wasn't sent', and three core walks failed before the agent read the Cloud Run log and withdrew the offer by hand \u2014 two incidents, so this is the next team change, not a someday"
     }
   ]
 }
