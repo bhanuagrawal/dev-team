@@ -802,6 +802,23 @@ def _likeness(a: set[str], b: set[str]) -> float:
     return len(a & b) / max(1, len(a | b))
 
 
+def _quoted_gone(judgement: dict, texts: list[str]) -> list[str]:
+    """Phrases a judgement quotes from the screen (in '…') that the screens of
+    THIS walk no longer show. A carried verdict that quotes words the change
+    removed describes the old build: 2026-12-04, a re-walk of a recap whose
+    'FINAL SCORE' and '<1 min' had just been fixed carried those very gripes
+    forward, because the rest of the screens still read 90% alike."""
+    seen = " \n ".join(_norm(t) for t in texts or [])
+    gone = []
+    for item in (judgement or {}).get("defects") or []:
+        line = str((item or {}).get("line") or "") if isinstance(item, dict) else str(item)
+        for q in re.findall(r"'([^']{3,80})'", line):
+            n = _norm(q).rstrip("…").strip()
+            if n and n not in seen:
+                gone.append(q)
+    return gone
+
+
 def _goal_key(flow: dict) -> str:
     return hashlib.sha1(str(flow.get("goal") or "").encode()).hexdigest()[:12]
 
@@ -1517,7 +1534,9 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
     elif (saved is not None and diverged_at is None and outcome == "done"
           and steps and all(e.get("replayed") for e in steps)
           and likeness_min >= CARRY_SIMILARITY
-          and str((saved.get("judgement") or {}).get("verdict") or "").strip()):
+          and str((saved.get("judgement") or {}).get("verdict") or "").strip()
+          and not _quoted_gone(saved.get("judgement") or {},
+                               [t for v in seen_texts.values() for t in v])):
         # Same path, same screens (by their own words) as the walk the judge last
         # read: its judgement stands, and its findings stay open rather than being
         # retired by a walk that asked nobody.
