@@ -4780,7 +4780,9 @@ def cmd_platform(args: argparse.Namespace) -> int:
         for name, p in current.items():
             print(f"  {name:<12} {p['state']:<9} dir={p['dir'] or '.'}  kind={p['kind'] or '?'}"
                   + (f"  law={p['binding']}" if p.get("binding") else "")
-                  + (f"  walk={plat_mod.driver_for(p)}" if plat_mod.driver_for(p) else ""))
+                  + (f"  walk={plat_mod.driver_for(p)}"
+                     if plat_mod.driver_for(p) and p["state"] in plat_mod.CLIENT_STATES
+                     else ""))
         missing = plat_mod.undeclared_units(project, profile)
         for u in missing:
             print(f"  ? {u['manifest']} ({u['kind']}) — no state declared")
