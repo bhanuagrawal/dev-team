@@ -928,6 +928,22 @@ def _device_line(device: str) -> str:
     return "Mobile (390px viewport width, portrait)"
 
 
+def _telemetry_map(raw: Any) -> dict:
+    """A spec's `telemetry` as {event: meaning}, whatever shape the author wrote it in.
+
+    A screen spec is hand-written per task: one run wrote `"telemetry": "<event> (anonymous)"`
+    and `dict(str)` crashed the generator before Stitch was called. A string or a list of
+    strings names the event(s) with no gloss; a dict is taken as-is.
+    """
+    if not raw:
+        return {}
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, (list, tuple)):
+        return {str(item): "sent from this screen" for item in raw if str(item).strip()}
+    return {str(raw): "sent from this screen"}
+
+
 def compile_stitch_screen_prompt(
     project: Path,
     screen_type: str = "main",
@@ -948,11 +964,12 @@ def compile_stitch_screen_prompt(
     target = ctx.get("target") or {}
 
     if spec:
+        label = str(spec.get("title") or screen_type).strip()
         screen_title = spec.get("title", f"{name} - {screen_type}")
         context_desc = spec.get("context", vision)
         layout_zones = list(spec.get("zones") or [])
         ctas = list(spec.get("ctas") or [])
-        telemetry = dict(spec.get("telemetry") or {})
+        telemetry = _telemetry_map(spec.get("telemetry"))
         aesthetic = spec.get("aesthetic", arch["aesthetic"])
     else:
         aesthetic = arch["aesthetic"]
@@ -968,7 +985,7 @@ def compile_stitch_screen_prompt(
             f"4. Primary Action Area: Thumb-accessible primary CTA in {tokens['primary_accent']} (>= 48dp touch target).",
         ]
         ctas = list(target.get("ctas") or [])
-        telemetry = dict(target.get("telemetry") or {})
+        telemetry = _telemetry_map(target.get("telemetry"))
 
     zones_text = "\n".join(layout_zones)
     ctas_text = (
