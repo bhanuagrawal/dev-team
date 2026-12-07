@@ -22,3 +22,4 @@ site/
 
 # Browser-tool artefacts (Playwright MCP snapshots)
 .playwright-mcp/
+team/browser/node_modules/

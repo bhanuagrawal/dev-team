@@ -809,11 +809,31 @@ def run_doctor(project: Path, log) -> dict:
     except Exception as e:  # an inventory check must never hide the report
         log(f"doctor platforms: could not check ({e})")
 
+    # PLATFORM STATES AND PARITY (owner approval 2026-12-07). A unit with no
+    # declared state, a shipping client nothing can walk, a journey no one has
+    # placed on a client, a client CI never builds — WARN, never block: the
+    # refusal is `verify`'s, on the diff that opens the gap.
+    try:
+        from . import ci as ci_mod
+        from . import parity as parity_mod
+        notes = parity_mod.doctor_findings(project)
+        notes += ci_mod.platform_job_findings(project)
+        if notes:
+            report["parity"] = {"status": "warn", "blocked": [], "checks_passed": 0,
+                                "note": "; ".join(notes[:4])}
+            for n in notes[:6]:
+                log(f"doctor parity: WARN — {n}")
+        else:
+            report["parity"] = {"status": "ready", "blocked": [], "checks_passed": 1}
+            log("doctor parity: ready — every unit has a state, every journey a platform")
+    except Exception as e:  # a parity check must never hide the report
+        log(f"doctor parity: could not check ({e})")
+
     # THE CONCEPT and THE CORE JOB (owner rule 2026-12-01, after one app shipped broken): does
     # anyone need this app, and does its one job work on a phone?
     try:
         from . import concept as concept_mod, core_walk
-        gaps = concept_mod.missing(project)
+        gaps = concept_mod.missing_for(project, state_of(project))
         if gaps:
             fix = (f"answer {', '.join(gaps)} in {concept_mod.REL} (who uses it, the job, "
                    "who pays, why switch, when we stop)")

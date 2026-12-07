@@ -730,6 +730,159 @@ def _change_walked_problem(project: Path, worktree: Path, files: list[str],
             "<tree>`)")
 
 
+def _phone_files(project: Path, files: list[str]) -> list[str]:
+    """The diff's files the EMULATOR walk speaks for.
+
+    No platform map → every file (the single-platform rule, unchanged). With a
+    map → only the files of the client the emulator drives; a dormant or tool
+    platform's files are walked by nothing, and a browser client's by
+    `platform_gate`.
+    """
+    from . import platforms
+    try:
+        profile = profile_of(project) or {}
+    except (Exception, SystemExit):  # noqa: BLE001
+        return files
+    if not platforms.is_declared(profile):
+        return files
+    phone = next((n for n, p in platforms.clients(profile).items()
+                  if platforms.driver_for(p) == "emulator"), None)
+    if not phone:
+        return []
+    return [f for f in files if platforms.owned_by(profile, phone, f)]
+
+
+def _enforced(today_iso: str | None = None) -> tuple[bool, str]:
+    """The browser gates warned for one nightly cycle before refusing.
+
+    Owner-approved rollout (2026-12-07): a gate that is wrong on its first day
+    must be seen before it can block a release. `config/platforms.json` names
+    the day refusals start.
+    """
+    from .core import today
+    cfg_path = Path(__file__).resolve().parents[1] / "config" / "platforms.json"
+    try:
+        start = str(json.loads(cfg_path.read_text()).get("enforce_from") or "")
+    except (OSError, ValueError):
+        start = ""
+    now = today_iso or today()
+    return (not start or now >= start), start
+
+
+def platform_gate(project: Path, worktree: Path, spec: dict | None,
+                  files: list[str], today_iso: str | None = None) -> tuple[bool, str]:
+    """Every non-phone CLIENT the diff touches was opened, on this tree.
+
+    For each `shipping`/`building` platform with a browser driver whose files
+    this diff changes:
+      1. a browser walk of a journey that lists the platform, newer than the
+         newest changed file, that reached its goal;
+      2. the task's observables (`walk.web_observables`, else
+         `walk.observables`) on a screen that walk captured;
+      3. every CORE journey listing the platform passes on this build
+         (`same_build`, narrowed to the platform's own files).
+    A platform the diff never opened is not asked — a failing web journey
+    blocks web work, never the phone's (owner call, 2026-12-07).
+    """
+    from . import core_walk, platforms, ux_flow, web_walk
+    try:
+        profile = profile_of(project) or {}
+    except (Exception, SystemExit):  # noqa: BLE001
+        return True, ""
+    if not platforms.is_declared(profile):
+        return True, ""
+    try:
+        all_flows = [f for f in (ux_flow.load_spec(worktree).get("flows") or [])
+                     if isinstance(f, dict) and f.get("id")]
+    except Exception:
+        all_flows = []
+    walk = (spec or {}).get("walk") or {}
+    pinned = [str(f) for f in walk.get("flows") or []]
+    problems: list[str] = []
+    passed: list[str] = []
+    tree_id = ""
+    for name, plat in platforms.clients(profile).items():
+        if platforms.driver_for(plat) != "browser":
+            continue
+        mine = [f for f in files if platforms.owned_by(profile, name, f)]
+        which, newest = _changed_code(project, worktree, mine)
+        if not newest:
+            continue
+        flows = [f for f in all_flows if name in (f.get("platforms") or [])]
+        if not flows:
+            problems.append(
+                f"{name}: the change in {which} cannot be walked — no journey in "
+                f"docs/ux-flows.json lists '{name}' in its platforms "
+                f"(`devteam parity {project.name}` shows the grid)")
+            continue
+        candidates = [f for f in flows if str(f["id"]) in pinned] or flows
+        fresh = []
+        for f in candidates:
+            path = web_walk.result_path(project, str(f["id"]), name)
+            try:
+                if path.stat().st_mtime >= newest:
+                    fresh.append(f)
+            except OSError:
+                continue
+        if not fresh:
+            problems.append(
+                f"{name}: the change in {which} has not been opened in a browser — "
+                f"walk it: devteam web-walk {project.name} --worktree <tree> "
+                f"--flow {candidates[0]['id']}")
+            continue
+        stopped = [(f, web_walk.walk_problem(project, f, name)) for f in fresh]
+        stopped = [(f, why) for f, why in stopped if why]
+        if stopped:
+            f, why = stopped[0]
+            problems.append(f"{name}: the walk '{f['id']}' does not show the change "
+                            f"working — {why}")
+            continue
+        observables = [" ".join(str(o).split()).lower()
+                       for o in (walk.get("web_observables") or walk.get("observables") or [])
+                       if str(o).strip()]
+        if spec and not observables:
+            problems.append(f"{name}: the task declares no observable the browser walk had "
+                            "to see — add `walk.web_observables` (or `walk.observables`)")
+            continue
+        seen = "\n".join(" ".join(str(t).split()).lower()
+                         for f in fresh
+                         for s in (web_walk.read_result(project, str(f["id"]), name).get("steps") or [])
+                         for t in (s.get("texts") or []))
+        missing = [o for o in observables if o not in seen]
+        if missing:
+            problems.append(f"{name}: the browser walk never showed what this change does: "
+                            + "; ".join(repr(m) for m in missing[:3]))
+            continue
+        # Core journeys of this platform, on this build.
+        core = [f for f in flows if f.get("core")]
+        if core and not tree_id:
+            tree_id = core_walk.work_tree_hash(worktree)
+        keep = (lambda p, _n=name: platforms.owned_by(profile, _n, p))
+        bad = []
+        for f in core:
+            data = web_walk.read_result(project, str(f["id"]), name)
+            why = web_walk.walk_problem(project, f, name)
+            if not why:
+                same, how = core_walk.same_build(project, str(data.get("commit") or ""),
+                                                 tree_id, str(data.get("tree") or ""), keep=keep)
+                if not same:
+                    why = f"walked another build ({how})"
+            if why:
+                bad.append(f"{f['id']}: {why}")
+        if bad:
+            problems.append(f"{name}: core journeys not proven on this build — "
+                            + "; ".join(bad[:3]))
+            continue
+        passed.append(f"{name} (walk: {', '.join(repr(f['id']) for f in fresh)})")
+    if not problems:
+        return True, ("opened in the browser: " + ", ".join(passed)) if passed else ""
+    enforced, start = _enforced(today_iso)
+    text = "; ".join(problems)
+    if not enforced:
+        return True, f"WARN (refused from {start}) — {text}"
+    return False, text
+
+
 def core_gate(project: Path, worktree: Path, files: list[str]) -> tuple[bool, str]:
     """Owner rule 2026-12-01: every build that can reach a user re-walks the app's
     core journeys with their results checked — not only the changed screen."""
@@ -764,6 +917,10 @@ def flow_gate(project: Path, worktree: Path, spec: dict | None,
     a docs-only diff needs no walk.
     """
     from . import ux_flow
+    # The emulator proves the PHONE's files. On a multi-platform app a browser
+    # diff is `platform_gate`'s to prove — an APK walk is no evidence about a
+    # page the APK never runs (BookSwap, every web change until 2026-12-07).
+    files = _phone_files(project, files)
     try:
         flows = ux_flow.declared(project, root=worktree) or ux_flow.declared(project)
     except Exception as exc:
@@ -1309,6 +1466,13 @@ def verify_all(project: Path, worktree: Path, base: str, log, gradle: bool = Tru
         failures.append(msg)
     else:
         log("core: " + msg)
+    # EVERY CLIENT IS OPENED, NOT ONLY THE PHONE (owner approval 2026-12-07).
+    ok, msg = platform_gate(project, worktree, spec, files)
+    if not ok:
+        log("platform walk: FAIL — " + msg[:300])
+        failures.append(msg)
+    elif msg:
+        log("platform walk: " + msg)
     ok, msg = scope_check(profile, files)
     log(f"scope: {msg.replace(chr(10), ' | ')}" if not ok else f"scope ok ({len(files)} files)")
     if not ok:

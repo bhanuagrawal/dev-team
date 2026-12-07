@@ -249,6 +249,33 @@ def cmd_onboard(args: argparse.Namespace) -> None:
     # dark features / sets risk overrides in profile['targets'] whenever.
     profile["targets"] = [dict(t) for t in draft]
     profile["discovery_draft"] = [dict(t) for t in draft]
+    # THE PLATFORMS (owner approval 2026-12-07): a new app starts with its
+    # clients declared — from the concept card's Platforms section when it has
+    # one, else from the tree (root Android ships; anything else is never
+    # `shipping` by default). A state the team cannot walk is declared dormant.
+    try:
+        from team import concept as concept_mod, platforms as plat_mod
+        card = concept_mod.platforms(project)
+        suggestion = plat_mod.suggest(project, profile)
+        by_dir = {p["dir"]: (n, p) for n, p in suggestion.items()}
+        for name, decl in card.items():
+            directory = decl["dir"] if decl["dir"] or name == "android" else \
+                next((p["dir"] for n, p in suggestion.items() if n == name), None)
+            kind = (by_dir.get(directory or "", (None, {}))[1] or {}).get("kind")
+            ok, msg = plat_mod.set_platform(profile, name, decl["state"],
+                                            directory=directory, kind=kind)
+            if not ok:
+                plat_mod.set_platform(profile, name, "dormant", directory=directory, kind=kind)
+                print(f"onboard: platform {name} declared dormant — {msg}")
+        for name, plat in suggestion.items():
+            if plat["dir"] not in {p["dir"] for p in plat_mod.declared(profile).values()} \
+                    or not plat_mod.is_declared(profile):
+                plat_mod.set_platform(profile, name, plat["state"], directory=plat["dir"],
+                                      kind=plat["kind"])
+        print("onboard: platforms — " + ", ".join(
+            f"{n} {p['state']}" for n, p in plat_mod.declared(profile).items()))
+    except Exception as exc:  # the default (one Android app) still holds
+        print(f"onboard: platforms not declared ({exc}) — `devteam platform` later")
     save_json(pdir / "profile.json", profile)
 
     state = {"runs": [], "shipped": [], "remaining": [], "last_run": {},
@@ -1842,6 +1869,13 @@ def cmd_pick(args: argparse.Namespace) -> int:
     # unphotographed on 2026-11-21 because a green `search` walk was accepted as
     # evidence about a change the search journey never touches.
     task.setdefault("walk", {"flows": [], "observables": []})
+    # WHICH CLIENTS THIS RUN IS FOR (owner approval 2026-12-07): the developer
+    # builds and walks every platform named here; a browser client's walk is
+    # matched against `walk.web_observables` (falls back to `observables`).
+    if picked.get("platforms"):
+        task["platforms"] = list(picked["platforms"])
+        if any(p != "android" for p in task["platforms"]):
+            task["walk"].setdefault("web_observables", [])
     spec_path = pdir / f"{task['id']}.json"
     spec_path.write_text(json.dumps(task, indent=2) + "\n")
     run_info = task.get("run") or {"entries": 1,
@@ -2364,6 +2398,15 @@ def cmd_status(args: argparse.Namespace) -> None:
                       "until the core journeys pass")
     except Exception as exc:
         print(f"core:       could not be read ({exc})")
+    # PARITY (owner approval 2026-12-07): printed only for an app with two or
+    # more clients — a single-client app has nothing to compare.
+    try:
+        from team import parity as parity_mod
+        line = parity_mod.summary_line(project)
+        if line:
+            print(line)
+    except Exception as exc:
+        print(f"parity:     could not be read ({exc})")
     try:
         from team import usage as usage_mod
         print("usage:      " + usage_mod.line(project))
@@ -4717,6 +4760,128 @@ def cmd_storefront_brand(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_platform(args: argparse.Namespace) -> int:
+    """Declare what each buildable unit IS: shipping | building | dormant | tool.
+
+    Owner approval 2026-12-07. Shows the map (and the tree's suggestion) with no
+    flag; `--set` and `--adopt` are the owner's act and need `--requested-by`.
+    Making a client `shipping`/`building` also writes what a client needs: a
+    build gate (`verify.tasks`) and its law surface (`law_bindings`).
+    """
+    project = resolve_project(args.project)
+    from team import platforms as plat_mod
+    from team.core import now_iso, profile_root, save_json, save_state, state_of
+
+    profile = profile_of(project)
+    if not args.set and not args.adopt:
+        current = plat_mod.declared(profile)
+        print(f"PLATFORMS — {project.name}"
+              + ("" if plat_mod.is_declared(profile) else "  (implicit: one Android app)"))
+        for name, p in current.items():
+            print(f"  {name:<12} {p['state']:<9} dir={p['dir'] or '.'}  kind={p['kind'] or '?'}"
+                  + (f"  law={p['binding']}" if p.get("binding") else "")
+                  + (f"  walk={plat_mod.driver_for(p)}" if plat_mod.driver_for(p) else ""))
+        missing = plat_mod.undeclared_units(project, profile)
+        for u in missing:
+            print(f"  ? {u['manifest']} ({u['kind']}) — no state declared")
+        suggestion = plat_mod.suggest(project, profile)
+        if suggestion != current:
+            print("\n  suggested from the tree:")
+            for name, p in suggestion.items():
+                print(f"    {name:<12} {p['state']:<9} dir={p['dir'] or '.'}  kind={p['kind']}")
+            print(f'\n  adopt it: devteam platform {project.name} --adopt --requested-by "<owner words>"')
+        return 0
+    if not (args.requested_by or "").strip():
+        print("platform: a platform's state is the owner's decision — pass --requested-by "
+              '"<their words>"', file=sys.stderr)
+        return 2
+    changes: list[str] = []
+    if args.adopt:
+        for name, p in plat_mod.suggest(project, profile).items():
+            ok, msg = plat_mod.set_platform(profile, name, p["state"], directory=p["dir"],
+                                            kind=p["kind"], binding=p.get("binding") or None)
+            if not ok:
+                print(f"platform: {msg}", file=sys.stderr)
+                return 1
+            changes.append(msg)
+    if args.set:
+        name, state = args.set
+        ok, msg = plat_mod.set_platform(profile, name, state, directory=args.dir,
+                                        kind=args.kind, binding=args.binding)
+        if not ok:
+            print(f"platform: {msg}", file=sys.stderr)
+            return 1
+        if args.serve:
+            profile["platforms"][name]["serve"] = args.serve
+        changes.append(msg)
+    # What a client needs, written by the verb that makes it one.
+    for name, p in plat_mod.clients(profile).items():
+        if p["kind"] == "node" and not any(g["cwd"] == p["dir"] for g in plat_mod.gates(profile)):
+            verify = profile.setdefault("verify", {})
+            tasks = verify.get("tasks")
+            if not isinstance(tasks, list) or not tasks:
+                tasks = [g for g in plat_mod.gates(profile)]
+                tasks = [{"label": "android", "cmd": g["cmd"], "cwd": "", "gradle": True}
+                         for g in tasks if g["gradle"]] or tasks
+            tasks.append({"label": name, "cmd": "npm ci --no-audit --no-fund && npm run build",
+                          "cwd": p["dir"], "timeout": 900})
+            verify["tasks"] = tasks
+            changes.append(f"verify.tasks += {name} (npm run build in {p['dir']})")
+        if p.get("binding") and p["dir"] and isinstance(profile.get("law_bindings"), dict):
+            globs = profile["law_bindings"].setdefault(p["binding"], [])
+            if f"{p['dir']}/**" not in globs:
+                globs.append(f"{p['dir']}/**")
+                changes.append(f"law_bindings.{p['binding']} += {p['dir']}/**")
+    if args.dry_run:
+        print("platform (dry run): " + "; ".join(changes))
+        return 0
+    save_json(profile_root(project) / ".pipeline/profile.json", profile)
+    state = state_of(project)
+    state.setdefault("platform_log", []).append(
+        {"at": now_iso(), "requested_by": args.requested_by.strip(), "changes": changes})
+    save_state(project, state)
+    for c in changes:
+        print(f"platform: {c}")
+    print(f"NEXT: devteam parity {project.name}   (place every journey on its clients)")
+    return 0
+
+
+def cmd_parity(args: argparse.Namespace) -> int:
+    """The journey × client grid: what each client carries, what it owes."""
+    project = resolve_project(args.project)
+    from team import parity as parity_mod
+    root = Path(args.worktree).expanduser() if getattr(args, "worktree", None) else None
+    g = parity_mod.grid(project, root=root)
+    if args.json:
+        print(json.dumps(g, indent=2, default=list))
+        return 0
+    print(parity_mod.format_grid(project, g))
+    if not g["multi"]:
+        print("\n  one client — nothing to compare. A second one is the owner's call: "
+              f'devteam platform {project.name} --set <name> building --dir <dir> '
+              '--requested-by "…"')
+    return 1 if (g["multi"] and g["undecided"]) else 0
+
+
+def cmd_web_walk(args: argparse.Namespace) -> int:
+    """Walk one journey in a headless browser on a task tree (law 5, web)."""
+    from team import web_walk
+    if args.setup:
+        ok, msg = web_walk.setup()
+        print(f"web-walk: {msg}")
+        return 0 if ok else 1
+    project = resolve_project(args.project)
+    if not args.flow:
+        print("web-walk: --flow <journey id> is required", file=sys.stderr)
+        return 2
+    tree = Path(args.worktree).expanduser() if args.worktree else None
+    result = web_walk.walk(project, args.flow, worktree=tree, platform=args.platform,
+                           url=args.url)
+    print(web_walk.format_result(result))
+    print(f"\n  recorded: {web_walk.result_path(project, args.flow, result.get('platform') or 'web')}")
+    return 0 if result.get("goal_reached") else 1
+
+
 def cmd_admit(args: argparse.Namespace) -> int:
     """THE GATE: judge an owner request against the plan, then pin it (or flag it).
 
@@ -4743,7 +4908,9 @@ def cmd_admit(args: argparse.Namespace) -> int:
                           args.why, args.verdict, dry_run=args.dry_run,
                           law=getattr(args, "law", "") or "",
                           whatsnew=getattr(args, "whatsnew", "") or "",
-                          effect=getattr(args, "effect", "") or "")
+                          effect=getattr(args, "effect", "") or "",
+                          platforms_arg=getattr(args, "platforms", "") or "",
+                          parity_skip=getattr(args, "parity_skip", "") or "")
     if args.json:
         print(json.dumps(res, indent=2))
     else:
@@ -7089,6 +7256,15 @@ def main() -> None:
     rt.add_argument(
         "--whatsnew", default="",
         help="public consumer-facing release note (Play Store What's New; no technical jargon)")
+    rt.add_argument(
+        "--platforms", default="",
+        help="the clients this task is FOR, e.g. android,web (default: the clients "
+             "the cited clause binds, else the phone). A bound client left out is "
+             "parity debt: its counterpart task is queued at the tail")
+    rt.add_argument(
+        "--parity-skip", default="",
+        help="the written reason a bound client is deliberately left out — no "
+             "counterpart is queued")
     rt.add_argument("--dry-run", action="store_true",
                     help="run every check, queue nothing")
     rt.add_argument("--clear", action="store_true",
@@ -7096,6 +7272,38 @@ def main() -> None:
                          "them) — they would otherwise show in `status` forever")
     rt.add_argument("--json", action="store_true", help="machine-readable result")
     rt.set_defaults(fn=cmd_admit)
+    pf = sub.add_parser("platform",
+                        help="declare what each buildable unit IS — shipping | building | "
+                             "dormant | tool (the owner's call; shows the map with no flag)")
+    pf.add_argument("project")
+    pf.add_argument("--set", nargs=2, metavar=("NAME", "STATE"),
+                    help="declare one platform, e.g. --set web shipping")
+    pf.add_argument("--dir", help="the platform's directory (default: keep; root for android)")
+    pf.add_argument("--kind", help="gradle | node | swift | … (default: from the tree)")
+    pf.add_argument("--binding", help="the law surface this client renders (law_bindings name)")
+    pf.add_argument("--serve", help="dev-server command for the browser walk ({port} is filled)")
+    pf.add_argument("--adopt", action="store_true",
+                    help="declare the map suggested from the tree")
+    pf.add_argument("--requested-by", default="", help="the owner's words (required to change)")
+    pf.add_argument("--dry-run", action="store_true")
+    pf.set_defaults(fn=cmd_platform)
+    pa = sub.add_parser("parity",
+                        help="the journey × client grid: what each client carries, what is "
+                             "different by design, what is undecided, what is owed")
+    pa.add_argument("project")
+    pa.add_argument("--worktree", help="read the journeys a task tree declares")
+    pa.add_argument("--json", action="store_true")
+    pa.set_defaults(fn=cmd_parity)
+    ww = sub.add_parser("web-walk",
+                        help="walk one journey in a headless browser on a task tree, signed "
+                             "in with the audit account against the real backend (law 5, web)")
+    ww.add_argument("project", nargs="?", default="")
+    ww.add_argument("--flow", help="the journey id (docs/ux-flows.json; needs web.steps)")
+    ww.add_argument("--worktree", help="the task tree to serve (default: the project)")
+    ww.add_argument("--platform", help="which browser client (default: the only one)")
+    ww.add_argument("--url", help="walk an already-running page instead of serving the tree")
+    ww.add_argument("--setup", action="store_true", help="install the browser walk driver")
+    ww.set_defaults(fn=cmd_web_walk)
     tl = sub.add_parser("tools",
                         help="ONE PASS of the whole toolbox: every verb, what it "
                              "writes, what it refuses (read it before deciding a "

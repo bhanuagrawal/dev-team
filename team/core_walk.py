@@ -277,11 +277,16 @@ def work_tree_hash(tree: Path) -> str:
 
 
 def same_build(repo: Path, walked: str, release: str,
-               walked_tree: str = "") -> tuple[bool, str]:
+               walked_tree: str = "", keep=None) -> tuple[bool, str]:
     """True when `release` is what was walked plus only version/store/doc moves.
 
     `walked_tree` (the files on disk when the walk installed them) wins over the
     commit: a task walk happens before its change is committed.
+
+    `keep(path) -> bool` narrows "app files" to ONE platform's files (owner
+    approval 2026-12-07): a browser-only diff does not unwalk the APK, and a
+    Kotlin diff does not unwalk the website. Without it every file counts —
+    exactly the single-platform behaviour.
     """
     if not release or not (walked or walked_tree):
         return False, "no build recorded for the walk"
@@ -301,7 +306,7 @@ def same_build(repo: Path, walked: str, release: str,
         return False, f"cannot compare the walked build with {release[:8]}"
     names = diff.stdout.split()
     walked = base
-    moved = [n for n in names if not _INERT.match(n)]
+    moved = [n for n in names if not _INERT.match(n) and (keep is None or keep(n))]
     for name in list(moved):
         if _VERSION_FILES.search(name):
             diff = _git(repo, ["diff", "-U0", walked, release, "--", name]).stdout
@@ -312,6 +317,31 @@ def same_build(repo: Path, walked: str, release: str,
     if moved:
         return False, f"{len(moved)} app file(s) changed after the walk ({moved[0]}…)"
     return True, "only version/store/doc files moved since the walk"
+
+
+def phone_scope(project: Path, flows: list[dict]):
+    """(the phone's core flows, keep) on a multi-platform app.
+
+    The emulator proves the phone's core journeys, on the phone's own files: a
+    journey that lists its platforms and leaves the phone out is not the
+    phone's to prove, and a browser-only diff does not unwalk the APK (owner
+    approval 2026-12-07). Without a platform map nothing changes: every core
+    flow, every file.
+    """
+    try:
+        from . import platforms as plat_mod
+        from .core import profile_of
+        profile = profile_of(project)
+        if not plat_mod.is_declared(profile):
+            return flows, None
+        phone = next((n for n, p in plat_mod.clients(profile).items()
+                      if plat_mod.driver_for(p) == "emulator"), None)
+        if not phone:
+            return flows, None
+        mine = [f for f in flows if phone in (f.get("platforms") or [phone])]
+        return mine, (lambda path: plat_mod.owned_by(profile, phone, path))
+    except Exception:  # an unreadable profile keeps the single-platform rule
+        return flows, None
 
 
 def _result(project: Path, fid: str) -> dict:
@@ -344,7 +374,7 @@ def status(project: Path, release_commit: str | None = None) -> dict:
 
     With `release_commit`, a passing walk counts only when it walked that build.
     """
-    flows = core_flows(project)
+    flows, keep = phone_scope(project, core_flows(project))
     res: dict = {"declared": len(flows), "ok": False, "problems": [], "flows": {}}
     if not flows:
         res["problems"].append("no core journey declared — the app's job is never "
@@ -361,7 +391,7 @@ def status(project: Path, release_commit: str | None = None) -> dict:
         ok, detail = walk_ok(data)
         if ok and release_commit:
             same, how = same_build(project, str(data.get("commit") or ""), release_commit,
-                                   str(data.get("tree") or ""))
+                                   str(data.get("tree") or ""), keep=keep)
             if not same:
                 ok, detail = False, f"walked another build: {how}"
         res["flows"][fid] = "ok" if ok else detail
@@ -446,7 +476,7 @@ def verify_gate(project: Path, worktree: Path) -> tuple[bool, str]:
     re-walked for every build that can reach a user. A walk on an earlier tree
     still counts when only version/store/doc files moved since.
     """
-    flows = core_flows(project, root=worktree)
+    flows, keep = phone_scope(project, core_flows(project, root=worktree))
     if not flows:
         return False, ("no core journey declared in docs/ux-flows.json — declare the "
                        "1-3 journeys a user installs the app for (\"core\": true, with "
@@ -465,7 +495,7 @@ def verify_gate(project: Path, worktree: Path) -> tuple[bool, str]:
         ok, detail = walk_ok(data)
         if ok:
             same, how = same_build(project, str(data.get("commit") or ""), tree,
-                                   str(data.get("tree") or ""))
+                                   str(data.get("tree") or ""), keep=keep)
             if not same:
                 ok, detail = False, f"walked another build ({how})"
         if not ok:

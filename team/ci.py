@@ -164,7 +164,91 @@ def render(project: Path) -> str:
     # The job is re-inserted BEFORE the substitutions above ran, so its own
     # placeholders are filled too. (They used to survive as literal __TOKENS__ in
     # the committed workflow — a distribution to an app id of "__FIREBASE_APP_ID__".)
-    return text
+    return with_platform_jobs(text, profile_of(project))
+
+
+# --------------------------------------------------------------------------- #
+# PLATFORM CHECK JOBS (owner approval 2026-12-07)
+# --------------------------------------------------------------------------- #
+#
+# One workflow, one job per platform. The Play jobs are untouched; every
+# non-Gradle gate of a client that is not dormant (`verify.tasks`: BookSwap's
+# `npm run build` in web/, `build-site.py --check`) becomes a `check-<label>`
+# job that runs on the release tag AND on every push to main — `main` is what
+# GitHub Pages serves, so a browser bundle that stops building is caught where
+# it goes live, not at the next phone release. An app with no such gate renders
+# byte-identical to before: single-platform apps see no change.
+
+_PUSH_TAGS = "  push:\n    tags:\n      - 'v*'\n"
+_TAG_ONLY = "    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')\n"
+
+
+def platform_gates(profile: dict) -> list[dict]:
+    """The non-Gradle gates of every platform that is not dormant."""
+    from . import platforms
+    out = []
+    for gate in platforms.gates(profile):
+        if gate["gradle"]:
+            continue
+        owner = platforms.platform_for(profile, gate["cwd"] or "")
+        state = platforms.declared(profile).get(owner or "", {}).get("state")
+        if state == "dormant":
+            continue
+        out.append(gate)
+    return out
+
+
+def _job_id(label: str) -> str:
+    return "check-" + (re.sub(r"[^a-z0-9-]+", "-", label.lower()).strip("-") or "platform")
+
+
+def with_platform_jobs(text: str, profile: dict) -> str:
+    from . import platforms
+    gates = platform_gates(profile)
+    if not gates:
+        return text
+    if _PUSH_TAGS not in text:
+        raise SystemExit("cannot render platform jobs — the template's push trigger moved")
+    text = text.replace(_PUSH_TAGS, _PUSH_TAGS + "    branches:\n      - main\n", 1)
+    for job in ("release", "debug-to-firebase"):
+        anchor = f"\n  {job}:\n"
+        if anchor in text:
+            text = text.replace(anchor, anchor + _TAG_ONLY, 1)
+    jobs = ["", "  # PLATFORM CHECKS — rendered from verify.tasks (devteam platform). They run",
+            "  # on the release tag and on every push to main (what Pages serves)."]
+    by_unit = {p["dir"]: p["kind"] for p in platforms.declared(profile).values()}
+    for gate in gates:
+        cwd = gate["cwd"] or "."
+        jobs += [f"  {_job_id(gate['label'])}:",
+                 "    runs-on: ubuntu-latest",
+                 "    timeout-minutes: 20",
+                 "    steps:",
+                 "      - uses: actions/checkout@v4"]
+        if by_unit.get(gate["cwd"]) == "node" or "npm " in gate["cmd"] or "npx " in gate["cmd"]:
+            jobs += ["      - uses: actions/setup-node@v4",
+                     "        with:",
+                     "          node-version: 22"]
+        jobs += [f"      - name: {gate['label']} builds",
+                 f"        working-directory: {cwd}",
+                 f"        run: {gate['cmd']}"]
+    return text.rstrip("\n") + "\n" + "\n".join(jobs) + "\n"
+
+
+def platform_job_findings(project: Path) -> list[str]:
+    """A client gate the project's committed workflow does not run."""
+    profile = profile_of(project)
+    gates = platform_gates(profile)
+    if not gates:
+        return []
+    target = project / WORKFLOW_REL
+    try:
+        text = target.read_text()
+    except OSError:
+        return [f"ci: {WORKFLOW_REL} is missing"]
+    missing = [g["label"] for g in gates if f"  {_job_id(g['label'])}:" not in text]
+    if not missing:
+        return []
+    return [f"ci: no CI job builds {', '.join(missing)} — devteam ci {project.name} --write"]
 
 
 def self_check() -> list[str]:

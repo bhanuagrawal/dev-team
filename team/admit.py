@@ -336,15 +336,54 @@ def check(project: Path, query: str, kind: str | None, advances: str,
             "milestone": advances or "", "title": title}
 
 
+def resolve_platforms(project: Path, profile: dict, law: str,
+                      requested: str = "") -> tuple[list[str], dict[str, str], list[str]]:
+    """(the task's platforms, {owed platform: clause}, findings).
+
+    The clients a task is FOR (owner approval 2026-12-07). Default: the clients
+    the cited clauses bind, else the phone. An explicit `--platforms` that skips
+    a client a cited clause binds leaves that client OWED: the counterpart is
+    parity debt, not a silent omission.
+    """
+    from . import parity, platforms
+
+    clients = platforms.clients(profile)
+    law_ids = [p.strip().upper() for p in (law or "").split(",") if p.strip()]
+    required = parity.required_platforms(project, profile, law_ids)
+    phone = next((n for n, p in clients.items() if platforms.driver_for(p) == "emulator"),
+                 next(iter(clients), "android"))
+    findings: list[str] = []
+    asked = [p.strip() for p in (requested or "").split(",") if p.strip()]
+    unknown = [p for p in asked if p not in clients]
+    if unknown:
+        findings.append(f"unknown platform(s) {', '.join(unknown)} "
+                        f"(clients: {', '.join(clients) or 'none'})")
+        asked = [p for p in asked if p in clients]
+    chosen = asked or sorted(required) or [phone]
+    owed = {p: cid for p, cid in required.items() if p not in chosen}
+    if len(clients) > 1:
+        findings.append("platforms: " + ", ".join(chosen)
+                        + (f" — owed: {', '.join(f'{p} ({c} binds it)' for p, c in owed.items())}"
+                           if owed else ""))
+    return chosen, owed, findings
+
+
 def admit(project: Path, query: str, kind: str | None, advances: str, why: str,
           verdict: str | None, dry_run: bool = False,
-          law: str = "", whatsnew: str = "", effect: str = "") -> dict[str, Any]:
+          law: str = "", whatsnew: str = "", effect: str = "",
+          platforms_arg: str = "", parity_skip: str = "") -> dict[str, Any]:
     """Run the gate; on OK pin the task at the head of the queue (once)."""
+    from . import parity
     from . import queue as qmod
 
     profile, state = profile_of(project), state_of(project)
     res = check(project, query, kind, advances, why, verdict, law=law,
                 whatsnew=whatsnew, effect=effect)
+    chosen, owed, plat_notes = resolve_platforms(project, profile, law, platforms_arg)
+    if parity_skip.strip() and owed:
+        plat_notes.append(f"parity skipped by decision: {parity_skip.strip()}")
+    if res.get("ok") or res.get("verdict") == "precheck":
+        res["findings"] = list(res.get("findings") or []) + plat_notes
     res["query"] = query
     res["kind"] = kind or ""
     res["law"] = ",".join(
@@ -369,6 +408,9 @@ def admit(project: Path, query: str, kind: str | None, advances: str, why: str,
 
     entry = entry_for(profile, query, kind or "", advances, why, law=law,
                       whatsnew=whatsnew, effect=effect)
+    entry["platforms"] = chosen
+    if parity_skip.strip() and owed:
+        entry["parity_skip"] = parity_skip.strip()
     if dry_run:
         res["entry"] = entry
         res["dry_run"] = True
@@ -389,6 +431,35 @@ def admit(project: Path, query: str, kind: str | None, advances: str, why: str,
         else:
             queue.append(store_entry)
         impact += f"\n  linked:         {store_entry['label']} (queued next — the listing follows the UI)"
+    # PARITY DEBT (owner approval 2026-12-07). A clause that binds two clients
+    # and a task that builds one: the other client's counterpart is queued at
+    # the TAIL (the planner ranks it with everything else — the phone is never
+    # frozen for it) when that client is shipping, and recorded either way, so
+    # `status` shows it until it ships. `--parity-skip "<why>"` is the written
+    # decision that the difference is meant.
+    if owed and not parity_skip.strip():
+        from . import platforms as plat_mod
+        cfg = parity.load_config().get("parity_debt") or {}
+        queue_for = tuple(cfg.get("queue_for") or ("shipping",))
+        clients = plat_mod.clients(profile)
+        for plat, cid in owed.items():
+            twin = entry_for(profile, query, kind or "", advances,
+                             f"parity: the {', '.join(chosen)} task cites {cid}, which binds {plat}",
+                             law=law, effect=effect)
+            twin["label"] = f"parity-{plat}-{entry['label']}"[:80]
+            twin["platforms"] = [plat]
+            twin["pinned"] = False
+            twin["priority"] = "parity"
+            twin["parity_of"] = entry["label"]
+            twin["reason"] = (f"Parity: bring \"{query}\" to {plat} — {cid} binds {plat}, "
+                              f"and {entry['label']} builds it on {', '.join(chosen)} only")
+            parity.record_debt(state, twin, plat, entry["label"],
+                               f"{cid} binds {plat}; built on {', '.join(chosen)}")
+            if clients.get(plat, {}).get("state") in queue_for:
+                impact += "\n" + qmod.add_task(state, twin, source="admit-parity", position="tail")
+            else:
+                impact += (f"\n  parity:         {plat} is {clients.get(plat, {}).get('state')} — "
+                           f"{twin['label']} recorded as debt, not queued")
     save_state(project, state)
     res["entry"] = entry
     res["impact"] = impact
@@ -405,6 +476,8 @@ def format_admit(res: dict[str, Any]) -> str:
     if res.get("law"):
         lines.append(f"  law:        {res['law']}"
                      + (f"  ({res['effect']})" if res.get("effect") else ""))
+    if (res.get("entry") or {}).get("platforms"):
+        lines.append(f"  platforms:  {', '.join(res['entry']['platforms'])}")
     lines.append("  findings:")
     for f in res.get("findings") or ["  (none)"]:
         lines.append(f"    - {f}")
@@ -417,6 +490,8 @@ def format_admit(res: dict[str, Any]) -> str:
         lines.append(f"  VERDICT:    {head}")
         lines.append(f"  task:       {task.get('label')}")
         lines.append(f"  NEXT:       {res.get('next')}")
+        if res.get("impact") and "parity" in res["impact"]:
+            lines.extend("  " + l for l in res["impact"].splitlines() if "parity" in l)
     elif verdict == "precheck":
         lines.append("  VERDICT:    NEEDS YOUR JUDGMENT (nothing written)")
         lines.append(f"  QUESTION:   {res.get('question')}")

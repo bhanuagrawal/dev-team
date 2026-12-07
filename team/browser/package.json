@@ -1,0 +1,9 @@
+{
+  "name": "devteam-browser-walk",
+  "private": true,
+  "description": "The browser walk driver (team/web_walk.py). Installed by `devteam web-walk --setup`.",
+  "type": "module",
+  "dependencies": {
+    "playwright": "1.65.2"
+  }
+}

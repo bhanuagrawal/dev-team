@@ -61,6 +61,10 @@ python3 cli.py worktree-start <project> --task-id <id>
 #     subagent. The spec is data (goal, focus paths, conventions, build command,
 #     design answer, journeys); the skill is procedure. There is no prompt and no
 #     template: anything a gate already enforces is not restated in prose.
+#   A task whose spec names a browser client in `platforms` is walked THERE too:
+python3 cli.py web-walk <project> --worktree <wt> --flow <journey>   # browser twin of ux-flow
+#   (journeys carry `platforms` and `web.steps`; `devteam parity <project>` shows
+#   which client carries which journey — docs/guarantees.md item 12)
 python3 cli.py verify  <project> --worktree <wt> --task-spec .pipeline/tasks/<id>.json
 python3 cli.py release <project> --worktree <wt> --task-spec .pipeline/tasks/<id>.json
 python3 cli.py record  <project> --result shipped --task-spec <spec> --version <v> --commit <sha> --note "<one line>"

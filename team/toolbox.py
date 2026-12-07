@@ -108,6 +108,20 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
      "state.queue only when the verdict is 'aligned'; admit log otherwise",
      "unknown kind, unknown/done/parked milestone, unmet earlier goal, no --why, "
      "no vision, no --verdict", True),
+    ("retire", "plan", "officially retire an app: auto-promotion off, nightly removed, "
+                       "left out of digest/site/sweeps; per-app commands refuse it",
+     "profile.retired (with the owner's words), schedule", "no --requested-by", True),
+    ("unretire", "plan", "undo `retire` — the app is managed again",
+     "profile.retired removed", "no --requested-by", True),
+    ("platform", "plan", "declare what each buildable unit IS to the product: "
+                         "shipping | building | dormant | tool (owner's call)",
+     "profile.platforms (+ verify.tasks / law_bindings for a new client), state "
+     "platform log", "no --requested-by; `shipping` for a kind nothing can walk; a "
+     "directory another platform owns", True),
+    ("parity", "orient", "the journey × client grid: on every client, different by "
+                         "design (reason written), undecided, owed",
+     "nothing", "nothing — exits 1 while a multi-client app has undecided journeys",
+     True),
     ("closure", "plan", "is a 'done' real? A branch whose tasks are all delivered but "
                         "whose measures have no evidence is a GAP — the next task, not "
                         "the next feature",
@@ -150,6 +164,11 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
                          "virtual-scene wall)",
      ".pipeline/ux_flows/*", "a journey not walked on this diff; a walk that did not "
                              "reach its goal; no emulator", True),
+    ("web-walk", "build", "the browser twin of ux-flow: serve the task tree's web client, "
+                          "sign in with the audit account against the real backend, run "
+                          "the journey's declared web.steps, record every screen's words",
+     ".pipeline/ux_flows/@<platform>/<flow>/*",
+     "no browser platform declared; journey not on that platform; no web.steps", True),
     ("checkup", "build", "walk the app's CORE journeys (results checked on the device) "
                          "on the delivered build; green records the baseline, red queues "
                          "the fixes at the head — pick builds nothing else until it passes",
@@ -271,6 +290,9 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
      "without --title and --question; `resolve` of a derived ask (answer its source)",
      True),
     # ---- internal ---------------------------------------------------------- #
+    ("due", "internal", "is this app's nightly due today? exit 0 due, 3 not due, 4 "
+                        "retired (nightly.sh reads it); --mark records today's run",
+     "state last nightly run (on --mark)", "nothing", False),
     ("run-orchestrator", "internal", "spawn a host agent with a prompt",
      "—", "—", False),
     ("setup", "internal", "install the team's own prerequisites",

@@ -1,0 +1,8 @@
+{
+  "enforce_from": "2026-12-10",
+  "why": "Owner approval 2026-12-07 of the platform-parity plan: the new browser-walk and parity gates WARN for one nightly cycle (3 days) and refuse from this date, so a gate that is wrong on its first day is seen before it can block a release.",
+  "parity_debt": {
+    "queue_for": ["shipping"],
+    "note": "A task that skips a platform its clause or journey promises queues the counterpart task only when that platform is shipping; a building platform's gaps are shown in the grid, never queued."
+  }
+}

@@ -73,6 +73,13 @@ design tokens. Copy the project's idiom; do not introduce a second one.
   the real backend and sign in with the audit account in
   `.pipeline/audit-account.json` (gitignored; `DEVTEAM_AUDIT_EMAIL` /
   `DEVTEAM_AUDIT_PASSWORD` win); there is no fixture backend to walk against.
+- **Every client in the spec's `platforms` is walked.** The emulator walk speaks
+  only for the phone's files. For a browser client: the journey lists it in
+  `platforms` and declares `web.steps` (`signin`, `click`, `fill`, `wait`) and
+  `web.done_when`; run `devteam web-walk <project> --worktree <tree> --flow <id>`
+  and fill `walk.web_observables` when the page's words differ from the phone's.
+  A client the spec leaves out that the cited clause binds is owed — `admit`
+  already queued its counterpart; do not build it in this run.
 - For a UI task: the change matches the exported screen in
   `docs/stitch/screens/<id>/` (layout, type, spacing, imagery), not a token
   description of it.

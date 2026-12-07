@@ -16,6 +16,15 @@ When building and shipping a brand-new app MVP in one go, the agent MUST execute
 3. **Single Source of Truth Plan (the goal tree, not a file):**
    - The plan is the tree in `.pipeline/{profile,state}.json`: vision → goals → milestones → the queue. Create it with `devteam vision` + the planner, never by hand-writing a markdown plan — `docs/plan.md` was a second copy that drifted and is retired.
    - Run `devteam adapt <project>` to sync the tree, and `devteam publish <project>` to put its one published page (`docs/goals.html`, served by GitHub Pages) on `main`.
+   - **Platforms** (owner approval 2026-12-07): `docs/CONCEPT.md` carries a
+     `## Platforms` section — one line per client, `- android: shipping — why`,
+     `- web (web/): later — why` (`later` = dormant). Required for an app started
+     on or after 2026-12-07; `devteam onboard` declares it into
+     `profile.platforms`. Android ships first: Play is the only store the team
+     publishes to. Adding a client later is the owner's
+     `devteam platform <app> --set <name> building --dir <dir> --requested-by "…"`,
+     then `devteam parity <app>` to place every journey on it. iOS cannot be
+     `shipping` until a walk driver exists for it.
 4. **Code Implementation:**
    - 100% native platform code (Compose / Kotlin).
    - Real offline persistence, real domain logic (no mocks, no fake static data).

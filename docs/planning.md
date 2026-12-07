@@ -321,3 +321,21 @@ not merely warned: `doctor` exits 1 and `pick` refuses to start a run. An
 amendment must touch the clause, the code that cites it, and a test in one
 commit — `devteam law --amend` writes the clause half of that, the branch owes
 the rest.
+
+### A task names its clients; a journey names where it lives
+
+One pipeline serves every client of an app (owner approval 2026-12-07). Parity
+has three levels, and each has one home:
+
+| level | must | home |
+|---|---|---|
+| the law | be identical on every client it binds | `PRODUCT.md` clause `(binds: app, web)` |
+| a journey | match, unless a reason is written | `docs/ux-flows.json` → `platforms`, `absent_because` |
+| layout, navigation, look | nothing — free per client | the client's own design in `docs/stitch/` |
+
+`devteam parity <project>` prints the grid; `status` prints one line for an app
+with two or more clients. When planning, a parity gap on a SHIPPING client is
+work like any other — ranked by the planner, never a freeze on the phone. A gap
+on a `building` client is shown, not queued. New product rules go server-side
+where a client only draws what the server sends (BookSwap P16's deal steps): a
+rule written once cannot drift between two hand copies.

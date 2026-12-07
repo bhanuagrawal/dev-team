@@ -239,6 +239,47 @@ refuses.
    silent while their siblings land, the usage share across declared features,
    and a renamed event whose old spelling still carries more users than the
    declared one.
+12. **One pipeline, many clients — each one opened before it ships** (owner
+   question and approval 2026-12-07: *"how do I ensure that the pipeline takes
+   care of [the website]… remain in parity, also remain different when they
+   should"* → *"Approved"*). A platform is a property of the TASK, never a
+   second pipeline. Four parts, each enforced in code:
+   - **States** (`devteam platform`, `team/platforms.py`). Every build unit is
+     `shipping` (reaches users), `building` (walked, not public), `dormant`
+     (kept; no gate, no walk) or `tool` (built when changed, never walked).
+     No map = one shipping Android app, so a single-client app sees no new
+     gate. `shipping` is refused for a kind with no walk driver (emulator for
+     Gradle, browser for node; none for iOS yet) — nothing ships that nothing
+     opened. Declaring a client writes its build gate (`verify.tasks`) and law
+     surface (`law_bindings`) in the same act.
+   - **Per-platform walks** (`verify.platform_gate`, `team/web_walk.py`). The
+     emulator walk speaks only for the phone's files; a browser client's diff
+     needs a `devteam web-walk` newer than the change, that reached its goal
+     and showed the task's `walk.web_observables` (else `observables`), and its
+     core journeys passing on this build. A web-only diff does not unwalk the
+     APK, and a failing web journey never blocks phone work. The walk serves the
+     task tree's dev server (the debug door exists only there), signs in with
+     the audit account against the real backend, and records each screen's
+     words. Refusals start on `config/platforms.json → enforce_from`
+     (2026-12-10); before it the gate WARNS.
+   - **Parity** (`devteam parity`, `team/parity.py`). Law clauses with `binds:`
+     are the level that must be IDENTICAL. Journeys are the level that SHOULD
+     match: each lists `platforms`, and a client it skips carries
+     `absent_because.<client>` — a difference with a written reason is a
+     decision, one without is UNDECIDED (`doctor` warns). Layout and look are
+     free. `admit --platforms` names a task's clients (default: the clients the
+     cited clause binds); a bound client left out is parity debt — its
+     counterpart is queued at the tail when that client ships, recorded either
+     way, closed when it ships. `--parity-skip "<why>"` is the written reason
+     not to.
+   - **CI** (`team/ci.py`). One workflow: the Play jobs stay tag-only, and every
+     non-Gradle gate of a non-dormant platform renders a `check-<label>` job on
+     the tag and on every push to `main` (what Pages serves). An app with no
+     such gate renders byte-identical.
+   Why: BookSwap's browser client went live through Pages on an EMULATOR walk,
+   the phone took 294 commits after the web appeared and the web 29 with no
+   record of which gaps were meant, and ZenList/PdfKit carry an `iosApp/` no one
+   ships that a "every build file is a client" rule would have blocked them on.
 
 ## Self-improvement & Code-Based Invariants (standing duty)
 
