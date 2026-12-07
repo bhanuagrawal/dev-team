@@ -92,8 +92,9 @@ def _esc(text) -> str:
     return html.escape(str(text or ""))
 
 
-def projects() -> list[Path]:
-    """Every onboarded project, newest release first (state mtime as the tiebreak)."""
+def projects(include_retired: bool = False) -> list[Path]:
+    """Every onboarded project, newest release first (state mtime as the tiebreak).
+    Retired apps (team/retire.py) are left out unless asked for."""
     found: list[Path] = []
     seen: set[Path] = set()
     for base in PROJECTS_BASES:
@@ -106,6 +107,10 @@ def projects() -> list[Path]:
             if resolved in seen:
                 continue
             seen.add(resolved)
+            if not include_retired:
+                from .retire import is_retired
+                if is_retired(cand):
+                    continue
             found.append(cand)
     return found
 

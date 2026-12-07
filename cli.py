@@ -2223,6 +2223,13 @@ def cmd_status(args: argparse.Namespace) -> None:
     project = resolve_project(args.project)
     profile = profile_of(project)
     state = state_of(project)
+    from team import retire as retire_mod
+    if retire_mod.is_retired(project):
+        print(f"== {profile['name']} ==")
+        print(retire_mod.line(project))
+        print("This app is retired: nothing is planned, built, released or promoted. "
+              f"`devteam unretire {project.name} --requested-by \"<owner's words>\"` brings it back.")
+        return
     surfaces = scan.scan_surfaces(project)
     print(f"== {profile['name']} ==")
     print(f"repo:       {profile['repo_slug']} (branch {profile['main_branch']})")
@@ -2635,6 +2642,8 @@ def cmd_schedules(args: argparse.Namespace) -> None:
               and all(scheduler.in_window(h, m) for h, m in job["slots"]))
         name = job['project'] or job['label']
         _, why = scheduler.is_due(name) if job['project'] else (True, "")
+        if job['project'] and not scheduler.live_names([name]):
+            why = f"RETIRED — schedule left over; `devteam retire {name}` removes it"
         print(f"{'  ⚠' if not ok else '   '} {name:<18} {slots}  {why}")
         if not ok:
             print(f"     needs {scheduler.RUNS_PER_DAY} runs inside the window — "
@@ -2646,8 +2655,16 @@ def cmd_schedules(args: argparse.Namespace) -> None:
 
 def cmd_due(args: argparse.Namespace) -> int:
     """Exit 0 when the app's nightly is due today, 3 when it is not (nightly.sh
-    skips the orchestrator then). `--mark` records today as its last run."""
+    skips the orchestrator then), 4 when the app is retired (nightly.sh stops).
+    `--mark` records today as its last run."""
     name = args.project
+    from team.retire import is_retired, line as retired_line
+    try:
+        if is_retired(resolve_project(name)):
+            print(f"{name}: {retired_line(resolve_project(name))}")
+            return 4
+    except SystemExit:
+        pass
     if args.mark:
         scheduler.mark_run(name)
         print(f"{name}: last run recorded as today")
@@ -2655,6 +2672,33 @@ def cmd_due(args: argparse.Namespace) -> int:
     due, why = scheduler.is_due(name)
     print(f"{name}: {why}")
     return 0 if due else 3
+
+
+def cmd_retire(args: argparse.Namespace) -> int:
+    """Officially retire an app — see team/retire.py."""
+    from team import retire
+    project = resolve_project(args.project)
+    if retire.is_retired(project):
+        print(f"{project.name}: already {retire.line(project)}")
+        return 0
+    retire.retire(project, requested_by=args.requested_by, why=args.why or "")
+    print(f"{project.name}: {retire.line(project)}")
+    print("  auto-promotion off · nightly schedule removed · left out of digest, "
+          "site, sweeps and schedules · per-app commands refuse it")
+    return 0
+
+
+def cmd_unretire(args: argparse.Namespace) -> int:
+    from team import retire
+    project = resolve_project(args.project)
+    if not retire.is_retired(project):
+        print(f"{project.name}: not retired")
+        return 0
+    retire.unretire(project, requested_by=args.requested_by)
+    print(f"{project.name}: back in the team. Its nightly is NOT reinstalled — "
+          f"`devteam setup {project.name} --schedule auto` does that; auto-promotion "
+          "stays off until `devteam autopromote --on`.")
+    return 0
 
 
 def cmd_capabilities(args: argparse.Namespace) -> int:
@@ -6739,6 +6783,15 @@ def main() -> None:
     du.add_argument("project")
     du.add_argument("--mark", action="store_true", help="record today as this app's last run")
     du.set_defaults(fn=cmd_due)
+    rt = sub.add_parser("retire", help="officially retire an app (owner's words required)")
+    rt.add_argument("project")
+    rt.add_argument("--requested-by", required=True, help="the owner's own words")
+    rt.add_argument("--why", help="one line: why the app is retired")
+    rt.set_defaults(fn=cmd_retire)
+    urt = sub.add_parser("unretire", help="bring a retired app back (owner's words required)")
+    urt.add_argument("project")
+    urt.add_argument("--requested-by", required=True, help="the owner's own words")
+    urt.set_defaults(fn=cmd_unretire)
     cp = sub.add_parser(
         "capabilities",
         help="what the team can do, and whether this project is wired for it "
@@ -7383,7 +7436,26 @@ def main() -> None:
     vd.set_defaults(fn=cmd_validate_design)
 
     args = ap.parse_args()
+    _refuse_retired(args)
     sys.exit(args.fn(args) or 0)
+
+
+def _refuse_retired(args: argparse.Namespace) -> None:
+    """A retired app (team/retire.py) is not worked on: every per-app command
+    except the few that look at it or bring it back refuses here, in one place."""
+    from team import retire
+    name = getattr(args, "project", None)
+    if not isinstance(name, str) or not name or \
+            getattr(args.fn, "__name__", "") in retire.ALLOWED_WHEN_RETIRED:
+        return
+    try:
+        project = resolve_project(name)
+    except BaseException:
+        return
+    if retire.is_retired(project):
+        raise SystemExit(f"{project.name}: {retire.line(project)}. Nothing runs on a "
+                         f"retired app — `devteam unretire {project.name} "
+                         "--requested-by \"<owner's words>\"` brings it back.")
 
 
 def cmd_stitch_export(args: argparse.Namespace) -> int:

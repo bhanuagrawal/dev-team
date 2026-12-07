@@ -155,6 +155,11 @@ command refuses a wrong step (`devteam doctor` blocks a dead pointer). Do not
 memorise sections; follow the pointer.
 
 ## Hard rules (never violate)
+- **A retired app is not worked on:** when `devteam status <App>` prints
+  `RETIRED`, stop. The owner retired it (`devteam retire`, recorded in its
+  profile with their words); nothing is planned, built, released or promoted,
+  and per-app commands refuse it. Do not work around the refusal — only the
+  owner brings an app back (`devteam unretire`). "All apps" never includes it.
 - **Worktree Isolation for All Code Edits:** You NEVER edit project code on
   `main` directly. All development must occur strictly inside the isolated
   task worktree (`dt/<task-id>`), and YOU do it — the same session that ran

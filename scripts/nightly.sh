@@ -42,7 +42,15 @@ echo "=== nightly start $(date '+%F %T') project=$PROJECT ===" >> "$TEAM/logs/la
 # (default 3, per-app override). The cheap, model-free steps at the bottom
 # (autopromote, alarm, mail, digest) still run every day. DEVTEAM_FORCE_RUN=1
 # (manual kickstart) runs regardless.
-if [ "${DEVTEAM_FORCE_RUN:-0}" = "1" ] || python3 "$TEAM/cli.py" due "$PROJECT" >> "$TEAM/logs/launchd.log" 2>&1; then
+python3 "$TEAM/cli.py" due "$PROJECT" >> "$TEAM/logs/launchd.log" 2>&1
+DUE_RC=$?
+# A retired app (devteam retire) runs nothing at all — not the orchestrator and
+# not the daily steps (the weekly promotion rule would otherwise still fire).
+if [ "$DUE_RC" = "4" ]; then
+  echo "=== nightly stopped: $PROJECT is retired ===" >> "$TEAM/logs/launchd.log"
+  exit 0
+fi
+if [ "${DEVTEAM_FORCE_RUN:-0}" = "1" ] || [ "$DUE_RC" = "0" ]; then
   DUE=1
   python3 "$TEAM/cli.py" due "$PROJECT" --mark >> "$TEAM/logs/launchd.log" 2>&1
 else

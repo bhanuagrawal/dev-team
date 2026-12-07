@@ -95,6 +95,28 @@ def mark_run(project_name: str, today: date | None = None) -> None:
     save_json(LAST_RUN_PATH, data)
 
 
+def forget_run(project_name: str) -> None:
+    data = load_json(LAST_RUN_PATH, {}) or {}
+    if data.pop(project_name, None) is not None:
+        save_json(LAST_RUN_PATH, data)
+
+
+def live_names(names) -> list[str]:
+    """Drop retired apps (team/retire.py) from a list of project names. A name
+    that cannot be resolved is kept: this filter never hides an unknown app."""
+    from .core import resolve_project
+    from .retire import is_retired
+    out = []
+    for n in names:
+        try:
+            if is_retired(resolve_project(n)):
+                continue
+        except BaseException:
+            pass
+        out.append(n)
+    return out
+
+
 def _minutes_of(hour: int, minute: int) -> int:
     return (int(hour) * 60 + int(minute)) % 1440
 
@@ -142,7 +164,7 @@ def plan_schedule(projects: list[str] | set[str]) -> dict[str, list[tuple[int, i
     always yields the same schedule (idempotent re-runs, no drift). Consecutive
     slots go to different apps, starting at the window opening (02:00).
     """
-    names = sorted({p for p in projects if p})
+    names = sorted(set(live_names({p for p in projects if p})))
     if not names:
         return {}
     total = len(names) * RUNS_PER_DAY
