@@ -14,9 +14,10 @@ import os
 import plistlib
 import re
 import subprocess
+from datetime import date, timedelta
 from pathlib import Path
 
-from .core import TEAM_ROOT, agent_argv, pipeline_dir, role_cfg, run
+from .core import TEAM_ROOT, agent_argv, load_json, pipeline_dir, role_cfg, run, save_json
 
 LAUNCH_LABEL = "com.devteam.nightly"
 DEFAULT_AT = "02:00"
@@ -41,6 +42,57 @@ RUNS_PER_DAY = 1
 # evenly across the window, keeping consecutive runs as far apart as the app
 # count allows.
 MIN_GAP_MIN = 30
+
+# How often an app's nightly actually RUNS (owner request 2026-12-07: once in 3
+# days by default, configurable, to save model usage). launchd cannot express
+# "every N days", so the daily slot above stays and `nightly.sh` asks `is_due`
+# first: a run is due when the app's last run started at least `every_days`
+# calendar days ago. Config: config/schedule.json
+#   {"every_days": 3, "projects": {"<App>": {"every_days": 1}}}
+# A missing file or key means DEFAULT_EVERY_DAYS. DEVTEAM_FORCE_RUN=1 (a manual
+# kickstart) skips the check.
+DEFAULT_EVERY_DAYS = 3
+SCHEDULE_CONFIG = TEAM_ROOT / "config" / "schedule.json"
+LAST_RUN_PATH = TEAM_ROOT / ".pipeline" / "last-run.json"
+
+
+def every_days(project_name: str) -> int:
+    cfg = load_json(SCHEDULE_CONFIG, {}) or {}
+    own = ((cfg.get("projects") or {}).get(project_name) or {}).get("every_days")
+    value = own if own is not None else cfg.get("every_days", DEFAULT_EVERY_DAYS)
+    try:
+        return max(1, int(value))
+    except (TypeError, ValueError):
+        return DEFAULT_EVERY_DAYS
+
+
+def last_run(project_name: str) -> date | None:
+    raw = (load_json(LAST_RUN_PATH, {}) or {}).get(project_name)
+    try:
+        return date.fromisoformat(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def is_due(project_name: str, today: date | None = None) -> tuple[bool, str]:
+    """Whether this app's nightly should run today, and why (for the log)."""
+    today = today or date.today()
+    n = every_days(project_name)
+    last = last_run(project_name)
+    if last is None:
+        return True, f"due: no recorded run (every {n} day(s))"
+    age = (today - last).days
+    if age >= n:
+        return True, f"due: last run {last.isoformat()}, {age} day(s) ago (every {n} day(s))"
+    nxt = last + timedelta(days=n)
+    return False, (f"not due: last run {last.isoformat()}, every {n} day(s) "
+                   f"— next {nxt.isoformat()}")
+
+
+def mark_run(project_name: str, today: date | None = None) -> None:
+    data = load_json(LAST_RUN_PATH, {}) or {}
+    data[project_name] = (today or date.today()).isoformat()
+    save_json(LAST_RUN_PATH, data)
 
 
 def _minutes_of(hour: int, minute: int) -> int:

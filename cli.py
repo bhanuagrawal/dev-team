@@ -2633,13 +2633,28 @@ def cmd_schedules(args: argparse.Namespace) -> None:
         slots = ", ".join(f"{h:02d}:{m:02d}" for h, m in job["slots"])
         ok = (len(job["slots"]) == scheduler.RUNS_PER_DAY
               and all(scheduler.in_window(h, m) for h, m in job["slots"]))
-        print(f"{'  ⚠' if not ok else '   '} {job['project'] or job['label']:<18} {slots}")
+        name = job['project'] or job['label']
+        _, why = scheduler.is_due(name) if job['project'] else (True, "")
+        print(f"{'  ⚠' if not ok else '   '} {name:<18} {slots}  {why}")
         if not ok:
             print(f"     needs {scheduler.RUNS_PER_DAY} runs inside the window — "
                   "`devteam schedules --rebalance` fixes it")
     print("(default trigger is MANUAL; auto is opt-in per project via "
           "`devteam setup --schedule auto`; re-space everything with "
           "`devteam schedules --rebalance`)")
+
+
+def cmd_due(args: argparse.Namespace) -> int:
+    """Exit 0 when the app's nightly is due today, 3 when it is not (nightly.sh
+    skips the orchestrator then). `--mark` records today as its last run."""
+    name = args.project
+    if args.mark:
+        scheduler.mark_run(name)
+        print(f"{name}: last run recorded as today")
+        return 0
+    due, why = scheduler.is_due(name)
+    print(f"{name}: {why}")
+    return 0 if due else 3
 
 
 def cmd_capabilities(args: argparse.Namespace) -> int:
@@ -6720,6 +6735,10 @@ def main() -> None:
                           f"run(s)/day inside "
                           f"{scheduler.WINDOW_START_HOUR:02d}:00–{scheduler.WINDOW_END_HOUR:02d}:00")
     sch.set_defaults(fn=cmd_schedules)
+    du = sub.add_parser("due", help="is this app's nightly due today? (every_days in config/schedule.json)")
+    du.add_argument("project")
+    du.add_argument("--mark", action="store_true", help="record today as this app's last run")
+    du.set_defaults(fn=cmd_due)
     cp = sub.add_parser(
         "capabilities",
         help="what the team can do, and whether this project is wired for it "

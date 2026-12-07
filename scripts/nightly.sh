@@ -37,6 +37,21 @@ else
 fi
 echo "=== nightly start $(date '+%F %T') project=$PROJECT ===" >> "$TEAM/logs/launchd.log"
 
+# Run interval (owner request 2026-12-07): launchd fires this every day, but the
+# orchestrator only runs when the app is DUE — every_days in config/schedule.json
+# (default 3, per-app override). The cheap, model-free steps at the bottom
+# (autopromote, alarm, mail, digest) still run every day. DEVTEAM_FORCE_RUN=1
+# (manual kickstart) runs regardless.
+if [ "${DEVTEAM_FORCE_RUN:-0}" = "1" ] || python3 "$TEAM/cli.py" due "$PROJECT" >> "$TEAM/logs/launchd.log" 2>&1; then
+  DUE=1
+  python3 "$TEAM/cli.py" due "$PROJECT" --mark >> "$TEAM/logs/launchd.log" 2>&1
+else
+  DUE=0
+  echo "=== orchestrator skipped: not due (daily steps still run) ===" >> "$TEAM/logs/launchd.log"
+fi
+
+if [ "$DUE" = "1" ]; then
+
 # Orchestrator model: the `orchestrator` role, resolved by team/core.py for the
 # ACTIVE backend (one rule for both — owner decision 2026-12-07):
 #   claude-sub -> claude-config/models.json "orchestrator" (sonnet)
@@ -217,6 +232,7 @@ fi
 # orchestrator started; this stops only what appeared after the run began, and
 # only ever the ones this run started (see team/emulator.py).
 python3 "$TEAM/cli.py" emulators "$PROJECT" >> "$TEAM/logs/launchd.log" 2>&1
+fi  # DUE
 
 # The owner's standing promotion asks, executed every run:
 #   * per-app provision (2026-11-17): an armed app promotes its newest release

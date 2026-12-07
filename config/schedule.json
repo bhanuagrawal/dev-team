@@ -1,0 +1,5 @@
+{
+  "_comment": "Nightly kitne din mein ek baar chale. launchd roz fire karta hai; nightly.sh `devteam due` se poochta hai aur due na ho to orchestrator skip (autopromote/alarm/mail/digest roz chalte hain). Per-app override: \"projects\": {\"<App>\": {\"every_days\": 1}}. Manual run: DEVTEAM_FORCE_RUN=1.",
+  "every_days": 3,
+  "projects": {}
+}
