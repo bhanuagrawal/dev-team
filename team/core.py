@@ -296,6 +296,15 @@ def runtimes() -> dict:
 # sirf llmctl switch chalta hai; yahan kuch nahi badalta.
 ROLE_ENV = {"llm": "LLM_MODEL", "thinker": "THINKER_LLM_MODEL"}
 
+# The orchestrator has its OWN role, separate from `thinker` (owner decision
+# 2026-12-07): the PLANNER (product_synthesis) stays on `thinker`, the
+# orchestrator — which mostly follows the runbook and calls verbs — runs on the
+# `orchestrator` model. Same rule on every backend:
+#   claude-sub -> claude-config/models.json "orchestrator" (e.g. sonnet)
+#   otherwise  -> OPENCODE_ORCHESTRATOR_PROVIDER/OPENCODE_ORCHESTRATOR_MODEL
+#                 (llmctl `orchestrator <provider> <model>`, select.json)
+ORCHESTRATOR_TOKEN = "orchestrator"
+
 # --------------------------------------------------------------------------- #
 # agentconfig: role models AND provider keys are OWNER-managed, and code READS
 # them from the environment — it never sources, never hardcodes an id, base_url
@@ -363,27 +372,44 @@ def claude_role_model(role: str) -> str:
 
 
 def resolve_model(cfg: dict) -> str:
-    """Role token ('llm' | 'thinker') -> the model for the active backend.
+    """Role token ('llm' | 'thinker' | 'orchestrator') -> the model for the
+    active backend.
 
     On LLM_BACKEND=claude-sub the role's alias comes from claude-config/models.json
     (opus/sonnet/haiku); LLM_MODEL there names an HTTP model the Claude CLI cannot
     run. Otherwise the qualified id agentconfig publishes session-wide. Any other
     token is taken as a literal id."""
     token = (cfg or {}).get("model", "") or ""
+    claude = (os.environ.get("LLM_BACKEND") or "").strip() == "claude-sub"
+    if token == ORCHESTRATOR_TOKEN:
+        if claude:
+            return claude_role_model(token)
+        provider = role_env("OPENCODE_ORCHESTRATOR_PROVIDER")
+        model = role_env("OPENCODE_ORCHESTRATOR_MODEL")
+        return f"{provider}/{model}" if provider and model else ""
     if token in ROLE_ENV:
-        if (os.environ.get("LLM_BACKEND") or "").strip() == "claude-sub":
+        if claude:
             return claude_role_model(token)
         return role_env(ROLE_ENV[token])
     return token
 
 
-def agent_argv(cfg: dict, prompt: str) -> list[str] | None:
+def agent_argv(cfg: dict, prompt: str, role: str | None = None) -> list[str] | None:
     """Headless launch argv for a role, or None when the environment supplies
     no agent command (the caller must then use its tool's native subagent
-    mechanism — the primary path)."""
+    mechanism — the primary path).
+
+    Lookup order: roles.<role>.command, then DEVTEAM_<ROLE>_CMD (one role only —
+    the nightly sets DEVTEAM_PRODUCT_SYNTHESIS_CMD per backend so the planner
+    runs as its own call on the `thinker` model), then DEVTEAM_AGENT_CMD (every
+    role)."""
     template = (cfg or {}).get("command")
     if isinstance(template, str):
         template = shlex.split(template)
+    if not template and role:
+        raw = (os.environ.get(f"DEVTEAM_{role.upper()}_CMD") or "").strip()
+        if raw:
+            template = shlex.split(raw)
     if not template:
         raw = (os.environ.get("DEVTEAM_AGENT_CMD") or "").strip()
         if not raw:

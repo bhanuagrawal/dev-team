@@ -1061,7 +1061,7 @@ def cmd_run_orchestrator(args: argparse.Namespace) -> int:
         "Project: "
         f"{project.name} (absolute path: {project}). Report a compact summary of "
         "what shipped.")
-    argv = agent_argv(cfg, prompt)
+    argv = agent_argv(cfg, prompt, "orchestrator")
     if not argv:
         raise SystemExit(
             "no orchestrator command — set roles.orchestrator.command in "
@@ -2179,7 +2179,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
     # ONE agent owns the plan, and it must always be able to run. If this host has
     # no synthesis command configured, the hand-off IS the normal path: write the
     # prompt for the host's own native agent (never an error, never a failed run).
-    can_spawn = bool(agent_argv(role_cfg("product_synthesis"), "x"))
+    can_spawn = bool(agent_argv(role_cfg("product_synthesis"), "x", "product_synthesis"))
     if not args.no_llm and not args.apply_result and not can_spawn:
         print("no synthesis command configured — handing the review to your own "
               "native agent (prompt written below)")

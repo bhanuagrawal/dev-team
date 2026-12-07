@@ -1760,7 +1760,7 @@ def _research_signals(project: Path) -> dict:
 def _llm(prompt: str, log: RunLog, timeout: int = 900) -> str:
     from .core import agent_argv, role_cfg
     cfg = role_cfg("product_synthesis")
-    argv = agent_argv(cfg, prompt)
+    argv = agent_argv(cfg, prompt, "product_synthesis")
     if not argv:
         raise SystemExit(
             "synthesis needs an agentic-tool command — set "

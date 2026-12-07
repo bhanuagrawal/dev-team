@@ -37,27 +37,16 @@ else
 fi
 echo "=== nightly start $(date '+%F %T') project=$PROJECT ===" >> "$TEAM/logs/launchd.log"
 
-# Model for `opencode run --model`: prefer the orchestrator provider/model that
-# agentconfig publishes into the launchd session. Fall back to the role token in
-# runtimes.json (llm/thinker -> LLM_MODEL/THINKER_LLM_MODEL, qualified with
-# LLM_PROVIDER) only when those are missing. Never hardcode a provider/model.
-if [ -n "${OPENCODE_ORCHESTRATOR_PROVIDER:-}" ] && [ -n "${OPENCODE_ORCHESTRATOR_MODEL:-}" ]; then
-  MODEL="${OPENCODE_ORCHESTRATOR_PROVIDER}/${OPENCODE_ORCHESTRATOR_MODEL}"
-else
-  MODEL=$(python3 -c "
-import json, pathlib
-cfg = json.loads(pathlib.Path('$TEAM/config/runtimes.json').read_text())
-print(cfg.get('roles', {}).get('orchestrator', {}).get('model', ''))
-" 2>/dev/null)
-  case "$MODEL" in
-    llm)     MODEL="${LLM_MODEL:-}" ;;
-    thinker) MODEL="${THINKER_LLM_MODEL:-}" ;;
-  esac
-  case "$MODEL" in
-    */*) ;;
-    *)   [ -n "${LLM_PROVIDER:-}" ] && MODEL="${LLM_PROVIDER}/${MODEL}" ;;
-  esac
-fi
+# Orchestrator model: the `orchestrator` role, resolved by team/core.py for the
+# ACTIVE backend (one rule for both — owner decision 2026-12-07):
+#   claude-sub -> claude-config/models.json "orchestrator" (sonnet)
+#   OpenCode   -> OPENCODE_ORCHESTRATOR_PROVIDER/OPENCODE_ORCHESTRATOR_MODEL
+# The PLANNER is a separate call on the `thinker` role (below).
+# Never hardcode a provider/model here.
+orch_model() {
+  (cd "$TEAM" && python3 -c 'from team.core import resolve_model, role_cfg; print(resolve_model(role_cfg("orchestrator")))' 2>/dev/null)
+}
+MODEL="$(orch_model)"
 
 # MODEL is only required by the OpenCode branch below. The Claude-subscription
 # branch uses its own model alias (CLAUDE_MODEL), so an empty MODEL is not fatal
@@ -102,10 +91,14 @@ claude_role_model() {
   python3 -c 'import sys, pathlib; sys.path.insert(0, str(pathlib.Path.home() / "agentconfig")); from llm_backends import role_model; print(role_model(sys.argv[1]))' "$1" 2>/dev/null
 }
 if [ "${LLM_BACKEND:-}" = "claude-sub" ]; then
-  CLAUDE_MODEL="${CLAUDE_MODEL:-$(claude_role_model thinker)}"
+  CLAUDE_MODEL="${CLAUDE_MODEL:-$MODEL}"
   MESSENGER_MODEL="$(claude_role_model nothink)"
+  # Planner (`devteam plan`) runs as its own headless call on the
+  # `thinker` role, not inside the orchestrator session — on BOTH backends.
+  # Its command is DEVTEAM_PRODUCT_SYNTHESIS_CMD, which agentconfig publishes
+  # per backend (llmctl), so it reaches --bg sessions and manual runs too.
   if [ -z "$CLAUDE_MODEL" ] || [ -z "$MESSENGER_MODEL" ]; then
-    echo "ERROR: no Claude model for role thinker/nothink (check ~/agentconfig/claude-config/models.json)" >> "$TEAM/logs/launchd.log"
+    echo "ERROR: no Claude model for role orchestrator/nothink (check ~/agentconfig/claude-config/models.json)" >> "$TEAM/logs/launchd.log"
     rm -rf "$LOCK"
     exit 1
   fi
