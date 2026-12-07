@@ -501,9 +501,55 @@ def commit_paths(project: Path, paths: list[str], message: str, log=None,
         r = _g(["push", "origin", f"HEAD:{branch}"], wt, timeout=180)
         if r.returncode == 0:
             say(f"committed {len(keep)} path(s) → origin/{branch} @ {sha}")
+            _settle_checkout(project, branch, keep, say)
             return {"pushed": True, "sha": sha, "why": "committed"}
         say("push rejected — origin moved; rebuilding the commit on the new tip")
     return {"pushed": False, "sha": "", "why": "push rejected 3 times"}
+
+
+def _settle_checkout(project: Path, branch: str, paths: list[str], say) -> None:
+    """Leave no published copy behind as a local modification.
+
+    `commit_paths` copies the checkout's bytes onto origin and never touches the
+    checkout, so every path it published stayed MODIFIED there, byte-identical to
+    origin. The next `git merge --ff-only origin/<branch>` then refused ("your
+    local changes would be overwritten") and the run had to compare hashes by
+    hand before it could sync — twice in one run on 2026-12-07.
+
+    Only a path whose working bytes equal origin's new copy is restored to HEAD:
+    nothing is lost (origin holds those exact bytes), and a path the owner edited
+    differently is left alone. Then, if the checkout is clean and not ahead, it
+    is fast-forwarded. Best-effort: any failure leaves the checkout as it was.
+    """
+    try:
+        _g(["fetch", "origin", branch], project, timeout=120)
+        settled = []
+        for rel in paths:
+            f = project / rel
+            if not f.is_file():
+                continue
+            mine = (_g(["hash-object", "--", rel], project, timeout=30).stdout or "").strip()
+            theirs = (_g(["rev-parse", "--verify", "--quiet", f"origin/{branch}:{rel}"],
+                         project, timeout=30).stdout or "").strip()
+            if mine and mine == theirs and _g(["diff", "--quiet", "HEAD", "--", rel],
+                                              project, timeout=30).returncode != 0:
+                settled.append(rel)
+        if settled:
+            _g(["checkout", "HEAD", "--", *settled], project, timeout=60)
+        dirty = (_g(["status", "--porcelain", "--untracked-files=no"], project,
+                    timeout=60).stdout or "").strip()
+        ahead = (_g(["rev-list", "--count", f"origin/{branch}..HEAD"], project,
+                    timeout=30).stdout or "").strip()
+        current = (_g(["rev-parse", "--abbrev-ref", "HEAD"], project,
+                      timeout=30).stdout or "").strip()
+        if not dirty and ahead == "0" and current == branch:
+            if _g(["merge", "--ff-only", "-q", f"origin/{branch}"], project,
+                  timeout=120).returncode == 0:
+                say(f"checkout fast-forwarded to origin/{branch}")
+        elif settled:
+            say(f"checkout: {len(settled)} published path(s) no longer show as modified")
+    except Exception:  # never fail a publish over the local mirror
+        pass
 
 
 def line(project: Path, res: dict) -> str:
