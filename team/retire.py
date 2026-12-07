@@ -1,6 +1,6 @@
 """Official retirement of an app (owner request 2026-12-07).
 
-FieldCert was dropped by the owner on 2026-12-01, but the decision lived only in
+An app was dropped by the owner on 2026-12-01, but the decision lived only in
 a chat: its nightly was booted out by hand (which a reboot undoes), its plist
 stayed installed, and later changes "for all apps" kept counting it. A retired
 app is now a RECORD in its own profile, written from the owner's words, and
