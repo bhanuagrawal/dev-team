@@ -9,6 +9,13 @@ When building and shipping a brand-new app MVP in one go, the agent MUST execute
 1. **Discovery & Architecture:**
    - Draft `docs/PRD.md` with explicit, domain-specific features (no generic placeholders).
    - Perform competitive recon and write `docs/COMPETITION_RESEARCH.md` (minimum 5 competitors with pricing, weaknesses, and differentiation).
+   - **A new app is a competitor-parity app** (owner rule 2026-12-08) unless the
+     owner marks it `devteam strategy <app> --passion --requested-by "…"`. Pick
+     the category's top revenue-earning apps, and the PRD's feature list is THEIR
+     feature list, free at first, inside the allowed limit (see
+     `docs/planning.md` → "Every app is a competitor"). Its first plan carries the
+     parity matrix. If their features need a server, the backend is planned on the
+     reference backend's shape and provisioned by agents.
 2. **Initial UI Design & Stitch MCP:**
    - Initial UI is designed via **Stitch MCP** (`generate_screen_from_text` or `create_design_system_from_design_md`), NEVER invented blindly.
    - Every screen exported into `docs/stitch/screens/<id>/` (index.html +

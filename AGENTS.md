@@ -30,6 +30,14 @@ clause — and never change a clause yourself: `devteam law <project> --amend Pn
 --text "…" --detail "…" --requested-by "<owner words>"` is the owner's act, and
 `--add Pn --text "…" --detail-file spec.md --requested-by "…"` declares a new one.
 
+**Every app is a competitor unless the owner calls it a passion project**
+(owner rule 2026-12-08). A parity app plans everything the top revenue-earning
+apps in its category give, free at first, inside the allowed limit (features and
+flows yes; names, artwork, text, content, code never), and builds the backend
+they need on the reference backend's shape. `devteam strategy <project>` shows
+the stance; `pick` rc=7 means the plan must be rebuilt first
+(`docs/planning.md` → "Every app is a competitor").
+
 **The team is a toolbox; you are the resolver.** Read `tools` once, then decide
 the sequence yourself — there is no route table to look for. `devteam admit` is
 the only way a request becomes work; if it flags, the owner (or you, for a

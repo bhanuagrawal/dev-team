@@ -210,6 +210,14 @@ commands, in order, with the reasoning and the failure branches.
      project with no core journey declared gets them declared first (1-3, the
      job a user installs the app for, each with `expect`) — that is this run's
      work, not an owner ask.
+   rc=7 PARITY REBUILD FIRST (owner rule 2026-12-08): the app is a
+     competitor-parity app (every app the owner has not marked `passion`) and
+     its plan has not yet been rebuilt against its top revenue-earning
+     competitors. Run `devteam competition <project>` if `doctor` says the
+     research is missing, then `devteam plan <project>` — the planner's result
+     must carry the `parity` matrix (competitor feature → have/queued/planned/
+     refused), which closes the rebuild. Pinned owner asks and crashes still
+     pick. Not an owner ask: this run's work is the re-plan.
    rc=3 only supervised remain (ask human). The pick is code-verifiable; you
    review and proceed — you do not re-derive selection logic. If `pick` prints
    `NOTE: plan review … NOT reviewed today` on stderr, step 2 was skipped — run

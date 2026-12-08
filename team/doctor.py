@@ -188,7 +188,17 @@ def agent_requirements(profile: dict, project: Path) -> dict[str, list[tuple[str
         "release-agent": ship_checks + synthesis_checks,
         "alarm-agent": ship_checks[:1],
         "store-readiness-agent": store_readiness_checks,
+        # Owner rule 2026-12-08: parity apps plan against the market
+        "strategy": _strategy_checks(project),
     }
+
+
+def _strategy_checks(project: Path) -> list[tuple[str, bool, str]]:
+    try:
+        from . import strategy
+        return strategy.doctor_checks(project)
+    except Exception as e:  # a broken check reports, never crashes doctor
+        return [("strategy readable", False, str(e))]
 
 
 def _pipeline_json_check(project: Path) -> list[tuple[str, bool, str]]:

@@ -25,6 +25,7 @@ from .core import (RunLog, git, is_plan_mirror, now_iso, pipeline_dir, profile_o
                    run, save_json, save_state, state_of, target_looks_like_paths)
 from . import goals
 from . import law as law_mod
+from . import strategy as strategy_mod
 from . import queue as queue_mod
 
 MAX_QUEUE = 6
@@ -1053,6 +1054,8 @@ PROMPT_TMPL = """You are the research/product agent for app "{project}".
 
 {law}
 
+{strategy}
+
 You are given research collected by deterministic code:
 {research}
 
@@ -1099,8 +1102,12 @@ Decide what to BUILD NEXT. Output STRICT JSON only (no prose, no code fence):
   ],
   "issues_to_file": [
     {{"title": "...", "body": "what + why + recommended action + effort/risk"}}
+  ],
+  "parity": [
+    {{"feature": "<a feature the top competitors give>", "competitors": ["<app>", "..."], "ours": "have|queued|planned|refused", "ref": "<queue label | branch id>", "why": "..."}}
   ]
 }}
+("parity" follows THE STRATEGY above: required on a competitor-parity rebuild, omitted for a passion project.)
 Rules:
 - STORE READINESS: inspect `signals.store_readiness`. If blockers exist (or `is_ready_for_submission` is false), prioritize resolving those compliance issues (targetSdk, permissions, privacy policy, icons, release signing) before discretionary polish, keeping the app releasable on Google Play.
   PRECEDENCE, in this order: (1) a red delivery / P0 blunder, (2) a built-but-unproven
@@ -2149,6 +2156,7 @@ def render_prompt(project: Path, research: dict, log: RunLog | None = None,
     prompt = PROMPT_TMPL.format(project=research["project"],
                                 goals=goals.prompt_block(profile, state),
                                 law=law_mod.prompt_block(project, profile),
+                                strategy=strategy_mod.prompt_block(project),
                                 research=json.dumps(research, indent=2),
                                 sources=sources_line(research),
                                 target_effort=eff_target,
@@ -2291,6 +2299,11 @@ def validate_plan(project: Path, result: dict, research: dict | None) -> str | N
     if not err:
         err = _validate_law(project, result)
     if not err:
+        # Owner rule 2026-12-08: a competitor-parity app's rebuild carries the
+        # parity matrix (team/strategy.py).
+        from . import strategy as strategy_mod
+        err = strategy_mod.validate_parity(project, result)
+    if not err:
         err = goals.validate_changes(result)
     if not err:
         # Owner rule 2026-12-01: no new feature milestone for an app nobody is
@@ -2421,6 +2434,10 @@ def apply_result(project: Path, result: dict, research: dict | None,
     save_state(project, st)
     log(f"planner: reviewed — {len(st.get('queue') or [])} waiting, next run "
         f"builds '{head or '—'}'")
+    from . import strategy as strategy_mod
+    if strategy_mod.apply_parity(project, result):
+        log(f"strategy: parity matrix recorded ({len(result.get('parity') or [])} rows) — "
+            "rebuild closed")
     return {"head": head, "changes": changes, "queue": st.get("queue") or []}
 
 

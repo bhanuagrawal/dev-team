@@ -105,6 +105,11 @@ def plan_refusal(project: Path, result: dict) -> str | None:
             if isinstance(c, dict) and str(c.get("action") or "") == "add"]
     if not adds:
         return None
+    # Owner rule 2026-12-08: a competitor-parity rebuild IS the owner's answer
+    # "rebuild" — it opens the milestones the market says the app is missing.
+    from . import strategy as strategy_mod
+    if strategy_mod.rebuild_open(project):
+        return None
     c = check(project)
     if not c["due"]:
         return None

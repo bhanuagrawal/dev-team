@@ -2,6 +2,43 @@
 
 Loaded by: `devteam tree` · `devteam status` · `devteam doctor` (the `goals` check).
 
+### Every app is a competitor — unless the owner calls it a passion project
+
+Owner rule 2026-12-08 (`config/strategy.json`, `team/strategy.py`). Each app has
+one **stance**, printed by `devteam status` (`strategy:`) and set with
+`devteam strategy <app> --passion|--parity --requested-by "<owner words>"`:
+
+- **parity** — the default for every app, new ones included. The app gives
+  **everything the top revenue-earning apps in its category give, free at
+  first**. The experience is ours but close to what their users already know;
+  we do not invent a different product. **Allowed limit**: features, flows,
+  conventions and ideas are taken; another app's name, logo, artwork,
+  screenshots, listing text, content, data and code never are, and nothing a
+  patent or licence protects. PRODUCT.md still binds: a feature a clause forbids
+  is `refused` with the clause as its reason, and a clause that looks wrong is
+  filed for the owner, never queued against.
+- **passion** — the owner's own product (only on their word). The vision and the
+  law lead; competitors are information, not a target.
+
+**The rebuild.** A parity app owes one re-plan under the rule: until the planner
+applies a result carrying a **`parity` matrix** (≥8 rows: competitor feature →
+`have | queued | planned | refused`, with the queue label or branch id it maps
+to), `pick` returns **rc=7** and builds only pinned work (owner asks, crashes).
+The matrix lands in `.pipeline/parity.json` (`devteam strategy <app> --show`).
+The rebuild counts as the owner's "rebuild" answer to the usage check, so it may
+open feature milestones. `devteam strategy <app> --rebuild` re-opens it.
+`doctor` (group `strategy`) wants ≥5 competitors on file (`devteam competition`)
+and the rebuild closed.
+
+**Backends.** When the competitors' features need a server (accounts, sync,
+sharing, feeds, cross-user search, server-side AI), the plan gets a backend
+milestone before the features that need it, shaped like the **reference
+backend** — the project whose `profile.backend.reference` is true (a FastAPI
+service on Cloud Run deployed only from main, Supabase for data/auth/RLS, a
+written contract, migrations applied and read back). Provisioning is agent work
+(gcloud / supabase CLIs, browser control, computer use); only a card, a password
+or a phone tap goes to the owner.
+
 ### Planning has four tiers — read as ORDERED LISTS, not a tree
 
 `long-term goal` (owner, one sentence) → `sub-goals` (the **ends**: a great

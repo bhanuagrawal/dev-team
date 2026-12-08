@@ -1799,6 +1799,21 @@ def cmd_pick(args: argparse.Namespace) -> int:
     # are built. rc=6: the next command is `devteam checkup <project>`.
     from team import core_walk
     head = (state_of(project).get("queue") or [None])[0]
+    # THE STRATEGY (owner rule 2026-12-08): a competitor-parity app whose plan
+    # was not yet rebuilt against the market builds only pinned priority work
+    # (owner asks, crashes). rc=7: the next command is `devteam plan <project>`.
+    from team import strategy as strategy_mod
+    if (strategy_mod.rebuild_due(project)
+            and not (isinstance(head, dict) and head.get("pinned"))):
+        print(json.dumps({
+            "pick": None, "strategy_rebuild_required": True,
+            "stance": "parity",
+            "next": f"devteam plan {project.name}",
+            "note": "this app's plan must be rebuilt to competitor parity first — "
+                    "the planner's result carries the parity matrix; pinned owner "
+                    "asks and crashes still run",
+        }, indent=2))
+        return 7
     refusal = core_walk.pick_refusal(project, head)
     if refusal:
         print(json.dumps({"pick": None, "checkup_required": True, **refusal},
@@ -2410,6 +2425,8 @@ def cmd_status(args: argparse.Namespace) -> None:
     try:
         from team import usage as usage_mod
         print("usage:      " + usage_mod.line(project))
+        from team import strategy as strategy_mod
+        print("strategy:   " + strategy_mod.line(project))
     except Exception as exc:
         print(f"usage:      could not be read ({exc})")
     # A branch can look finished because its list is empty. Say which ones, so the
@@ -2728,6 +2745,32 @@ def cmd_retire(args: argparse.Namespace) -> int:
     print(f"{project.name}: {retire.line(project)}")
     print("  auto-promotion off · nightly schedule removed · left out of digest, "
           "site, sweeps and schedules · per-app commands refuse it")
+    return 0
+
+
+def cmd_strategy(args: argparse.Namespace) -> int:
+    """THE STRATEGY — passion project or competitor parity (team/strategy.py)."""
+    from team import strategy
+    project = resolve_project(args.project)
+    if args.passion or args.parity:
+        stance = "passion" if args.passion else "parity"
+        strategy.set_stance(project, stance, requested_by=args.requested_by or "",
+                            why=args.why or "")
+    elif args.rebuild:
+        if strategy.stance_of(project) != "parity":
+            print(f"{project.name}: a passion project has no parity rebuild", file=sys.stderr)
+            return 2
+        strategy.open_rebuild(project, requested_by=args.requested_by or "")
+    print(f"{project.name}: {strategy.line(project)}")
+    rows = (strategy.parity_of(project).get("rows") or [])
+    if args.show and rows:
+        for r in rows:
+            print(f"  [{r.get('ours','?'):8}] {r.get('feature','')} — "
+                  f"{', '.join(map(str, r.get('competitors') or []))[:60]}"
+                  + (f"  → {r.get('ref')}" if r.get("ref") else "")
+                  + (f"  ({r.get('why')})" if r.get("ours") == "refused" else ""))
+    if strategy.rebuild_due(project):
+        print(f"  next: devteam plan {project.name}   (the result carries the parity matrix)")
     return 0
 
 
@@ -6957,6 +7000,19 @@ def main() -> None:
     rt.add_argument("--requested-by", required=True, help="the owner's own words")
     rt.add_argument("--why", help="one line: why the app is retired")
     rt.set_defaults(fn=cmd_retire)
+    sg = sub.add_parser("strategy", help="what an app is FOR: competitor parity (default) "
+                                         "or the owner's passion project")
+    sg.add_argument("project")
+    sg.add_argument("--passion", action="store_true",
+                    help="mark it the owner's passion project (needs --requested-by)")
+    sg.add_argument("--parity", action="store_true",
+                    help="mark it a competitor-parity app (opens a rebuild)")
+    sg.add_argument("--rebuild", action="store_true",
+                    help="re-open the parity rebuild (the next plan redoes the matrix)")
+    sg.add_argument("--show", action="store_true", help="print the parity matrix")
+    sg.add_argument("--requested-by", default="", help="the owner's own words")
+    sg.add_argument("--why", default="", help="one line")
+    sg.set_defaults(fn=cmd_strategy)
     urt = sub.add_parser("unretire", help="bring a retired app back (owner's words required)")
     urt.add_argument("project")
     urt.add_argument("--requested-by", required=True, help="the owner's own words")

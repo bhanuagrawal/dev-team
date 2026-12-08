@@ -111,6 +111,11 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
     ("retire", "plan", "officially retire an app: auto-promotion off, nightly removed, "
                        "left out of digest/site/sweeps; per-app commands refuse it",
      "profile.retired (with the owner's words), schedule", "no --requested-by", True),
+    ("strategy", "plan", "what an app is FOR: competitor parity (default — every feature "
+                         "the top earning rivals give, free at first, within the allowed "
+                         "limit) or the owner's passion project; --show prints the parity matrix",
+     "profile.strategy (owner's words); state.strategy_rebuild",
+     "--passion/--parity with no --requested-by", True),
     ("unretire", "plan", "undo `retire` — the app is managed again",
      "profile.retired removed", "no --requested-by", True),
     ("platform", "plan", "declare what each buildable unit IS to the product: "
