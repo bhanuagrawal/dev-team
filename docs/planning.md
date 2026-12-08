@@ -38,7 +38,10 @@ one **stance**, printed by `devteam status` (`strategy:`) and set with
 applies a result carrying a **`parity` matrix** — one row per inventory
 feature (`feature_id` from the inventory → `have | queued | planned | refused`,
 with the queue label or branch id it maps to), and every feature ≥2 rivals give
-must have a row; the inventory must be fresh, `pick` returns **rc=7** and builds only pinned work (owner asks, crashes).
+must have a row, and the inventory must be fresh — **fixes keep shipping and only
+new features wait**: `pick` moves a pinned entry or a bugfix to the head and
+builds it, and returns **rc=7** (re-plan) only when the queue holds nothing but
+feature work.
 The matrix lands in `.pipeline/parity.json` (`devteam strategy <app> --show`).
 The rebuild counts as the owner's "rebuild" answer to the usage check, so it may
 open feature milestones. `devteam strategy <app> --rebuild` re-opens it.

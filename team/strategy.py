@@ -144,6 +144,47 @@ def rebuild_due(project: Path) -> bool:
     return r.get("status") != "done" or done_for < str(rule().get("recorded_at") or "")
 
 
+# What a run may build while the rebuild is owed (owner 2026-12-08: "Yes" to
+# "never idle during a rebuild"): fixes keep shipping, only new features wait
+# for the rebuilt plan. A pinned entry (owner ask, crash, core-journey fix) is
+# always allowed.
+BUILD_DURING_REBUILD = ("bugfix",)
+
+
+def allowed_during_rebuild(entry: Any) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    return bool(entry.get("pinned")) or str(entry.get("type") or "").strip().lower() \
+        in BUILD_DURING_REBUILD
+
+
+def rebuild_pick(project: Path) -> dict:
+    """While a rebuild is owed: which queue entry a run may build.
+
+    Returns {"ok": True} when nothing is owed or the head is allowed;
+    {"ok": True, "moved": label} after moving the first allowed entry to the
+    head (recorded in queue_events); {"ok": False} when the queue holds only
+    feature work — then the run re-plans and builds nothing new.
+    """
+    if not rebuild_due(project):
+        return {"ok": True}
+    state = state_of(Path(project))
+    queue = state.get("queue") or []
+    if queue and allowed_during_rebuild(queue[0]):
+        return {"ok": True}
+    from . import queue as queue_mod
+    for entry in queue:
+        if allowed_during_rebuild(entry):
+            label = queue_mod.label_of(entry)
+            queue_mod.move_to_head(
+                state, label, source="strategy",
+                reason="parity rebuild owed: fixes keep shipping, new features "
+                       "wait for the rebuilt plan")
+            save_state(Path(project), state)
+            return {"ok": True, "moved": label}
+    return {"ok": False}
+
+
 def rebuild_open(project: Path) -> bool:
     """The usage check reads this: a parity rebuild is the owner's 'rebuild'."""
     return rebuild_due(project)
@@ -352,7 +393,7 @@ def line(project: Path) -> str:
     p = parity_of(project)
     rows = p.get("rows") or []
     if rebuild_due(project):
-        tail = "REBUILD OWED — next plan must carry the parity matrix; pick builds pinned work only"
+        tail = "REBUILD OWED — next plan must carry the parity matrix; fixes keep shipping, new features wait"
     else:
         have = sum(1 for x in rows if str(x.get("ours")) == "have")
         tail = (f"parity matrix {have}/{len(rows)} have · rebuilt "

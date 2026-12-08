@@ -446,3 +446,17 @@ def drop_task(state: dict, label: str, source: str = "orchestrator",
     _record(state, source, "dropped", label,
             reason=reason or "popped by hand — removed outside a plan review")
     return True
+
+
+def move_to_head(state: dict, label: str, source: str = "orchestrator",
+                 reason: str = "") -> bool:
+    """Move ONE entry, by label, to the head — order only, nothing added or
+    dropped. True when it was there (and not already the head)."""
+    queue = list(state.get("queue") or [])
+    idx = next((i for i, q in enumerate(queue) if label_of(q) == label), -1)
+    if idx <= 0:
+        return False
+    queue.insert(0, queue.pop(idx))
+    state["queue"] = queue
+    _record(state, source, "moved-to-head", label, reason=reason)
+    return True

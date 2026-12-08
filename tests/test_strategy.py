@@ -86,6 +86,29 @@ class StrategyTest(unittest.TestCase):
             p, {"parity": bad_p, "goal_changes": [{"action": "add", "id": "m_new"}]}) is None
 
 
+class NeverIdleDuringRebuildTest(unittest.TestCase):
+    def test_a_fix_is_moved_ahead_and_features_wait(self):
+        p = _project(state={"queue": [{"label": "new thing", "type": "feature"},
+                                      {"label": "crash fix", "type": "bugfix"}]})
+        got = strategy.rebuild_pick(p)
+        self.assertEqual(got, {"ok": True, "moved": "crash fix"})
+        from team.core import state_of
+        st = state_of(p)
+        self.assertEqual(st["queue"][0]["label"], "crash fix")
+        self.assertEqual(st["queue_events"][-1]["action"], "moved-to-head")
+
+    def test_pinned_head_is_built_and_feature_only_queue_replans(self):
+        p = _project(state={"queue": [{"label": "ask", "type": "feature", "pinned": True}]})
+        self.assertEqual(strategy.rebuild_pick(p), {"ok": True})
+        q = _project(state={"queue": [{"label": "a", "type": "feature"}]})
+        self.assertEqual(strategy.rebuild_pick(q), {"ok": False})
+
+    def test_nothing_owed_changes_nothing(self):
+        p = _project(state={"queue": [{"label": "a", "type": "feature"}]})
+        strategy.set_stance(p, "passion", requested_by="passion")
+        self.assertEqual(strategy.rebuild_pick(p), {"ok": True})
+
+
 class SharedFeatureCoverageTest(unittest.TestCase):
     def test_a_feature_two_rivals_give_must_have_a_row(self):
         p = _project()

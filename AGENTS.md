@@ -35,7 +35,7 @@ clause — and never change a clause yourself: `devteam law <project> --amend Pn
 apps in its category give, free at first, inside the allowed limit (features and
 flows yes; names, artwork, text, content, code never), and builds the backend
 they need on the reference backend's shape. `devteam strategy <project>` shows
-the stance; `pick` rc=7 means the plan must be rebuilt first
+the stance; `pick` rc=7 means only feature work is left while the plan still owes its parity rebuild (fixes keep shipping meanwhile) — re-plan
 (`docs/planning.md` → "Every app is a competitor").
 
 **The team is a toolbox; you are the resolver.** Read `tools` once, then decide

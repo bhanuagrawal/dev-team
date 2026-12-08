@@ -1799,19 +1799,24 @@ def cmd_pick(args: argparse.Namespace) -> int:
     # are built. rc=6: the next command is `devteam checkup <project>`.
     from team import core_walk
     head = (state_of(project).get("queue") or [None])[0]
-    # THE STRATEGY (owner rule 2026-12-08): a competitor-parity app whose plan
-    # was not yet rebuilt against the market builds only pinned priority work
-    # (owner asks, crashes). rc=7: the next command is `devteam plan <project>`.
+    # THE STRATEGY (owner rule 2026-12-08): while a competitor-parity app's plan
+    # is not yet rebuilt against the market, fixes keep shipping (pinned work and
+    # bugfixes are moved to the head) and only new features wait. rc=7 only when
+    # the queue holds nothing but feature work: the run re-plans instead.
     from team import strategy as strategy_mod
-    if (strategy_mod.rebuild_due(project)
-            and not (isinstance(head, dict) and head.get("pinned"))):
+    rb = strategy_mod.rebuild_pick(project)
+    if rb.get("moved"):
+        print(f"strategy: parity rebuild owed — building the fix "
+              f"'{rb['moved']}' while new features wait", file=sys.stderr, flush=True)
+        head = (state_of(project).get("queue") or [None])[0]
+    if not rb["ok"]:
         print(json.dumps({
             "pick": None, "strategy_rebuild_required": True,
             "stance": "parity",
             "next": f"devteam plan {project.name}",
-            "note": "this app's plan must be rebuilt to competitor parity first — "
-                    "the planner's result carries the parity matrix; pinned owner "
-                    "asks and crashes still run",
+            "note": "the plan must be rebuilt to competitor parity before new "
+                    "features are built, and the queue holds no fix to build "
+                    "meanwhile — re-plan (the result carries the parity matrix)",
         }, indent=2))
         return 7
     refusal = core_walk.pick_refusal(project, head)
