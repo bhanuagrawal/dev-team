@@ -31,18 +31,43 @@ helps create projects, manage SDKs, search docs). Kotlin/JetBrains:
 github.com/Kotlin/kotlin-agent-skills (+ JetBrains/skills catalog).
 Offline / update-blocked → proceed but log it.
 
-## STEP 1 — intake (ask the owner — these questions only)
-Never assume; ask in ONE message:
-1. App name + one-line what it does (you may propose a draft from their idea).
-2. Package id proposal — confirm (permanent once published).
-3. Repo visibility: private (default)/public.
-4. Play developer account: exists / needs creation (human console + fee).
+## STEP 1 — intake: ONE message from the owner is enough (owner rule 2026-12-08)
+
+The owner starts an app with one line:
+
+> **New app: <category or idea>. Like <1–3 apps they have in mind — optional>.
+> <"Passion project" — only if it is one.>**
+
+Everything else is the team's to find out, in this order, BEFORE asking anything:
+1. **Stance.** No "passion" in their words → competitor parity (the default;
+   `docs/planning.md` → "Every app is a competitor"). "Passion" → record it with
+   `devteam strategy <app> --passion --requested-by "<their words>"`.
+2. **Market terms** — the 2–4 phrases a user types into Play to find this kind of
+   app (start from the category and the apps they named).
+3. **The rivals** — after the repo exists, `devteam competition <app> --terms
+   "<term>" "<term>" …`: live Play search, rivals ranked by evidence of earning,
+   a feature inventory quoted from their own listings. Before the repo exists,
+   run the same read by hand (the Play search page and each listing) — never
+   name a rival you have not opened.
+4. **Draft from the rivals**: name, one-line pitch, package id, the PRD's feature
+   list (= the inventory, free at first), `docs/CONCEPT.md`, and whether their
+   features need a backend (then it is planned on the reference backend's shape
+   and provisioned by agents — `devteam strategy` prompt, "BACKEND").
+
+Then ONE message back to the owner — confirmations, not questions:
+- the rivals you will match (top 5–6, with installs and how they earn) and the
+  stance — "reply 'passion' if this is not a competitor app";
+- the name and **package id** (permanent once published — the one real yes/no);
+- only what needs a human: a Play account fee, a password, a phone tap.
+
+Defaults the owner is NOT asked about (they may override in the same reply):
+repo private; Firebase deferred (Noop analytics); no web companion. The
+service-account and GA4 notes below still apply when those are wired:
 5. `PLAY_SERVICE_ACCOUNT_JSON`: if Play exists, walk them through creating the
    service account (Google Cloud console → Play Console → Users & permissions
    → grant "Release to testing tracks" → download JSON), then get a local path
    for the JSON from them. If not today, mark REQUIRED gate pending.
-6. Firebase: default DEFERRED (Noop analytics) — repo learns this later.
-   **When analytics IS wired (now or later), GA4 read access is a reader SERVICE
+6. **When analytics IS wired (now or later), GA4 read access is a reader SERVICE
    ACCOUNT, not the owner's login.** Google blocks `gcloud auth
    application-default login --scopes=…analytics.readonly` for its default client
    ("this app is blocked", 2026-11-05), so:
@@ -54,9 +79,9 @@ Never assume; ask in ONE message:
    - `devteam doctor <project>` must show the property **readable** before the
      first plan run — the probe is a real runReport, so a key file that exists but
      cannot read the property stays BLOCKED.
-7. Web companion: **no** (default) / **yes, a desktop browser client**. A yes
-   makes you read `skills/js-client/SKILL.md` before any UI work and plan one
-   extra surface per screen set — never a stretched phone layout.
+7. A web companion, when the owner asks for one: read `skills/js-client/SKILL.md`
+   before any UI work and plan one extra surface per screen set — never a
+   stretched phone layout.
 Backup ask (one line): after you generate the keystore, they copy it + password
 off-machine (you generate; they never generate).
 

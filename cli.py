@@ -2224,6 +2224,16 @@ def cmd_plan(args: argparse.Namespace) -> int:
     # gap the next command would have closed in a millisecond).
     from team import goals as goals_mod
     goals_mod.ensure_shape(project, log)
+    # The market is read before the plan is (owner rule 2026-12-08): a parity
+    # app's rivals are refreshed when their inventory is older than the rule's
+    # max age, so the planner never plans against a stale market.
+    from team import strategy as strategy_mod, rivals as rivals_mod
+    if (not args.apply_result and strategy_mod.stance_of(project) == "parity"
+            and rivals_mod.due(project) and rivals_mod.market_terms(project)):
+        try:
+            rivals_mod.refresh(project, log=log)
+        except SystemExit as e:
+            log(f"rivals: refresh failed ({e}) — the plan reads what is on file")
     doctor.run_doctor(project, log)
     # ONE agent owns the plan, and it must always be able to run. If this host has
     # no synthesis command configured, the hand-off IS the normal path: write the
@@ -2425,8 +2435,9 @@ def cmd_status(args: argparse.Namespace) -> None:
     try:
         from team import usage as usage_mod
         print("usage:      " + usage_mod.line(project))
-        from team import strategy as strategy_mod
+        from team import strategy as strategy_mod, rivals as rivals_mod
         print("strategy:   " + strategy_mod.line(project))
+        print("            " + rivals_mod.line(project))
     except Exception as exc:
         print(f"usage:      could not be read ({exc})")
     # A branch can look finished because its list is empty. Say which ones, so the
@@ -3292,24 +3303,32 @@ def cmd_design_consult(args: argparse.Namespace) -> int:
 
 
 def cmd_competition(args: argparse.Namespace) -> int:
-    """Execute competitive intelligence and market reconnaissance for an app."""
+    """Competitor research: earning rivals, their quoted features, how they move
+    (team/rivals.py)."""
     project = resolve_project(args.project)
     log = RunLog(project, "competition-" + today())
-    from team import competition
-    res = competition.research_competitors(
-        project,
-        term=getattr(args, "term", "") or "",
-        limit=getattr(args, "limit", 5) or 5,
-        force=getattr(args, "force", False),
-        log=log,
-    )
-    print(f"\nCompetitive Intelligence: {res.get('status')}")
-    print(f"  Query Term: {res.get('term')}")
-    print(f"  Competitors Analyzed: {res.get('count')}")
-    print(f"  Document: {res.get('doc')}")
-    print(f"  Summary: {res.get('summary')}")
-    for c in res.get("competitors", [])[:5]:
-        print(f"    • {c.get('title')} ({c.get('package')} - {c.get('rating')}★) -> {c.get('pricing_model')}")
+    from team import competition, rivals
+    if getattr(args, "apply_features", None):
+        raw = rivals._extract_json(Path(args.apply_features).read_text())
+        res = rivals.apply_features(project, raw, log=log)
+    else:
+        res = competition.research_competitors(
+            project, term=getattr(args, "term", "") or "",
+            force=getattr(args, "force", False), log=log,
+            terms=getattr(args, "terms", None) or None)
+    if res.get("status") == "prompt":
+        print(f"no model configured — prompt written: {res['prompt']}")
+        print(f"  {res['next']}")
+        return 0
+    print(rivals.line(project))
+    for l in (json.loads((rivals.comp_dir(project) / "market.json").read_text()).get("rivals")
+              if (rivals.comp_dir(project) / "market.json").exists() else [])[:rivals.TOP_N]:
+        print(f"  • {l.get('title')} [{l['package']}] {l.get('installs_text')} · "
+              f"{'IAP ' + (l.get('price_range') or '') if l.get('iap') else ''}"
+              f"{' · ads' if l.get('ads') else ''} · score {l.get('score')}")
+    ch = res.get("changes") or {}
+    for r in ch.get("reopens_rebuild") or []:
+        print(f"  ! market moved: {r}")
     return 0 if res.get("status") == "ok" else 1
 
 
@@ -6923,7 +6942,9 @@ def main() -> None:
     comp.add_argument("project")
     comp.add_argument("--term", help="search term for competitor discovery (defaults to vision-derived domain)")
     comp.add_argument("--limit", type=int, default=5, help="number of competitors to analyze (default: 5)")
-    comp.add_argument("--force", action="store_true", help="force fresh recon even if report exists")
+    comp.add_argument("--force", action="store_true", help="refresh even if the inventory is fresh")
+    comp.add_argument("--terms", nargs="+", help="the market's Play search terms (saved to the profile)")
+    comp.add_argument("--apply-features", help="apply a feature-inventory answer written by the host agent")
     comp.set_defaults(fn=cmd_competition)
     rvp = sub.add_parser("revamp", help="execute full-spectrum app revamp, PRD re-imagination, and legacy codebase purging")
     rvp.add_argument("project")

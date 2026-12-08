@@ -20,8 +20,19 @@ def _project(tmp_path=None, profile=None, state=None):
 
 
 def _rows(n, **kw):
-    return [{"feature": f"f{i}", "competitors": ["Rival"], "ours": "have", **kw}
-            for i in range(n)]
+    return [{"feature_id": f"cf_{i}", "feature": f"f{i}", "competitors": ["Rival"],
+             "ours": "have", **kw} for i in range(n)]
+
+
+def _inventory(p, n=8, shared=1):
+    from team.core import now_iso
+    feats = [{"id": f"cf_{i}", "name": f"f{i}", "area": "a",
+              "competitors": ["r1", "r2"][:shared], "paid": False,
+              "needs_backend": False, "evidence": [{"package": "r1"}]} for i in range(n)]
+    d = p / ".pipeline/competitors"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "features.json").write_text(json.dumps(
+        {"at": now_iso(), "rivals": ["r1", "r2", "r3", "r4", "r5"], "features": feats}))
 
 
 class StrategyTest(unittest.TestCase):
@@ -47,6 +58,8 @@ class StrategyTest(unittest.TestCase):
 
     def test_rebuild_refuses_a_plan_without_matrix_and_closes_with_one(self):
         p = _project()
+        assert "inventory" in (strategy.validate_parity(p, {"parity": _rows(8)}) or "")
+        _inventory(p)
         assert "parity" in (strategy.validate_parity(p, {"queue": []}) or "")
         assert strategy.validate_parity(p, {"parity": _rows(3)})
         result = {"parity": _rows(8)}
@@ -58,6 +71,9 @@ class StrategyTest(unittest.TestCase):
 
     def test_refs_and_refusals_are_checked(self):
         p = _project()
+        _inventory(p)
+        unknown = _rows(8); unknown[0]["feature_id"] = "cf_made_up"
+        assert "not in the rivals' inventory" in strategy.validate_parity(p, {"parity": unknown})
         bad_q = _rows(8); bad_q[0].update(ours="queued", ref="nope")
         assert "not a queue label" in strategy.validate_parity(p, {"parity": bad_q})
         ok_q = {"parity": bad_q, "queue": [{"label": "nope"}]}
@@ -68,6 +84,15 @@ class StrategyTest(unittest.TestCase):
         assert "not a branch" in strategy.validate_parity(p, {"parity": bad_p})
         assert strategy.validate_parity(
             p, {"parity": bad_p, "goal_changes": [{"action": "add", "id": "m_new"}]}) is None
+
+
+class SharedFeatureCoverageTest(unittest.TestCase):
+    def test_a_feature_two_rivals_give_must_have_a_row(self):
+        p = _project()
+        _inventory(p, n=10, shared=2)
+        err = strategy.validate_parity(p, {"parity": _rows(8)})
+        self.assertIn("cf_8", err)
+        self.assertIsNone(strategy.validate_parity(p, {"parity": _rows(10)}))
 
 
 if __name__ == "__main__":

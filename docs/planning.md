@@ -20,15 +20,30 @@ one **stance**, printed by `devteam status` (`strategy:`) and set with
 - **passion** — the owner's own product (only on their word). The vision and the
   law lead; competitors are information, not a target.
 
+**The market, read live** (`devteam competition <app>`, `team/rivals.py`):
+1. *Who* — Google Play search for each of the app's `market_terms`; every
+   candidate's own listing is read (installs, reviews, rating, in-app purchases,
+   price range, ads, last update, description, What's new) and ranked by
+   evidence of earning. Fewer than 5 real apps is a refusal — nothing is padded.
+2. *What* — one model call turns the listings, release notes and any `recon`
+   emulator walks (`competitors/crawl/<package>/`) into a feature inventory;
+   every feature carries quotes that code checks verbatim against that text, and
+   off-category apps are dropped. Ids stay stable across refreshes.
+3. *How they move* — each refresh is a dated snapshot diffed against the last
+   (`competitors/changes.json`). It runs before a plan whenever the inventory is
+   older than `research_max_age_days` (30). A new feature ≥2 rivals give, or a
+   feature that went paid, re-opens the rebuild.
+
 **The rebuild.** A parity app owes one re-plan under the rule: until the planner
-applies a result carrying a **`parity` matrix** (≥8 rows: competitor feature →
-`have | queued | planned | refused`, with the queue label or branch id it maps
-to), `pick` returns **rc=7** and builds only pinned work (owner asks, crashes).
+applies a result carrying a **`parity` matrix** — one row per inventory
+feature (`feature_id` from the inventory → `have | queued | planned | refused`,
+with the queue label or branch id it maps to), and every feature ≥2 rivals give
+must have a row; the inventory must be fresh, `pick` returns **rc=7** and builds only pinned work (owner asks, crashes).
 The matrix lands in `.pipeline/parity.json` (`devteam strategy <app> --show`).
 The rebuild counts as the owner's "rebuild" answer to the usage check, so it may
 open feature milestones. `devteam strategy <app> --rebuild` re-opens it.
-`doctor` (group `strategy`) wants ≥5 competitors on file (`devteam competition`)
-and the rebuild closed.
+`doctor` (group `strategy`) wants market terms, a fresh inventory of ≥5 earning
+rivals, and the rebuild closed.
 
 **Backends.** When the competitors' features need a server (accounts, sync,
 sharing, feeds, cross-user search, server-side AI), the plan gets a backend

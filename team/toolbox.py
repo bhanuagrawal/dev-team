@@ -86,8 +86,13 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
      ".pipeline/research.json", "no synthesis path (still collects)", True),
     ("market", "plan", "Tavily market/competitor research for a thesis or feature",
      ".pipeline/market/*", "no Tavily key", True),
-    ("competition", "plan", "deep rival recon: ≥5 competitors, pricing, weaknesses",
-     ".pipeline/competitors/*", "no Tavily key", True),
+    ("competition", "plan", "the market, live from Google Play: rivals ranked by evidence of "
+                            "earning, their feature inventory (every row quoted from their own "
+                            "listing / release notes / emulator walk), dated snapshots and what "
+                            "moved; --terms sets the market, --apply-features takes a host answer",
+     ".pipeline/competitors/{market,features,changes}.json, snapshots/, docs/COMPETITION_RESEARCH.md; "
+     "profile.market_terms (--terms)",
+     "no market terms; fewer than 5 real earning rivals (nothing is invented)", True),
     ("refill", "plan", "refill an empty queue from the milestone horizon",
      "state.queue", "no active milestone", True),
     ("queue", "plan", "queue add/drop/focus, one entry at a time",

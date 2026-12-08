@@ -159,10 +159,21 @@ def validate_parity(project: Path, result: dict) -> str | None:
     due = rebuild_due(project)
     if rows in (None, []) and not due:
         return None
-    if not isinstance(rows, list) or len(rows) < MIN_PARITY_ROWS:
+    from . import rivals
+    inv = rivals.inventory_of(project)
+    known = {str(f.get("id")): f for f in inv.get("features") or []}
+    if due and not known:
+        return ("strategy: the rebuild needs the rivals' feature inventory first — "
+                f"devteam competition {Path(project).name} (then plan again)")
+    if due and rivals.due(project):
+        return (f"strategy: the rivals' feature inventory is older than "
+                f"{rivals.max_age_days()} days — devteam competition "
+                f"{Path(project).name} --force, then plan again")
+    need = min(MIN_PARITY_ROWS, len(known)) if known else MIN_PARITY_ROWS
+    if not isinstance(rows, list) or len(rows) < need:
         return (f"strategy: this is a PARITY app that owes its rebuild — the result "
-                f"must carry \"parity\": ≥{MIN_PARITY_ROWS} rows, one per feature the "
-                "top revenue-earning competitors give (feature, competitors, ours, "
+                f"must carry \"parity\": ≥{need} rows, one per feature of "
+                "signals.rivals.features (feature_id, feature, competitors, ours, "
                 "ref, why)")
     queued = set()
     for q in result.get("queue") or []:
@@ -183,6 +194,11 @@ def validate_parity(project: Path, result: dict) -> str | None:
             return f"strategy: parity[{i}] ({feat}) names no competitor that gives it"
         if ours not in OURS:
             return f"strategy: parity[{i}] ({feat}) ours must be one of {', '.join(OURS)}"
+        fid = str(row.get("feature_id") or "").strip()
+        if known and fid not in known:
+            return (f"strategy: parity[{i}] ({feat}) cites feature_id '{fid}', which is "
+                    "not in the rivals' inventory (signals.rivals.features) — the matrix "
+                    "maps THEIR features, quoted from their own listings")
         ref = str(row.get("ref") or "").strip()
         if ours == "queued" and ref not in queued:
             return (f"strategy: parity[{i}] ({feat}) says queued but ref "
@@ -194,6 +210,14 @@ def validate_parity(project: Path, result: dict) -> str | None:
             return (f"strategy: parity[{i}] ({feat}) is refused with no reason — only "
                     "the allowed limit (protected name/artwork/content/code, a patent) "
                     "or a PRODUCT.md clause refuses a competitor feature; say which")
+    if known:
+        covered = {str(r.get("feature_id") or "") for r in rows if isinstance(r, dict)}
+        shared = [f for fid, f in known.items()
+                  if len(f.get("competitors") or []) >= 2 and fid not in covered]
+        if shared:
+            return ("strategy: the matrix skips features ≥2 rivals give: "
+                    + ", ".join(f"{f['id']} ({f['name']})" for f in shared[:8])
+                    + " — every shared feature gets a row (have/queued/planned/refused)")
     return None
 
 
@@ -306,10 +330,17 @@ def prompt_block(project: Path) -> str:
         "- PRODUCT.md still binds: a competitor feature a clause forbids is \"refused\" "
         "with that clause as the reason, and if the clause looks wrong, file it in "
         "issues_to_file for the owner — never queue against it.\n"
-        "- Output \"parity\": [{\"feature\": \"…\", \"competitors\": [\"<app>\", …], "
+        "- The market is research.signals.rivals: the earning rivals (installs, in-app "
+        "purchases, price range), their feature INVENTORY (each feature quoted from a "
+        "rival's own listing / release notes / emulator walk, with how many rivals give "
+        "it, whether it is paid, whether it needs a server) and `changes` since the last "
+        "refresh — a rival's new feature or a feature that went paid is news to plan on.\n"
+        "- Output \"parity\": [{\"feature_id\": \"<id from signals.rivals.features>\", "
+        "\"feature\": \"…\", \"competitors\": [\"<package>\", …], "
         "\"ours\": \"have|queued|planned|refused\", \"ref\": \"<queue label for queued, "
-        "branch id for planned>\", \"why\": \"…\"}] — the competitors' feature set, "
-        "most-used / most-paid-for first." + backend + rebuild)
+        "branch id for planned>\", \"why\": \"…\"}] — one row per inventory feature, and "
+        "EVERY feature ≥2 rivals give must have a row. Check `have` against the app's "
+        "code, not its plan." + backend + rebuild)
 
 
 def line(project: Path) -> str:
@@ -335,15 +366,16 @@ def doctor_checks(project: Path) -> list[tuple[str, bool, str]]:
         return [("strategy recorded (passion, owner's words)",
                  bool(record_of(project).get("requested_by")),
                  f'devteam strategy {Path(project).name} --passion --requested-by "<owner words>"')]
-    comp = pipeline_dir(Path(project)) / "competitors" / "report.json"
-    n = 0
-    try:
-        n = int(json.loads(comp.read_text()).get("competitors_count") or 0)
-    except Exception:
-        pass
+    from . import rivals
+    inv = rivals.inventory_of(project)
+    n = len(inv.get("rivals") or [])
     return [
-        ("parity: competitor research on file (≥5 rivals)", n >= 5,
-         f"devteam competition {Path(project).name}"),
+        ("parity: market terms declared", bool(rivals.market_terms(project)),
+         f'devteam competition {Path(project).name} --terms "<term>" "<term>"'),
+        (f"parity: rivals' feature inventory on file (≥{rivals.MIN_RIVALS} earning apps) "
+         f"and fresher than {rivals.max_age_days()} days",
+         n >= rivals.MIN_RIVALS and not rivals.due(project),
+         f"devteam competition {Path(project).name} --force"),
         ("parity: the plan was rebuilt under the parity rule", not rebuild_due(project),
          f"devteam plan {Path(project).name}  (the planner carries the parity matrix)"),
     ]

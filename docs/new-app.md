@@ -2,13 +2,22 @@
 
 Loaded by: `devteam onboard` · `skills/new-project/SKILL.md`.
 
+**What the owner says** (owner rule 2026-12-08): one line —
+*"New app: \<category or idea\>. Like \<apps they have in mind, optional\>.
+\<Passion project, only if it is one\>."* The team finds the rivals, drafts the
+name, package id, concept and feature list from them, and comes back once with
+confirmations (rivals + stance, package id) and only the human-only steps
+(`skills/new-project/SKILL.md` STEP 1).
+
 ## New App "In One Go" — Non-Negotiable Order & Hard Checklist
 
 When building and shipping a brand-new app MVP in one go, the agent MUST execute these steps in strict sequence before returning to the owner that work is done:
 
 1. **Discovery & Architecture:**
    - Draft `docs/PRD.md` with explicit, domain-specific features (no generic placeholders).
-   - Perform competitive recon and write `docs/COMPETITION_RESEARCH.md` (minimum 5 competitors with pricing, weaknesses, and differentiation).
+   - Competitive recon is `devteam competition <app> --terms "…" "…"` (team/rivals.py):
+     live Play search, ≥5 real earning rivals (nothing invented), a quoted feature
+     inventory, dated snapshots. It writes `docs/COMPETITION_RESEARCH.md`.
    - **A new app is a competitor-parity app** (owner rule 2026-12-08) unless the
      owner marks it `devteam strategy <app> --passion --requested-by "…"`. Pick
      the category's top revenue-earning apps, and the PRD's feature list is THEIR

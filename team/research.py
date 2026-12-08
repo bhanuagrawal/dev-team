@@ -588,6 +588,14 @@ def _play_reviews_pull(project: Path, profile: dict) -> dict:
                                          for rv in reviews for c in rv.get("comments") or [])}
 
 
+def _rivals_pull(project: Path) -> dict:
+    try:
+        from . import rivals
+        return rivals.signal(project)
+    except Exception as e:  # a collector reports, never crashes the plan
+        return {"status": "error", "reason": str(e)}
+
+
 def _competitors_pull(project: Path) -> dict:
     """Competitor recon reports — DATA ONLY.
 
@@ -958,6 +966,9 @@ def research_collect(project: Path, log: RunLog) -> dict:
             "ux": _ux_pull(project, profile),
             "coverage": coverage_mod.collect(read_tree, profile),
             "competitors": _competitors_pull(project),
+            # the decision-grade market view (team/rivals.py): earning rivals,
+            # their quoted feature inventory, and what moved since last refresh
+            "rivals": _rivals_pull(project),
             "market": _market_pull(project),
             "codebase": {
                 "targets_total": len(profile["targets"]),
