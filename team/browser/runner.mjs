@@ -7,7 +7,8 @@
 // `walk.observables` against what the walk saw — the same evidence the
 // emulator walk records from the accessibility tree.
 //
-// Job:   {url, steps[], audit:{email,password}, outdir, timeout_ms, viewport}
+// Job:   {url, steps[], audit:{email,password}, outdir, timeout_ms, viewport,
+//         geolocation:{latitude,longitude}}
 // Step:  {"signin": true} | {"goto": "/path"} | {"click": "visible text"}
 //        | {"fill": {"label": "Email", "value": "…"}} | {"press": "Enter"}
 //        | {"wait": "visible text"} | {"pause": 1500}
@@ -32,7 +33,13 @@ async function launch() {
 const out = { steps: [], page_errors: [], console_errors: [], error: null };
 const browser = await launch();
 try {
-  const page = await browser.newPage({ viewport: job.viewport || { width: 1366, height: 900 } });
+  // A journey that reads the reader's place declares one (`web.geolocation`):
+  // headless Chrome has no location, and a page that needs it draws its empty
+  // state, which walks nothing.
+  const page = await browser.newPage({
+    viewport: job.viewport || { width: 1366, height: 900 },
+    ...(job.geolocation ? { geolocation: job.geolocation, permissions: ["geolocation"] } : {}),
+  });
   page.setDefaultTimeout(timeout);
   page.on("pageerror", (e) => out.page_errors.push(String(e?.message || e)));
   page.on("console", (m) => { if (m.type() === "error") out.console_errors.push(m.text()); });

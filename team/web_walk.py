@@ -261,7 +261,8 @@ def walk(project: Path, flow_id: str, worktree: Path | None = None,
         job = {"url": url, "steps": steps, "outdir": str(out_dir),
                "audit": {"email": account.get("email", ""),
                          "password": account.get("password", "")},
-               "timeout_ms": int((flow.get("web") or {}).get("timeout_ms") or 15000)}
+               "timeout_ms": int((flow.get("web") or {}).get("timeout_ms") or 15000),
+               "geolocation": (flow.get("web") or {}).get("geolocation")}
         log(f"~ walking '{flow_id}' in the browser ({len(steps)} step(s))")
         proc = subprocess.run(["node", str(RUNNER)], input=json.dumps(job), cwd=str(RUNNER_DIR),
                               capture_output=True, text=True,
