@@ -160,12 +160,13 @@ def _ci_pull(project: Path, profile: dict) -> dict:
         out["reason"] = "profile lacks ci_workflow/repo_slug"
         return out
     r = run(["gh", "run", "list", "-R", slug, "--workflow", wf, "-L", "5",
-             "--json", "databaseId,status,conclusion,headSha,event,createdAt"],
+             "--json", "databaseId,status,conclusion,headSha,headBranch,event,createdAt"],
             project, timeout=60)
     if r.returncode != 0:
         return {"workflow": wf, "status": "unavailable",
                 "reason": (r.stdout + r.stderr)[:200]}
-    runs = json.loads(r.stdout or "[]")
+    from .shipper import delivery_runs
+    runs = delivery_runs(json.loads(r.stdout or "[]"), profile)
     out["runs"] = runs[:5]
     if runs:
         out["last_conclusion"] = runs[0].get("conclusion")

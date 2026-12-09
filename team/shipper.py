@@ -1214,13 +1214,25 @@ def _pushed_sha(worktree: Path) -> str:
 def _ci_runs(project: Path, slug: str, wf: str, how: int = 8) -> list[dict]:
     import json
     r = run(["gh", "run", "list", "-R", slug, "--workflow", wf, "-L", str(how),
-             "--json", "databaseId,status,conclusion,headSha"], project, timeout=60)
+             "--json", "databaseId,status,conclusion,headSha,headBranch,event"],
+            project, timeout=60)
     if r.returncode != 0:
         return []
     try:
-        return json.loads(r.stdout or "[]")
+        return delivery_runs(json.loads(r.stdout or "[]"), profile_of(project))
     except ValueError:
         return []
+
+
+def delivery_runs(rows: list[dict], profile: dict) -> list[dict]:
+    """Only the runs that can DELIVER. A tag-triggered workflow with platform
+    checks also fires on a push to main, where every delivery job is skipped:
+    that run goes green in seconds on the very sha being released, and reading it
+    reported a build delivered while the tag run was still building."""
+    if str(profile.get("ci_trigger") or profile.get("ci", {}).get("trigger") or "") != "tag":
+        return rows
+    return [e for e in rows
+            if not (e.get("event") == "push" and e.get("headBranch") in ("main", "master"))]
 
 
 def await_ci(project: Path, target, log: RunLog | None = None,

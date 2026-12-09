@@ -82,10 +82,12 @@ def check(project, log) -> int:
 
     last = state.get("last_run", {})
     if last.get("pushed_sha") and last.get("ci", {}).get("status") == "pending":
-        r = run(["gh", "run", "list", "-R", slug, "-L", "5",
-                 "--json", "status,conclusion,headSha"], None, timeout=60)
+        from .shipper import delivery_runs
+        r = run(["gh", "run", "list", "-R", slug, "--workflow",
+                 profile_of(project).get("ci_workflow") or "release.yml", "-L", "8",
+                 "--json", "status,conclusion,headSha,headBranch,event"], None, timeout=60)
         if r.returncode == 0:
-            for e in json.loads(r.stdout or "[]"):
+            for e in delivery_runs(json.loads(r.stdout or "[]"), profile_of(project)):
                 if e.get("headSha") == last["pushed_sha"] and e["status"] == "completed":
                     state["last_run"]["ci"] = {"status": "completed",
                                                "conclusion": e["conclusion"]}
