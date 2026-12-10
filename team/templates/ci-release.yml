@@ -199,7 +199,9 @@ jobs:
           VERSION_CODE: ${{ env.VERSION_CODE }}
         run: |
           sed -i.bak 's/networkTimeout=.*/networkTimeout=120000/' gradle/wrapper/gradle-wrapper.properties 2>/dev/null || true
-          ./gradlew __BUNDLE_TASKS__ -Dorg.gradle.internal.http.socketTimeout=120000 -Dorg.gradle.internal.http.connectionTimeout=120000
+          # R8 ran out of a 2 GB project heap on two of three attempts of one release
+          # (2026-12-10); the command line outranks gradle.properties.
+          ./gradlew __BUNDLE_TASKS__ "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8" -Dorg.gradle.internal.http.socketTimeout=120000 -Dorg.gradle.internal.http.connectionTimeout=120000
 
       # The artifact is a convenience, never the delivery: Play is. On 2026-11-17
       # this step failed the whole job with "Artifact storage quota has been hit"
