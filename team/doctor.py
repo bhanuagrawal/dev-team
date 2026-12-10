@@ -311,7 +311,12 @@ def _team_generic_check() -> list[tuple[str, bool, str]]:
              "(never into team code). Offenders: " + "; ".join(hits))]
 
 
-def _unmerged_team_work(root: Path = TEAM_ROOT) -> list[str]:
+# The day the merge rule was recorded. A branch older than this may be superseded,
+# so it is the owner's to triage and no unattended run merges it by itself.
+_MERGE_RULE_SINCE = "2026-12-10"
+
+
+def _unmerged_team_work(root: Path = TEAM_ROOT) -> list[tuple[str, str]]:
     """Team fixes that exist but are not live: commits on a branch (local or at
     origin) whose patch is not in origin/main. A rebased or cherry-picked copy
     already on main does not count. Reads local refs only, never the network."""
@@ -324,13 +329,15 @@ def _unmerged_team_work(root: Path = TEAM_ROOT) -> list[str]:
 
     refs = lines("for-each-ref", "--no-merged=origin/main", "--format=%(refname:short)",
                  "refs/heads", "refs/remotes/origin")
-    found: dict[str, int] = {}
+    found: dict[str, tuple[int, str]] = {}
     for ref in filter(None, refs):
         n = sum(1 for c in lines("cherry", "origin/main", ref) if c.startswith("+"))
         if n:
             name = ref.removeprefix("origin/")
-            found[name] = max(n, found.get(name, 0))
-    return [f"{name} ({n} commit(s))" for name, n in sorted(found.items())]
+            day = "".join(lines("log", "-1", "--format=%cs", ref))
+            found[name] = max((n, day), found.get(name, (0, "")))
+    return [(day, f"{name} ({n} commit(s), {day})")
+            for name, (n, day) in sorted(found.items())]
 
 
 def run_doctor(project: Path, log) -> dict:
@@ -388,21 +395,26 @@ def run_doctor(project: Path, log) -> dict:
     # bug (owner, 2026-12-10: "any fix that is done should get merged").
     try:
         unmerged = _unmerged_team_work()
-        fix = ("merge into the team's main and push: git merge <branch>; "
-               "git push origin main (delete a branch that is abandoned or superseded)")
+        fresh = [b for day, b in unmerged if day >= _MERGE_RULE_SINCE]
+        older = [b for day, b in unmerged if day < _MERGE_RULE_SINCE]
+        fix = "merge into the team's main and push: git merge <branch>; git push origin main"
         report["team-merged"] = {
             "status": "ready" if not unmerged else "warn",
             "blocked": [{"requirement": f"unmerged team fix: {b}", "fix": fix}
-                        for b in unmerged],
-            "checks_passed": 0 if unmerged else 1,
+                        for b in fresh],
+            "checks_passed": 0 if fresh else 1,
         }
-        if unmerged:
-            log(f"doctor team-merged: WARN — {len(unmerged)} team branch(es) hold work "
-                f"that is not on main. DO IT (agent · shell): {fix}")
-            for b in unmerged:
+        if fresh:
+            log(f"doctor team-merged: WARN — {len(fresh)} finished team fix(es) not on "
+                f"main. DO IT (agent · shell): {fix}")
+            for b in fresh:
                 log(f"doctor team-merged:   · {b}")
         else:
-            log("doctor team-merged: ready — every team fix is on main")
+            log("doctor team-merged: ready — no team fix left behind since "
+                + _MERGE_RULE_SINCE)
+        if older:
+            log(f"doctor team-merged: backlog — {len(older)} branch(es) older than the "
+                "rule; the owner triages them, a run does not merge them")
     except Exception as e:  # never hide the report behind a git hiccup
         log(f"doctor team-merged: could not check ({e})")
 
