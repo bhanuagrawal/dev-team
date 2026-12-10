@@ -173,7 +173,9 @@ memorise sections; follow the pointer.
   you, CLOSE IT IN CODE — apply the durable fix to the team's own code/skills in
   the same run; this is the one sanctioned way the orchestrator edits
   `dev-team/`. A mechanism that lets the surprise happen again is the bug, and the
-  commit that removes it is the only record that counts. If the fix is too big or
+  commit that removes it is the only record that counts. **A fix is done only
+  when it is merged into the team's `main` and pushed** (owner 2026-12-10), in the
+  same run, without asking; `doctor`'s `team-merged` line names any left behind. If the fix is too big or
   too risky for this run, add it to `scripts/rules.json` as an `enforcible` rule
   (`devteam docs-audit --rules` prints the backlog) instead of describing it in
   prose. A valid team change is:

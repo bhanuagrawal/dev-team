@@ -130,8 +130,13 @@ missing kind/milestone) answers before anything executes.
      deliverable, and an ignored path is not an excuse.
    - work you are abandoning, or a tree you are about to prune → commit and push
      it to its branch first; never delete the only copy.
-   - a rule, gate or pipeline change in this repo → commit and push **here** in
-     the same turn.
+   - a fix, rule, gate or pipeline change in this repo → commit, **merge into
+     `main` and push** in the same turn (owner, 2026-12-10: *"any fix that is
+     done should get merged"*). No asking and no waiting on a branch; this
+     overrides a session's default of never pushing `main`, for this repo only
+     (app code still ships through `release`). Made in a worktree (isolation)?
+     Merge from the main checkout, then check the fix works there.
+     `devteam doctor` prints `team-merged: WARN` for every branch left behind.
    A command that writes into a project is not finished when it prints; it is
    finished when `git log` on the remote shows the commit. A dirty worktree, or a
    branch that is not at origin, is a failed run even when the code is "done".

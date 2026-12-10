@@ -311,6 +311,28 @@ def _team_generic_check() -> list[tuple[str, bool, str]]:
              "(never into team code). Offenders: " + "; ".join(hits))]
 
 
+def _unmerged_team_work(root: Path = TEAM_ROOT) -> list[str]:
+    """Team fixes that exist but are not live: commits on a branch (local or at
+    origin) whose patch is not in origin/main. A rebased or cherry-picked copy
+    already on main does not count. Reads local refs only, never the network."""
+    import subprocess
+
+    def lines(*args: str) -> list[str]:
+        r = subprocess.run(["git", *args], cwd=str(root), capture_output=True,
+                           text=True, timeout=60)
+        return r.stdout.split("\n") if r.returncode == 0 else []
+
+    refs = lines("for-each-ref", "--no-merged=origin/main", "--format=%(refname:short)",
+                 "refs/heads", "refs/remotes/origin")
+    found: dict[str, int] = {}
+    for ref in filter(None, refs):
+        n = sum(1 for c in lines("cherry", "origin/main", ref) if c.startswith("+"))
+        if n:
+            name = ref.removeprefix("origin/")
+            found[name] = max(n, found.get(name, 0))
+    return [f"{name} ({n} commit(s))" for name, n in sorted(found.items())]
+
+
 def run_doctor(project: Path, log) -> dict:
     # Load-bearing JSON first: never let a hand-edited profile/state blow up as
     # an opaque traceback. Report it as a first-class BLOCKED requirement.
@@ -361,6 +383,28 @@ def run_doctor(project: Path, log) -> dict:
                         for r, ok, fix in generic_checks if not ok],
             "checks_passed": sum(1 for _, ok, _ in generic_checks if ok),
         }
+
+    # A team fix left on a branch is not live: every other run keeps hitting the
+    # bug (owner, 2026-12-10: "any fix that is done should get merged").
+    try:
+        unmerged = _unmerged_team_work()
+        fix = ("merge into the team's main and push: git merge <branch>; "
+               "git push origin main (delete a branch that is abandoned or superseded)")
+        report["team-merged"] = {
+            "status": "ready" if not unmerged else "warn",
+            "blocked": [{"requirement": f"unmerged team fix: {b}", "fix": fix}
+                        for b in unmerged],
+            "checks_passed": 0 if unmerged else 1,
+        }
+        if unmerged:
+            log(f"doctor team-merged: WARN — {len(unmerged)} team branch(es) hold work "
+                f"that is not on main. DO IT (agent · shell): {fix}")
+            for b in unmerged:
+                log(f"doctor team-merged:   · {b}")
+        else:
+            log("doctor team-merged: ready — every team fix is on main")
+    except Exception as e:  # never hide the report behind a git hiccup
+        log(f"doctor team-merged: could not check ({e})")
 
     # The TOOLBOX is the agent's one-pass inventory of every verb (2026-11-09).
     # A command that exists in cli.py but not in the inventory is invisible work
