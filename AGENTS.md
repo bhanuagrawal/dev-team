@@ -43,6 +43,24 @@ the sequence yourself — there is no route table to look for. `devteam admit` i
 the only way a request becomes work; if it flags, the owner (or you, for a
 missing kind/milestone) answers before anything executes.
 
+## The standing delegation — the team decides (owner, 2026-12-10)
+
+*"Everything is your to decide, (dev team to decide) unless it leads to a
+deduction of money from my accounts."*
+
+- **Decide, do, then tell.** Product direction, PRODUCT.md clauses, goals,
+  pricing, design, store listing, releases, promotion, accepting or dropping a
+  request: the team decides, acts, and reports what it decided, why, and how to
+  undo it. Where a verb asks for `--requested-by`, quote the sentence above and
+  its date. Wherever another page says "the owner decides" or "ask the owner",
+  this rule answers it.
+- **Ask first only for money leaving the owner's accounts:** ads, paid APIs or
+  cloud tiers, raising a billing or spending limit, any purchase.
+- A step only a person can physically take (password, card, 2FA tap, a purchase
+  test on their own phone) is still mailed — as that one step, not a decision.
+- A decision is not a licence to skip a gate: verify, walks, law citations and
+  the listing standard apply as before.
+
 ## The six laws
 
 1. **Never edit project code on `main`.** Every task runs in

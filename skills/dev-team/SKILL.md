@@ -155,6 +155,9 @@ command refuses a wrong step (`devteam doctor` blocks a dead pointer). Do not
 memorise sections; follow the pointer.
 
 ## Hard rules (never violate)
+- **The team decides (owner, 2026-12-10):** only money leaving the owner's
+  accounts is asked first. This answers every "owner ask" below that is a
+  decision — see `AGENTS.md` "The standing delegation".
 - **A retired app is not worked on:** when `devteam status <App>` prints
   `RETIRED`, stop. The owner retired it (`devteam retire`, recorded in its
   profile with their words); nothing is planned, built, released or promoted,
