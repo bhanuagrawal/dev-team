@@ -61,12 +61,14 @@ def app_accent(project: Path) -> str | None:
     working tree, and a design doc never wins over either.
     """
     for f in sorted(project.rglob("*Color*.kt")):
-        parts = f.parts
-        if "build" in parts or "screenshotTest" in parts or "worktrees" in parts:
-            continue
         try:
             rel = f.relative_to(project).as_posix()
         except ValueError:
+            continue
+        # Judged below the project root: a task tree itself lives under
+        # `.pipeline/worktrees/`, and matching the absolute path lost the accent.
+        parts = rel.split("/")
+        if "build" in parts or "screenshotTest" in parts or "worktrees" in parts:
             continue
         text = _delivery_text(project, rel) or f.read_text(errors="ignore")
         for name in ("BrandPrimary", "Accent", "Primary"):
