@@ -400,8 +400,8 @@ def run_doctor(project: Path, log) -> dict:
         fix = "merge into the team's main and push: git merge <branch>; git push origin main"
         report["team-merged"] = {
             "status": "ready" if not unmerged else "warn",
-            "blocked": [{"requirement": f"unmerged team fix: {b}", "fix": fix}
-                        for b in fresh],
+            # Never in "blocked": those become the APP's owner asks and mail.
+            "blocked": [], "unmerged": fresh,
             "checks_passed": 0 if fresh else 1,
         }
         if fresh:
