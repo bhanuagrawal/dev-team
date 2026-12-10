@@ -327,7 +327,7 @@ commands, in order, with the reasoning and the failure branches.
 9a. `python3 <team>/cli.py storefront-scenes <project> --refresh` (shipped runs
     only) — the store screenshots follow the app (owner ask 2026-12-10). It
     redraws only when a framed screen visibly changed or the words did, and
-    prints `PLAY UPLOAD DUE` / `NOT DUE`. On DUE run `store-publish`; on NOT DUE
+    prints `PLAY UPLOAD DUE` / `NOT DUE`. On DUE run `store-publish <project> --yes`; on NOT DUE
     do nothing. A refusal "below the listing standard" is agent work: fix the
     words or scenes in `docs/storefront.json`, never bypass it.
 9b. `python3 <team>/cli.py autopromote <project> --run --yes` — the owner's
