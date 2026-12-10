@@ -1139,58 +1139,8 @@ def render_previews(project: Path, log: Any = None, timeout: int = 900,
 # --------------------------------------------------------------------------- #
 # marketing frame: 1620x3200 canvas (under Play's 2:1 cap), 1080-wide opening
 # --------------------------------------------------------------------------- #
-def _frame_html(scene: dict[str, Any], img_uri: str, colors: dict[str, str]) -> str:
-    acc = colors.get("primary", "#00E5FF")
-    sec = colors.get("secondary", "#7C4DFF")
-    badge = scene.get("badge", "")
-    headline = scene.get("headline", "")
-    sub = scene.get("sub", "")
-    return f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet">
-<style>
-  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-  body {{ width: {FRAME_W}px; height: {FRAME_H}px; overflow: hidden; position: relative;
-         background: radial-gradient(circle at 50% 10%, #16263B 0%, {colors.get('canvas', '#0A0E14')} 62%);
-         font-family: 'Inter', sans-serif; color: #fff; }}
-  .aura {{ position: absolute; top: 520px; left: 50%; transform: translateX(-50%);
-           width: 1200px; height: 1200px;
-           background: radial-gradient(circle, {acc}26 0%, {sec}1a 45%, transparent 70%);
-           filter: blur(110px); }}
-  .header {{ position: absolute; top: 120px; left: 90px; right: 90px; text-align: center; }}
-  .badge {{ display: inline-flex; align-items: center; gap: 14px; font-family: 'JetBrains Mono', monospace;
-            font-size: 26px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase;
-            color: {acc}; background: {acc}1a; border: 2px solid {acc}66;
-            padding: 12px 34px; border-radius: 999px; }}
-  .dot {{ width: 14px; height: 14px; border-radius: 50%; background: {acc}; box-shadow: 0 0 14px {acc}; }}
-  h1 {{ font-family: 'Space Grotesk', sans-serif; font-size: 88px; font-weight: 700; line-height: 1.05;
-        letter-spacing: -1px; text-transform: uppercase; margin: 34px 0 22px;
-        background: linear-gradient(180deg, #FFFFFF 0%, #D8E2F0 100%);
-        -webkit-background-clip: text; -webkit-text-fill-color: transparent; }}
-  p {{ font-size: 36px; line-height: 1.3; color: {colors.get('text_muted', '#94A3B8')}; max-width: 1320px; margin: 0 auto; }}
-  .bezel {{ position: absolute; top: {BEZEL_TOP}px; left: {BEZEL_X}px;
-            width: {BEZEL_W}px; height: {FRAME_H - BEZEL_TOP + 60}px;
-            background: #151D2A; border: 4px solid #2B3A50; border-bottom: none;
-            border-radius: 104px 104px 0 0;
-            box-shadow: 0 -30px 90px rgba(0,0,0,0.85), 0 0 130px {acc}33; }}
-  .screen {{ position: absolute; top: {BEZEL_BORDER}px; left: {BEZEL_BORDER}px;
-             width: {SCREEN_W}px; height: {SCREEN_H}px; overflow: hidden;
-             border-radius: 80px 80px 0 0; background: #000; }}
-  .screen img {{ display: block; width: {SCREEN_W}px; height: {SCREEN_H}px; }}
-</style></head>
-<body>
-  <div class="aura"></div>
-  <div class="header">
-    <div class="badge"><div class="dot"></div>{badge}</div>
-    <h1>{headline}</h1>
-    <p>{sub}</p>
-  </div>
-  <div class="bezel"><div class="screen"><img src="{img_uri}"></div></div>
-</body></html>"""
-
-
 def compose_frames(project: Path, log: Any = None, force: bool = False,
-                   tree: Path | None = None) -> dict[str, Any]:
+                   tree: Path | None = None, refresh: bool = False) -> dict[str, Any]:
     """Wrap each rendered scene in the marketing frame and write Play-ready PNGs.
 
     `tree` is the tree the scenes were rendered FROM (a run's `--tree` worktree),
@@ -1209,13 +1159,6 @@ def compose_frames(project: Path, log: Any = None, force: bool = False,
     chrome = _find_chrome_executable()
     if not chrome:
         return {"status": "ERROR", "error": "Google Chrome / Chromium not found"}
-
-    from .marketing_asset_generator import _extract_brand_colors
-    colors = _extract_brand_colors(project)
-    module = project / (spec.get("module") or "")
-    shipped = _app_accent(project, module if module.is_dir() else None)
-    if shipped:
-        colors["primary"] = shipped
 
     listing = project / "distribution/listing/en-US/images/phoneScreenshots"
     listing.mkdir(parents=True, exist_ok=True)
@@ -1246,6 +1189,31 @@ def compose_frames(project: Path, log: Any = None, force: bool = False,
         plan.append((rank, f"{rank:02d}_{sr._slug(sid)}.png", scene, src))
     keep = {name for _, name, _, _ in plan}
 
+    # The standard is checked BEFORE anything on disk is touched, and a refresh
+    # that finds nothing moved leaves the shipped bytes alone.
+    from . import storefront_frames as sfr
+    from . import storefront_template as st
+    shipping = [scene for _, _, scene, _ in plan]
+    missing = [str(sc["id"]) for _, _, sc, png in plan if not png.is_file()]
+    if missing:
+        return {"status": "ERROR", "error": "no rendered scene for " + ", ".join(missing)
+                + " — run --render"}
+    prints = {str(sc["id"]): st.screen_print(png) for _, _, sc, png in plan}
+    problems = st.lint(shipping, prints)
+    if problems:
+        return {"status": "ERROR", "error": "below the listing standard: " + "; ".join(problems)}
+    art = st.art_of(tree or project)
+    sig = st.signature(shipping, art)
+    if refresh:
+        reason = st.redraw_reason(sfr.load_registry(project), prints, sig,
+                                  all((listing / name).is_file() for name in keep))
+        if not reason:
+            if log:
+                log("  = listing unchanged: no framed screen or word moved — nothing redrawn")
+            return {"status": "OK", "frames": [], "count": len(plan), "unchanged": True}
+        if log:
+            log(f"  ~ redrawing: {reason}")
+
     # Owned frames that this review/spec no longer ships (a cut scene, a stale
     # rank) are OURS to remove: they were generated from the spec, and leaving
     # them is how a rejected paywall screenshot stayed in the listing. A file
@@ -1270,16 +1238,15 @@ def compose_frames(project: Path, log: Any = None, force: bool = False,
             continue
         html_file = frames_dir / f"{name}.html"
         out_png = listing / name
-        # A scene may ship inside an ADOPTED composition (docs/frames/<name>.html,
-        # authored once and committed) instead of the builtin one-template layout.
-        # The screenshot filling it is the same real render either way — only the
-        # poster around it changes — so provenance stays compose_preview.
-        from . import storefront_frames as sfr
+        # A scene may still ship inside an ADOPTED composition (docs/frames/);
+        # otherwise it gets the standard template. Either way the screen is the render.
         adopted, source = sfr.html_for_scene(project, scene, png)
+        size = _png_dims(png) or (SCREEN_W, SCREEN_H)
         html_file.write_text(adopted if adopted is not None
-                             else _frame_html(scene, png.resolve().as_uri(), colors))
-        if log and source != "builtin":
+                             else st.render_html(scene, rank, png.resolve().as_uri(), art, size))
+        if log and adopted is not None:
             log(f"    composition: {source}")
+        width, height = (FRAME_W, FRAME_H) if adopted is not None else (st.W, st.H)
         try:
             subprocess.run(
                 [chrome, "--headless", "--disable-gpu", "--hide-scrollbars",
@@ -1288,7 +1255,8 @@ def compose_frames(project: Path, log: Any = None, force: bool = False,
                  # Chrome screenshots on `load`, and a Google Font that is still in
                  # flight is replaced by the browser default (seen: a serif headline).
                  "--virtual-time-budget=8000",
-                 f"--window-size={FRAME_W},{FRAME_H}",
+                 f"--window-size={width},{height}",
+                 "--allow-file-access-from-files",
                  f"--screenshot={out_png.resolve()}", html_file.resolve().as_uri()],
                 capture_output=True, text=True, timeout=60,
             )
@@ -1298,8 +1266,8 @@ def compose_frames(project: Path, log: Any = None, force: bool = False,
         if out_png.is_file():
             dims = _png_dims(out_png)
             status = "OK"
-            if dims != (FRAME_W, FRAME_H):
-                status = f"WRONG_SIZE {dims} (expected {(FRAME_W, FRAME_H)}) — headless Chrome "                         "clamped the window; the frame is cut and must not ship"
+            if dims != (width, height):
+                status = f"WRONG_SIZE {dims} (expected {(width, height)}) — headless Chrome "                         "clamped the window; the frame is cut and must not ship"
             if adopted is not None:
                 # The composed file is what shipped: measure it again with this scene's
                 # copy in place. A headline one line longer than the placeholder's can
@@ -1316,10 +1284,18 @@ def compose_frames(project: Path, log: Any = None, force: bool = False,
     # frames no longer match those facts. Recorded only when EVERY planned frame
     # was written — a partial pass must not stamp the leftovers it did not draw
     # as if it had.
-    from . import storefront_frames as sfr
     ok_frames = [w for w in written if w.get("status") == "OK"]
     recorded = (sfr.record_listing(project, tree=tree)
                 if plan and len(ok_frames) == len(plan) else {})
+    if recorded:
+        # HOW they were made is recorded every time: frames that inherited an
+        # older "poster" label are what let a fallback listing reach Play.
+        registry = sfr.load_registry(project)
+        adopted_any = any(sfr.frame_for_scene(project, str(sc["id"])) for sc in shipping)
+        registry["composition"] = {"path": "adopted" if adopted_any else st.COMPOSITION,
+                                   "flags": [], "why": "", "at": recorded.get("rendered_at")}
+        registry["listing"].update({"screens": prints, "art_sha": sig})
+        sfr.save_registry(project, registry)
     if recorded and log:
         log(f"  = listing provenance recorded ({len(recorded.get('files') or [])} frame(s), "
             f"{recorded.get('app_version') or 'version?'} @ {str(recorded.get('ref_sha') or '')[:7]})")

@@ -4093,6 +4093,9 @@ def cmd_storefront_scenes(args: argparse.Namespace) -> int:
                     sfr.REGISTRY_REL, sfr.FRAMES_DIR_REL, "distribution/listing"]
     baseline = snapshot_paths(project, deliverables)
 
+    refresh = getattr(args, "refresh", False)
+    if refresh:
+        args.render = args.frame = True
     do_all = getattr(args, "all", False)
     if not any([do_all, getattr(args, "scaffold", False), getattr(args, "render", False),
                 getattr(args, "frame", False), getattr(args, "status", False),
@@ -4339,14 +4342,14 @@ def cmd_storefront_scenes(args: argparse.Namespace) -> int:
         print(sfr.format_status(sfr.status(project)))
 
     if do_all or getattr(args, "frame", False):
-        print("~ compositing marketing frames (1620x3200, 1080-wide opening)")
+        print("~ compositing marketing frames (1080x1920, standard template)")
         if render_tree is not None and not _render_tree_is_delivery(render_tree):
             moved = _carry_rendered_scenes(project, render_tree)
             print(f"  = composing in {render_tree} ({moved} rendered scene(s) carried): "
                   f"a run's own pixels stay in its own tree")
             frame_root = render_tree
         res = sp.compose_frames(frame_root, log=print, force=getattr(args, "force", False),
-                                tree=render_tree)
+                                tree=render_tree, refresh=refresh)
         if res.get("status") != "OK":
             print(f"  ✗ {res.get('error')}")
             return 1
@@ -4359,7 +4362,7 @@ def cmd_storefront_scenes(args: argparse.Namespace) -> int:
         # shipped their NEW hashes, leaving main with a fresh provenance line over
         # older images and store-readiness blocked on "edited after it was drawn"
         # (2026-11-24). The frame pass wrote these paths, so none of them is skipped.
-        if baseline is not None:
+        if baseline is not None and not res.get("unchanged"):
             listing_rel = sfr.listing_dir(project).relative_to(project).as_posix()
             for rel in list(baseline):
                 # A frame this pass DELETED stays in the baseline: that is
@@ -4367,6 +4370,12 @@ def cmd_storefront_scenes(args: argparse.Namespace) -> int:
                 if ((rel.startswith(listing_rel) or rel == sfr.REGISTRY_REL)
                         and (project / rel).exists()):
                     baseline.pop(rel, None)
+
+        from team import storefront_frames as sfr
+        from team import storefront_template as stt
+        due, why = stt.publish_due(sfr.load_registry(frame_root))
+        print(f"  PLAY UPLOAD {'DUE' if due else 'NOT DUE'}: {why}"
+              + (f" — devteam store-publish {args.project}" if due else ""))
 
     if getattr(args, "status", False) or do_all:
         st = sp.preview_status(frame_root if (do_all or getattr(args, "frame", False)) else project)
@@ -7515,6 +7524,7 @@ def main() -> None:
     sfp.add_argument("--scaffold", action="store_true", help="create docs/storefront.json + Kotlin preview harness and wire the Gradle plugin")
     sfp.add_argument("--render", action="store_true", help="render the harness off-device into .pipeline/storefront_scenes")
     sfp.add_argument("--frame", action="store_true", help="composite marketing frames into distribution/listing/en-US/images/phoneScreenshots")
+    sfp.add_argument("--refresh", action="store_true", help="the standard listing update: render the delivery ref and redraw ONLY if a framed screen or word changed; says whether Play is due")
     sfp.add_argument("--frames", action="store_true", help="list adopted frame compositions and their scene assignments")
     sfp.add_argument("--design-frame", metavar="NAME",
                      help="compile the Stitch prompt for a new frame composition (writes .pipeline/storefront-frame-prompt-NAME.txt)")

@@ -233,7 +233,7 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
     # ---- assets ------------------------------------------------------------ #
     ("storefront-direction", "assets", "decide what the listing SAYS, before drawing",
      "docs/storefront-direction.json", "no locked concept", True),
-    ("storefront-scenes", "assets", "render REAL composables to screenshots",
+    ("storefront-scenes", "assets", "render REAL composables to screenshots; --refresh redraws the standard listing frames only when a framed screen or word changed",
      ".pipeline/storefront_scenes/*", "no scenes in the app", True),
     ("storefront-build", "assets", "render → compose → heal → gate, one order",
      ".pipeline/storefront_posters/*, docs/storefront-frames.json",

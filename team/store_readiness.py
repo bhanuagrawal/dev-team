@@ -853,7 +853,7 @@ def run_store_readiness_audit(project: Path, tree: Path | None = None) -> list[R
             passed=fresh_ok,
             severity="BLOCKER" if not fresh_ok else "INFO",
             detail=fresh_why,
-            fix=(f"Run `devteam storefront-scenes {project.name} --render --frame` so the "
+            fix=(f"Run `devteam storefront-scenes {project.name} --refresh` so the "
                  "listing frames are drawn from the build a user installs"),
         ))
 

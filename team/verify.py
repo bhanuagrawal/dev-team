@@ -518,7 +518,7 @@ def storefront_listing_fresh_check(worktree: Path,
         ok, msg = sfr.listing_freshness(worktree)
     except Exception as exc:  # a check that cannot read the tree says so, never "ok"
         return False, (f"listing freshness could not be read ({exc}) — "
-                       f"re-render: devteam storefront-scenes <project> --render --frame")
+                       f"re-render: devteam storefront-scenes <project> --refresh")
     if ok:
         return ok, msg
     try:
@@ -537,7 +537,7 @@ def storefront_listing_fresh_check(worktree: Path,
     tree_remedy = ""
     if (worktree / ".git").is_file():  # a linked worktree, not the project checkout
         tree_remedy = (f" — from this task tree run: devteam storefront-scenes <project> "
-                       f"--render --frame --tree {worktree}, then re-render from origin/main "
+                       f"--refresh --tree {worktree}, then re-render from origin/main "
                        f"after release")
     return False, msg + (f" (this diff draws it: {drawing[0]}"
                          + (", …" if len(drawing) > 1 else "") + ")" + tree_remedy)

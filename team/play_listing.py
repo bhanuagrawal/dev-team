@@ -376,6 +376,10 @@ def publish_listing_assets(project: Path, dry_run: bool = True, log: Any = None)
             blockers.append(
                 "no recorded composition path for the listing frames — run "
                 "`devteam storefront-build <project>` (its default is the --poster path)")
+        elif comp.get("path") == "template":
+            # The standard path (owner, 2026-12-10: industry-standard assets that
+            # follow the app): deterministic, linted, no per-run consent needed.
+            pass
         elif comp.get("path") != "poster" and not str(comp.get("why") or "").strip():
             blockers.append(
                 "frames were composed by code ("
@@ -511,6 +515,10 @@ def publish_listing_assets(project: Path, dry_run: bool = True, log: Any = None)
         plan.update(status="OK", committed=True,
                     uploaded=len(uploads),
                     live_order=got["phoneScreenshots"])
+        # What Play now shows, so the next redraw can tell "due" from "too soon".
+        from . import storefront_frames as sfr
+        from . import storefront_template as stt
+        sfr.save_registry(project, stt.mark_published(sfr.load_registry(project)))
         # "Verified" here means the edit carries the uploaded bytes — the API has
         # no way to ask whether the app uses Managed publishing, and under it a
         # committed change still waits in Publishing overview for the owner's

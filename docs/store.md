@@ -2,6 +2,24 @@
 
 Loaded by: `devteam storefront-build` / `store-publish` (their refusal prints it).
 
+**The standard path (owner, 2026-12-10: industry-standard assets that follow the
+app, without churn):** `devteam storefront-scenes <project> --refresh`. It frames
+the app's real renders with `team/storefront_template.py` (1080x1920, the app's
+palette and display font) and replaces the older builtin layout.
+
+- The set must pass `lint`: 4+ frames, headline at most 6 words / 34 characters,
+  subline at most 70, no two frames of the same screen. Aim for five: the thing
+  only this app does first, then the daily screen, setup, proof, control.
+- Per scene in `docs/storefront.json`: `headline`, `sub`, `highlight`, `layout`
+  (`hero` | `device` | `zoom`) and, for zoom, `focus` [x, y, width, height] as
+  fractions of the screen.
+- Redraw only when a framed screen visibly changed or the words/art did. Upload
+  only when due: at once for a new frame, otherwise at most every 30 days. The
+  first set in a new look is shown to the owner before it is uploaded.
+
+The painted poster below stays available (`storefront-build --poster`) when the
+owner asks for it; it is no longer needed to keep a listing current.
+
 5. **Store assets are deliverables.** Screenshots come from the app's own
    composables (`devteam storefront-scenes`), never from hand-drawn HTML. A
    generated artefact a user reads (store note, screenshots, release text) needs

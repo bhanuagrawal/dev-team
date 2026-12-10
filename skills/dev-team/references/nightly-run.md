@@ -324,6 +324,12 @@ commands, in order, with the reasoning and the failure branches.
    never as a stray directory. On `blocked`, put the actual question in
    `--note` and name the branch; `main` is for what passed, so a paused attempt
    is never merged forward to "save" it.
+9a. `python3 <team>/cli.py storefront-scenes <project> --refresh` (shipped runs
+    only) — the store screenshots follow the app (owner ask 2026-12-10). It
+    redraws only when a framed screen visibly changed or the words did, and
+    prints `PLAY UPLOAD DUE` / `NOT DUE`. On DUE run `store-publish`; on NOT DUE
+    do nothing. A refusal "below the listing standard" is agent work: fix the
+    words or scenes in `docs/storefront.json`, never bypass it.
 9b. `python3 <team>/cli.py autopromote <project> --run --yes` — the owner's
     recorded promotion asks, executed (the nightly runs this after every run):
     an armed app sends its newest release candidate once CI has put it on

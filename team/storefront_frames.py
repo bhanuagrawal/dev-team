@@ -384,7 +384,7 @@ def listing_freshness(project: Path) -> tuple[bool, str]:
     if not on_disk:
         return True, "no phone screenshots on disk — nothing shipped to be stale"
 
-    remedy = f"re-render: devteam storefront-scenes {_project_label(project)} --render --frame"
+    remedy = f"re-render: devteam storefront-scenes {_project_label(project)} --refresh"
     problems: list[str] = []
     worktree_note = ""
     if block.get("rendered_from_worktree"):
@@ -418,6 +418,9 @@ def listing_freshness(project: Path) -> tuple[bool, str]:
             if not _play_sized(w, h):
                 problems.append(f"{p.name} is {w}x{h} — a painted frame ships at Play's "
                                 "size (at least 1080 on the short side, no wider than 2:1)")
+        elif str((registry.get("composition") or {}).get("path") or "") == "template":
+            if (w, h) != (1080, 1920):
+                problems.append(f"{p.name} is {w}x{h}, not the 1080x1920 template frame")
         elif (w, h) != (CANVAS_W, CANVAS_H):
             problems.append(f"{p.name} is {w}x{h}, not the {CANVAS_W}x{CANVAS_H} frame Play gets")
         elif (int(meta.get("width") or 0), int(meta.get("height") or 0)) != (w, h):
@@ -457,7 +460,11 @@ def listing_freshness(project: Path) -> tuple[bool, str]:
     else:
         now_ui = (_ui_sha(project, source, "origin/main")
                   or _ui_sha(project, source))
-    if now_ui and str(block.get("ui_sha") or "") != now_ui:
+    # Template frames expire when a framed SCREEN changes, not when any source
+    # file does: `storefront-scenes --refresh` renders and compares the pixels.
+    # Failing on every app commit forced a redraw on every release.
+    templated = str((registry.get("composition") or {}).get("path") or "") == "template"
+    if now_ui and str(block.get("ui_sha") or "") != now_ui and not templated:
         problems.append(f"{source} moved since the frames were drawn "
                         f"({str(block.get('ui_sha') or 'unrecorded')[:12]} -> {now_ui[:12]}): "
                         "the screenshots show screens an older commit drew")
