@@ -4362,8 +4362,10 @@ def cmd_storefront_scenes(args: argparse.Namespace) -> int:
         if baseline is not None:
             listing_rel = sfr.listing_dir(project).relative_to(project).as_posix()
             for rel in list(baseline):
-                if (rel.startswith(listing_rel)
-                        or rel == sfr.REGISTRY_REL):
+                # A frame this pass DELETED stays in the baseline: that is
+                # the only way commit_paths learns to remove it from origin.
+                if ((rel.startswith(listing_rel) or rel == sfr.REGISTRY_REL)
+                        and (project / rel).exists()):
                     baseline.pop(rel, None)
 
     if getattr(args, "status", False) or do_all:

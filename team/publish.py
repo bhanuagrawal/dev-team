@@ -481,9 +481,12 @@ def commit_paths(project: Path, paths: list[str], message: str, log=None,
         # dir no run has created yet), so drop the missing ones instead of failing.
         # A REMOVED path is the opposite case: `git rm` already staged it above,
         # and naming it here is what keeps the deletion inside this commit.
-        stageable = [rel for rel in keep if (wt / rel).exists()] + removed
-        if stageable:
-            a = _g(["add", "-A", "--", *stageable], wt, timeout=120)
+        present = [rel for rel in keep if (wt / rel).exists()]
+        stageable = present + removed
+        if present:
+            # Never `add` a removed path: `git rm` staged it, and the pathspec
+            # now matches nothing, which fails the whole add.
+            a = _g(["add", "-A", "--", *present], wt, timeout=120)
             if a.returncode != 0:
                 tail = (a.stderr or a.stdout or "").strip().splitlines()
                 return {"pushed": False, "sha": "",
