@@ -5357,6 +5357,12 @@ def cmd_store_publish(args: argparse.Namespace) -> int:
     print(f"  score: {res.get('score')}")
     if status == "DRY-RUN":
         print("  nothing was written; re-run with --yes to upload and commit")
+        return 0
+    # What Play shows now is part of the project: the 30-day cadence reads it.
+    from team import storefront_frames as sfr
+    from team.publish import commit_paths
+    commit_paths(project, [sfr.REGISTRY_REL], "store: record the published listing frames",
+                 log=print)
     return 0
 
 
