@@ -2712,6 +2712,9 @@ def cmd_schedules(args: argparse.Namespace) -> None:
         print(f"⚠ {len(jobs)} apps cannot all clear {scheduler.MIN_GAP_MIN} min; an "
               "overlapping run is skipped (tolerated — each app still gets its "
               "other runs that night).")
+    live = scheduler.live_names([j["project"] for j in jobs if j["project"]])
+    if live and not getattr(args, "rebalance", False):
+        scheduler.assign_days(live)          # a new app gets its day; others keep theirs
     for job in sorted(jobs, key=lambda j: (j["project"] or j["label"]).lower()):
         slots = ", ".join(f"{h:02d}:{m:02d}" for h, m in job["slots"])
         ok = (len(job["slots"]) == scheduler.RUNS_PER_DAY
@@ -2721,9 +2724,16 @@ def cmd_schedules(args: argparse.Namespace) -> None:
         if job['project'] and not scheduler.live_names([name]):
             why = f"RETIRED — schedule left over; `devteam retire {name}` removes it"
         print(f"{'  ⚠' if not ok else '   '} {name:<18} {slots}  {why}")
+        if job['project'] and name in live:
+            g_ok, g_why = scheduler.gap_check(name)
+            print(f"     {'⚠ ' if not g_ok else ''}{g_why}")
         if not ok:
             print(f"     needs {scheduler.RUNS_PER_DAY} runs inside the window — "
                   "`devteam schedules --rebalance` fixes it")
+    if live:
+        print("next 7 days (each app on its own day of the cycle):")
+        for d, names in scheduler.week_map(live):
+            print(f"    {d.strftime('%a %d %b')}  {', '.join(names) or '—'}")
     print("(default trigger is MANUAL; auto is opt-in per project via "
           "`devteam setup --schedule auto`; re-space everything with "
           "`devteam schedules --rebalance`)")

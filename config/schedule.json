@@ -1,5 +1,5 @@
 {
-  "_comment": "Nightly kitne din mein ek baar chale. launchd roz fire karta hai; nightly.sh `devteam due` se poochta hai aur due na ho to orchestrator skip (autopromote/alarm/mail/digest roz chalte hain). Per-app override: \"projects\": {\"<App>\": {\"every_days\": 1}}. Manual run: DEVTEAM_FORCE_RUN=1.",
+  "_comment": "Nightly kitne din mein ek baar chale. launchd roz fire karta hai; nightly.sh `devteam due` se poochta hai aur due na ho to orchestrator skip (autopromote/alarm/mail/digest roz chalte hain). Per-app override: \"projects\": {\"<App>\": {\"every_days\": 1}}. Manual run: DEVTEAM_FORCE_RUN=1. Owner 2026-12-11 ('spread evenly … ensure the difference between the next run is what we are actually maintaining'): every app has its OWN run day in the cycle (an anchor, .pipeline/run-days.json), dealt evenly across the N days — it runs on anchor + k·N, a missed day is caught up the next day, then back on its day. `devteam schedules` shows the 7-day map and each app's real gaps; `--rebalance` re-deals the days.",
   "every_days": 3,
   "projects": {}
 }

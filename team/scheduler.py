@@ -74,31 +74,161 @@ def last_run(project_name: str) -> date | None:
         return None
 
 
+# DAYS ARE SPREAD, AND THE GAP IS KEPT (owner 2026-12-11: "it should be like
+# they are spread evenly across the whole week. Just ensure the difference
+# between the next run is what we are actually maintaining"). "Due once the last
+# run is N days old" kept every app on the SAME day forever (all apps ran one
+# day, then nothing for N-1 days). Each app now has a fixed run day in its
+# N-day cycle — an ANCHOR date; it runs on anchor + k·N — and the anchors are
+# spread evenly over the cycle (`assign_days`). A day missed (the Mac was off,
+# the lock skipped it) is caught up the next day and the app returns to its own
+# day after that, so apps never drift back into one another. Every run is kept
+# in a history so `schedules` and `doctor` show the real gaps.
+RUN_DAYS_PATH = TEAM_ROOT / ".pipeline" / "run-days.json"
+HISTORY_KEEP = 12
+
+
+def _days() -> dict:
+    data = load_json(RUN_DAYS_PATH, {}) or {}
+    data.setdefault("anchors", {})
+    data.setdefault("history", {})
+    return data
+
+
+def anchor_of(project_name: str) -> date | None:
+    raw = _days()["anchors"].get(project_name)
+    try:
+        return date.fromisoformat(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def _earliest_start(name: str, today: date) -> date:
+    """The first day this app may run without a gap shorter than its cycle."""
+    last = last_run(name)
+    n = every_days(name)
+    return max(today, last + timedelta(days=n)) if last else today
+
+
+def _first_on_phase(start: date, phase: int, n: int) -> date:
+    return start + timedelta(days=(phase - start.toordinal()) % n)
+
+
+def assign_days(names, today: date | None = None, keep: bool = True) -> dict[str, str]:
+    """Give every app an anchor so run days are spread evenly over each cycle.
+
+    Apps that share a cycle length N are dealt across its N day-phases in turn
+    (in run-window order), so 5 apps every 3 days run 2 / 2 / 1 per day. An
+    app's first run under its anchor is never sooner than N days after its last
+    run, so moving to the spread never shortens a gap. `keep` leaves an app that
+    already has an anchor where it is (a new app takes the least-used phase).
+    """
+    today = today or date.today()
+    data = _days()
+    anchors = data["anchors"]
+    names = live_names(sorted({n for n in names if n}))
+    by_cycle: dict[int, list[str]] = {}
+    for name in names:
+        by_cycle.setdefault(every_days(name), []).append(name)
+    for n, group in by_cycle.items():
+        if keep:
+            load = [0] * n
+            fixed = [g for g in group if anchor_of(g)]
+            for g in fixed:
+                load[anchor_of(g).toordinal() % n] += 1
+            todo = [g for g in group if g not in fixed]
+        else:
+            load, todo = [0] * n, list(group)
+        # deal phases in turn, starting from the earliest day anyone may run
+        base = min((_earliest_start(g, today) for g in todo), default=today)
+        for g in todo:
+            phase = min(range(n), key=lambda ph: (load[ph], (ph - base.toordinal()) % n))
+            load[phase] += 1
+            anchors[g] = _first_on_phase(_earliest_start(g, today), phase, n).isoformat()
+    save_json(RUN_DAYS_PATH, data)
+    return {k: v for k, v in anchors.items() if k in names}
+
+
+def next_run_day(project_name: str, today: date | None = None) -> date:
+    today = today or date.today()
+    n = every_days(project_name)
+    anchor = anchor_of(project_name) or assign_days([project_name], today)[project_name]
+    anchor = anchor if isinstance(anchor, date) else date.fromisoformat(anchor)
+    if today <= anchor:
+        return anchor
+    return today + timedelta(days=(-(today - anchor).days) % n)
+
+
 def is_due(project_name: str, today: date | None = None) -> tuple[bool, str]:
     """Whether this app's nightly should run today, and why (for the log)."""
     today = today or date.today()
     n = every_days(project_name)
+    if anchor_of(project_name) is None:
+        assign_days([project_name], today)
+    anchor = anchor_of(project_name)
     last = last_run(project_name)
-    if last is None:
-        return True, f"due: no recorded run (every {n} day(s))"
-    age = (today - last).days
-    if age >= n:
-        return True, f"due: last run {last.isoformat()}, {age} day(s) ago (every {n} day(s))"
-    nxt = last + timedelta(days=n)
-    return False, (f"not due: last run {last.isoformat()}, every {n} day(s) "
-                   f"— next {nxt.isoformat()}")
+    if last == today:
+        return False, f"not due: already ran today (every {n} day(s))"
+    if today >= anchor and (today - anchor).days % n == 0:
+        return True, f"due: its run day (every {n} day(s), cycle from {anchor.isoformat()})"
+    # a run day missed since the last run → catch up today, then back on its day
+    if today > anchor:
+        prev = today - timedelta(days=((today - anchor).days % n) or n)
+        if prev >= anchor and (last is None or last < prev):
+            return True, (f"due: catching up the run day {prev.isoformat()} it missed "
+                          f"— back on its own day {next_run_day(project_name, today + timedelta(days=1)).isoformat()}")
+    nxt = next_run_day(project_name, today)
+    return False, (f"not due: next run {nxt.isoformat()} (every {n} day(s)"
+                   + (f", last {last.isoformat()}" if last else "") + ")")
 
 
 def mark_run(project_name: str, today: date | None = None) -> None:
+    day = (today or date.today()).isoformat()
     data = load_json(LAST_RUN_PATH, {}) or {}
-    data[project_name] = (today or date.today()).isoformat()
+    data[project_name] = day
     save_json(LAST_RUN_PATH, data)
+    days = _days()
+    hist = [d for d in days["history"].get(project_name, []) if d != day] + [day]
+    days["history"][project_name] = sorted(hist)[-HISTORY_KEEP:]
+    save_json(RUN_DAYS_PATH, days)
+
+
+def run_gaps(project_name: str) -> list[int]:
+    """Days between consecutive recorded runs since the app got its run day,
+    oldest first (the one move onto a newly dealt day is not a gap to judge)."""
+    anchor = anchor_of(project_name)
+    hist = sorted(date.fromisoformat(d) for d in _days()["history"].get(project_name, [])
+                  if anchor is None or date.fromisoformat(d) >= anchor)
+    return [(b - a).days for a, b in zip(hist, hist[1:])]
+
+
+def gap_check(project_name: str) -> tuple[bool, str]:
+    """Do the real gaps match the cycle? A catch-up (N+1 then N-1) is allowed."""
+    n = every_days(project_name)
+    gaps = run_gaps(project_name)
+    if not gaps:
+        return True, f"every {n} day(s) — no run history yet"
+    off = [g for g in gaps[-4:] if not (n - 1 <= g <= n + 1)]
+    return (not off, f"every {n} day(s) — last gaps {', '.join(map(str, gaps[-4:]))} day(s)"
+            + (f"; off-cycle: {off}" if off else ""))
+
+
+def week_map(names, today: date | None = None, days: int = 7) -> list[tuple[date, list[str]]]:
+    today = today or date.today()
+    out = []
+    for i in range(days):
+        d = today + timedelta(days=i)
+        out.append((d, [n for n in names if next_run_day(n, d) == d]))
+    return out
 
 
 def forget_run(project_name: str) -> None:
     data = load_json(LAST_RUN_PATH, {}) or {}
     if data.pop(project_name, None) is not None:
         save_json(LAST_RUN_PATH, data)
+    days = _days()
+    if days["anchors"].pop(project_name, None) is not None:
+        save_json(RUN_DAYS_PATH, days)
 
 
 def live_names(names) -> list[str]:
@@ -322,6 +452,7 @@ def apply_plan(projects: list[str] | set[str], install_missing: bool = True) -> 
 def rebalance(projects: list[str] | None = None) -> dict[str, list[tuple[int, int]]]:
     """Re-space every installed app into the current one-run-a-day plan."""
     names = projects or [j["project"] for j in list_installed_jobs() if j["project"]]
+    assign_days(names, keep=False)
     return apply_plan(names)
 
 

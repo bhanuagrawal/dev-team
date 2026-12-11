@@ -161,6 +161,12 @@ def agent_requirements(profile: dict, project: Path) -> dict[str, list[tuple[str
               and all(scheduler.in_window(h, m) for h, m in slots))
         detail = (", ".join(f"{h:02d}:{m:02d}" for h, m in slots) if slots
                   else "no slots registered")
+        if job:
+            g_ok, g_why = scheduler.gap_check(project.name)
+            sched_checks.append((f"runs keep their cycle ({g_why})", g_ok,
+                                 "a run day was missed twice or ran off its day — "
+                                 "`devteam schedules` shows the map; "
+                                 "`devteam schedules --rebalance` re-deals the days"))
         sched_checks.append((
             f"nightly runs {expected}", ok,
             "" if ok else
