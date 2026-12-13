@@ -54,6 +54,7 @@ SPECS: dict[str, tuple[int, int, str]] = {
 MAX_CROP_LOSS = 0.30
 # Below this a placement would be an upscale the Ads UI itself warns about.
 MIN_SHORT_SIDE = 600
+EDGE_TRIM = 0.04   # share trimmed off every edge before the ratio crop
 
 NO_TEXT = (
     "ABSOLUTELY NO TEXT of any kind: no letters, numbers, words, captions, signs, "
@@ -124,6 +125,10 @@ def _fit(raw: Path, out: Path, w: int, h: int) -> dict[str, Any]:
 
     with Image.open(raw) as im:
         im = im.convert("RGB")
+        # Gemini stamps a small sparkle in a corner; an ad must not carry it. The
+        # brief already keeps the subject out of the outer margin, so trim it away.
+        tx, ty = round(im.width * EDGE_TRIM), round(im.height * EDGE_TRIM)
+        im = im.crop((tx, ty, im.width - tx, im.height - ty))
         sw, sh = im.size
         target = w / h
         if sw / sh > target:           # too wide: trim the sides
