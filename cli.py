@@ -6628,6 +6628,38 @@ def cmd_ads(args: argparse.Namespace) -> int:
     except ads.AdsError as exc:
         return fail(str(exc))
 
+    if getattr(args, "images", False) or getattr(args, "push_images", False):
+        from team import ads_images
+        try:
+            if getattr(args, "images", False):
+                res = ads_images.generate(project, force=bool(getattr(args, "force", False)),
+                                          log=print)
+                print(f"ADS IMAGES: {len(res['shipped'])} shipped · {len(res['refused'])} refused "
+                      f"(painted by {res['provider']})")
+                for s_ in res["shipped"]:
+                    print(f"  ✓ {s_['file']}  {s_['ratio']}  crop loss {s_['crop_loss']:.0%}")
+                for r_ in res["refused"]:
+                    print(f"  ✗ {r_['id']}: {r_['why']}")
+                if not res["ocr"]:
+                    print("  ! tesseract is not installed — the no-text check could not run; "
+                          "open the preview before pushing")
+                if res["preview"]:
+                    print(f"  preview   {res['preview']}")
+                    print("  commit distribution/ads/** — an image only on disk is not delivered")
+                return 1 if res["refused"] else 0
+            res = ads_images.push(project, campaign=getattr(args, "campaign", None),
+                                  customer=getattr(args, "customer", None),
+                                  replace=bool(getattr(args, "replace", False)),
+                                  commit=bool(getattr(args, "commit", False)))
+        except ads.AdsError as exc:
+            return fail(str(exc))
+        print(f"ADS IMAGES PUSH: {res['campaign']} ({res['customer']}) · {res['ads']} app ad(s) · "
+              f"{', '.join(res['files'])}")
+        print("  " + ("pushed " + str(len(res.get('assets', []))) + " asset(s)"
+                      + (" — replaced the ad's images" if res["replace"] else "")
+                      if res["status"] == "pushed" else "dry run — add --commit"))
+        return 0
+
     if getattr(args, "sync", False):
         try:
             plan = ads.load_plan(project)
@@ -7662,6 +7694,18 @@ def main() -> None:
                        help="enable the plan's existing campaign (spends its daily budget)")
     ads_p.add_argument("--pause", action="store_true",
                        help="pause the plan's existing campaign again")
+    ads_p.add_argument("--images", action="store_true",
+                       help="Gemini paints the ad pictures (no text in them), code crops each to "
+                            "its exact ratio, refuses a cut-off or lettered one, writes "
+                            "distribution/ads/preview.png (add --force to repaint)")
+    ads_p.add_argument("--force", action="store_true", help="with --images: repaint even if cached")
+    ads_p.add_argument("--push-images", action="store_true",
+                       help="upload distribution/ads pictures to the live App ad "
+                            "(dry run unless --commit; --replace swaps its current images)")
+    ads_p.add_argument("--replace", action="store_true",
+                       help="with --push-images: replace the ad's current images")
+    ads_p.add_argument("--campaign", help="with --push-images: campaign name (default: the plan's)")
+    ads_p.add_argument("--customer", help="with --push-images: 10-digit customer id (default: the plan's)")
     ads_p.set_defaults(fn=cmd_ads)
     cs = sub.add_parser("console", help="plan or drive Google Play Console setup")
     cs.add_argument("project")

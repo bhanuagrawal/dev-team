@@ -87,3 +87,21 @@ owner asks for it; it is no longer needed to keep a listing current.
 
 NEXT: `devteam storefront-direction <project>` before anything is drawn; `--plan`
 shows the path a build would take without painting.
+
+## Ad pictures (Google Ads)
+
+`devteam ads <project> --images` — the pictures an App campaign needs are painted by the
+owner's signed-in **Gemini** (same painter and order as the listing: `paint_batch`), never
+drawn by the Ads UI's auto-generator and never by hand. The brief tells the model to leave
+every edge empty and to draw **no text at all** (an ad's words are the plan's headlines
+and descriptions, not pixels). Code then centre-crops each picture to its placement —
+1.91:1 (1200×628), 1:1 (1200×1200), 4:5 (1200×1500) — and **refuses** one whose crop
+would cut away more than 30%, one under 600px, and, where `tesseract` exists, one that
+still reads as words. Output: `distribution/ads/*.png`, `manifest.json` and
+`preview.png` (open it before pushing; **commit `distribution/ads/**`**). Scenes come from
+`docs/ads-plan.json` → `assets.images` (`[{id, kind: landscape|square|portrait, scene}]`),
+else from the listing copy.
+
+`--push-images [--replace] [--campaign NAME --customer ID]` uploads them as image assets
+and attaches them to the campaign's App ad — dry run unless `--commit`; `--replace` swaps
+the ad's current images for the new set (how a bad set leaves).
