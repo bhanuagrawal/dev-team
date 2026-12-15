@@ -3270,6 +3270,31 @@ def _design_task(project: Path, key: str) -> dict:
                      f"(known: {[q.get('label') for q in state_of(project).get('queue') or []]})")
 
 
+def cmd_design_system(args: argparse.Namespace) -> int:
+    """The app's LOCAL design system — see team/design_system.py."""
+    project = resolve_project(args.project)
+    from team import design_system as ds, publish
+    if args.export:
+        wt_ = Path(args.worktree).resolve() if args.worktree else None
+        r = ds.export(project, root=wt_)
+        print(f"design-system: {r['components']} component(s), {r['colors']} colour(s), fonts {r['fonts'] or 'none named'} → {ds.SYSTEM_DIR}/")
+        if args.commit:
+            out = publish.commit_paths(project, [ds.SYSTEM_DIR + "/tokens.json", ds.SYSTEM_DIR + "/COMPONENTS.md",
+                                                 ds.SYSTEM_DIR + "/README.md"],
+                                       "design: export the local design system (tokens + component catalogue)")
+            print("committed:", out)
+    print(f"{project.name}: system paths {ds.system_paths(project) or 'none found'}; "
+          f"exported {'yes' if ds.exported(project) else 'NO — run --export'}")
+    if args.check:
+        wt = Path(args.check).resolve()
+        from team.designer import diff_ui_summary
+        probs = ds.check_diff(project, wt, args.base, [f for f in subprocess.run(
+            ["git", "diff", "--name-only", args.base], cwd=wt, capture_output=True, text=True).stdout.split() if f.endswith(".kt")])
+        print("check:", "composed from the design system" if not probs else "\n  " + "\n  ".join(probs))
+        return 1 if probs else 0
+    return 0
+
+
 def cmd_design_direction(args: argparse.Namespace) -> int:
     """One art direction per app — see team/design_direction.py."""
     project = resolve_project(args.project)
@@ -7026,6 +7051,15 @@ def main() -> None:
                     help="export into this task worktree instead of the checkout (a run "
                          "must land the design spec in the tree it commits from)")
     se.set_defaults(fn=cmd_stitch_export)
+    ds_ = sub.add_parser("design-system",
+                         help="the app's local design system (tokens + component catalogue); design without a Stitch call")
+    ds_.add_argument("project")
+    ds_.add_argument("--export", action="store_true", help="write docs/design-system/ from the design module + brief")
+    ds_.add_argument("--commit", action="store_true", help="with --export: commit it to origin/main")
+    ds_.add_argument("--worktree", help="with --export: export from this task tree instead of the checkout")
+    ds_.add_argument("--check", help="a task worktree: are its UI changes composed from the system?")
+    ds_.add_argument("--base", default="origin/main")
+    ds_.set_defaults(fn=cmd_design_system)
     dd_ = sub.add_parser("design-direction",
                          help="one art direction per app: identity, collisions, stock-AI defaults, the brief")
     dd_.add_argument("project")

@@ -28,7 +28,7 @@ from typing import Any
 
 from .core import load_json, now_iso, pipeline_dir, profile_of, save_json
 
-DECISIONS = ("existing_screen", "tweak_screen", "new_screen", "not_applicable")
+DECISIONS = ("local_system", "existing_screen", "tweak_screen", "new_screen", "not_applicable")
 
 _UI_TARGET_MARKERS = (
     "composeApp/src", "androidMain", "commonMain", "src/main/java",
@@ -362,6 +362,10 @@ def status(project: Path, task: dict, root: Path | None = None) -> dict:
     # now lives in the manifest/snapshots.
     if str(rec.get("fingerprint") or "") != fp:
         decision = str(rec.get("decision") or "")
+        if decision == "local_system":
+            # Designed from the app's own components: a Stitch export elsewhere does not
+            # change what this task was told, so it is never a reason to ask again.
+            return {"task": label, "state": "answered", "fingerprint": fp, **rec}
         if decision in ("tweak_screen", "new_screen"):
             m = manifest(project, root=root)
             png, html, _ = snapshot_paths(root or project, rec.get("screen"), m)
@@ -400,8 +404,18 @@ TASK
 - user sees: {task.get("user_sees") or ""}
 - targets: {", ".join(targets) or "—"}
 
-Before answering, inspect the live Stitch project with the Stitch MCP tools and
-refresh the manifest if it is stale. Then choose the LEAST DESTRUCTIVE option (ONE):
+STITCH STAYS THE DESIGN AUTHORITY: it made this app's screens and has the tools to edit them
+(`stitch-tweak`, `stitch-screen --generate`). Use it for anything that changes how a screen LOOKS.
+Do not re-query it for a change that only RE-COMPOSES parts the app already has. The app owns a
+design system in code (docs/design-system/: tokens.json, COMPONENTS.md; art direction in
+docs/DESIGN_DIRECTION.md). Choose the LEAST DESTRUCTIVE option (ONE):
+0. local_system — ONLY for a composition-only change: the UI is built entirely from existing
+   design-system components and tokens (wiring a known component to new data, a row/state/list
+   of parts that already exist) and introduces no new visual element, colour, type style or
+   layout pattern. Name the components in `actions`; `verify` refuses hard-coded colours/fonts and
+   raw Material widgets in the diff. If you are unsure whether it is new to the eye, use Stitch.
+(For anything else inspect the live Stitch project with the Stitch MCP tools and refresh the
+manifest if it is stale.)
 1. existing_screen — an existing screen ALREADY covers the UI with NO structural/layout
    changes (copy or wiring fixes only; adding new composables or layout sections is
    refused by `verify`). Name the screen id/title from the manifest and what to reuse.
@@ -415,7 +429,7 @@ refresh the manifest if it is stale. Then choose the LEAST DESTRUCTIVE option (O
 4. not_applicable — no UI surface.
 
 Answer as JSON only:
-{{"decision":"existing_screen|tweak_screen|new_screen|not_applicable",
+{{"decision":"local_system|existing_screen|tweak_screen|new_screen|not_applicable",
   "screen":{{"id":"...","title":"..."}},
   "tweak":"exact surgical change instruction if tweak_screen, else empty string",
   "reason":"one short paragraph",
@@ -490,6 +504,8 @@ def line(project: Path, task: dict) -> str:
     if st["state"] == "stale":
         return "design: the design changed — ask the designer again"
     d = st.get("decision")
+    if d == "local_system":
+        return "design: local — compose from docs/design-system (no Stitch call)"
     if d == "existing_screen":
         return f'design: use {st.get("screen", {}).get("title") or "the existing screen"}'
     if d == "tweak_screen":

@@ -32,6 +32,11 @@ Read `TASK_SPEC` first. It is data, not advice:
   like. Where it differs from `docs/DESIGN.md` or a Stitch screen, the direction wins and the
   design doc is updated in the same change. Never fall back to a neon-on-dark, mono-caps,
   pill-badge default. `devteam design-direction <project>` lists what still reads as stock.
+- `docs/design-system/` (when exported) — the app's local tokens and component catalogue.
+  Stitch stays the design authority for anything that changes how a screen LOOKS. A change that
+  only re-composes existing components (design answer `local_system`) is built from the catalogue
+  with no Stitch call; no hard-coded colours/fonts, no raw Material widgets. A diff that changes the
+  design module or the art direction re-exports it: `devteam design-system <project> --export --worktree <tree>`.
 - `context.build.compile` — the command that must be green when you finish.
 - `context.design` — whether this task needs a design answer, which Stitch screen
   already covers the surface, and how to get one if it does not. UI written with

@@ -1065,6 +1065,20 @@ def design_gate(project: Path, worktree: Path, spec: dict | None,
                 "docs/stitch/screens/<id>/index.html + screen.png and a row in "
                 "docs/stitch/manifest.json, exported in this change.")
 
+    if decision == "local_system":
+        from . import design_system as _ds
+        if not _ds.exported(worktree):
+            return False, (
+                "NO LOCAL DESIGN SYSTEM — the designer answered `local_system` but docs/design-system/ "
+                f"is not in this tree. Run `devteam design-system {project.name} --export` and commit it, "
+                "or answer tweak_screen/new_screen.")
+        problems = _ds.check_diff(project, worktree, base, ui_files)
+        if problems:
+            return False, ("NOT COMPOSED FROM THE DESIGN SYSTEM — " + "; ".join(problems[:4]) +
+                           ". Use the tokens/components in docs/design-system/COMPONENTS.md, or add the "
+                           "missing one to the design module.")
+        return True, "designed locally from the app's design system (no Stitch call)"
+
     if decision == "new_screen":
         if not (png and html and entry):
             return False, (
@@ -1595,6 +1609,12 @@ def verify_all(project: Path, worktree: Path, base: str, log, gradle: bool = Tru
               and _ct.is_ui_source(f, (worktree / f).read_text(errors="ignore")
                                    if (worktree / f).is_file() else "")
               for f in files)
+    from . import design_system as _dsys
+    _st = _dsys.stale(project, worktree, files)
+    if _st:
+        log("design-system: FAIL — " + _st)
+        failures.append(_st)
+        return False, failures
     ok, msg = _dd.gate(project, _ui, spec)
     log("direction: ok — " + msg if ok else "direction: FAIL — " + msg)
     if not ok:

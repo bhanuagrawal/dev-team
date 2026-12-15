@@ -161,6 +161,12 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
                                 "Stitch/manifest fingerprint",
      ".pipeline/design_consult.json", "unknown task; bad answer JSON; a UI diff with no "
                                       "recorded answer (verify refuses)", True),
+    ("design-system", "build", "the app's LOCAL design system: tokens + component catalogue exported from its design "
+                               "module and brief, so a UI change composes from them with NO Stitch call; `--check` "
+                               "judges a worktree's UI diff (no hard-coded colours/fonts, no raw Material widgets)",
+     "docs/design-system/** (--export), a commit with --commit", "a diff with hard-coded colours/fonts or raw "
+                                                                   "Material imports; verify refuses a local_system "
+                                                                   "answer with no exported system", True),
     ("design-direction", "build", "one art direction per app: show its palette/type identity, which OTHER app it "
                                   "resembles and which stock-AI defaults it carries; `--init` writes the brief to fill, "
                                   "`--approve` / `--redo` record the owner's judgement of the look",
