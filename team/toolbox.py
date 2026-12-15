@@ -161,6 +161,12 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
                                 "Stitch/manifest fingerprint",
      ".pipeline/design_consult.json", "unknown task; bad answer JSON; a UI diff with no "
                                       "recorded answer (verify refuses)", True),
+    ("design-direction", "build", "one art direction per app: show its palette/type identity, which OTHER app it "
+                                  "resembles and which stock-AI defaults it carries; `--init` writes the brief to fill, "
+                                  "`--approve` / `--redo` record the owner's judgement of the look",
+     "docs/DESIGN_DIRECTION.md (--init), profile.design_direction", "an unknown status; --approve/--redo with no "
+                                                                      "--requested-by; verify refuses a UI diff on a "
+                                                                      "colliding or un-redecided look", True),
     ("revamp", "build", "PRD re-imagination and legacy purge (destructive; Stitch holds the visual spec)",
      "docs/PRD.md, code (with --purge-codebase)",
      "a purge outside a worktree; no PRD source", True),

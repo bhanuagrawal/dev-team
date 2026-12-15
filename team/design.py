@@ -928,6 +928,15 @@ def _device_line(device: str) -> str:
     return "Mobile (390px viewport width, portrait)"
 
 
+def _direction_block(project: Path) -> str:
+    """The app's written art direction (authority) + what it must not resemble."""
+    from . import design_direction as dd
+    brief = dd.brief_text(project)
+    head = ("\n=== SECTION 0: ART DIRECTION (AUTHORITY — overrides the tokens above where they differ) ===\n"
+            + brief + "\n") if brief else ""
+    return head + "\n" + dd.avoid_list(project)
+
+
 def compile_stitch_screen_prompt(
     project: Path,
     screen_type: str = "main",
@@ -1018,5 +1027,6 @@ All functional CTAs and interaction states are locked upfront. Realize this exac
   * NO LOW-CONTRAST TEXT: maintain >= 4.5:1 WCAG AA contrast against the ground ({tokens['surface_base']}).
   * NO CRAMPED TOUCH TARGETS: every interactive target >= 48dp x 48dp.
   * {arch['anti_patterns']}
+{_direction_block(project)}
 """
 

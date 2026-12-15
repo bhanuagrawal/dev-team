@@ -1587,6 +1587,20 @@ def verify_all(project: Path, worktree: Path, base: str, log, gradle: bool = Tru
         failures.append(msg)
         return False, failures
 
+    # ONE LOOK PER APP (owner 2026-12-15): a UI diff is refused for an app whose
+    # palette/type is another app's, or whose look the owner judged bad and nobody
+    # has re-decided. Approved apps are never touched by this.
+    from . import code_tests as _ct, design_direction as _dd
+    _ui = any(_ct.is_production_source(f) and not _ct.is_test_path(f)
+              and _ct.is_ui_source(f, (worktree / f).read_text(errors="ignore")
+                                   if (worktree / f).is_file() else "")
+              for f in files)
+    ok, msg = _dd.gate(project, _ui, spec)
+    log("direction: ok — " + msg if ok else "direction: FAIL — " + msg)
+    if not ok:
+        failures.append(msg)
+        return False, failures
+
     # TESTS ARE RETIRED (owner policy 2026-11-10, restated for UI tests: "get rid
     # of them completely"). The team no longer writes, requires or runs a test
     # suite: a change is proven by the compile gate and, for a screen, by the

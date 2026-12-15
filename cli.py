@@ -3270,6 +3270,45 @@ def _design_task(project: Path, key: str) -> dict:
                      f"(known: {[q.get('label') for q in state_of(project).get('queue') or []]})")
 
 
+def cmd_design_direction(args: argparse.Namespace) -> int:
+    """One art direction per app — see team/design_direction.py."""
+    project = resolve_project(args.project)
+    from team import design_direction as dd
+    from team.core import profile_root
+    prof_path = profile_root(project) / ".pipeline" / "profile.json"
+    if args.approve or args.redo:
+        if not args.requested_by:
+            raise SystemExit("--approve/--redo record the owner's judgement: pass --requested-by \"<their words>\"")
+        prof = json.loads(prof_path.read_text())
+        prof["design_direction"] = {
+            "status": "approved" if args.approve else "redo",
+            "requested_by": args.requested_by,
+            "decided": __import__("datetime").date.today().isoformat(),
+        }
+        prof_path.write_text(json.dumps(prof, indent=2) + "\n")
+    if args.init:
+        f = project / dd.DIRECTION_FILE
+        if f.exists():
+            print(f"{dd.DIRECTION_FILE} exists — not overwritten")
+        else:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(dd.brief_skeleton(project))
+            print(f"wrote {f} — fill every TODO, then commit it")
+    st = dd.status(project)
+    fp = dd.fingerprint(project)
+    print(f"{project.name}: look status = {st.get('status', 'not judged')}")
+    print(f"  accents {', '.join('#' + c for c in fp['accents'][:4]) or '—'} · fonts {', '.join(fp['fonts']) or 'none named'}")
+    for c in dd.collisions(project):
+        print(f"  ✗ resembles {c['project']}: {'; '.join(c['why'])}")
+    for t in dd.ai_tells(project):
+        print(f"  ✗ stock-AI default: {t}")
+    ok, why = dd.brief_complete(project)
+    print("  brief: " + ("complete" if ok else why))
+    print(f"NEXT: " + ("nothing" if st.get("status") == "approved" else
+          f"fill {dd.DIRECTION_FILE} (devteam design-direction {project.name} --init), then render 3 directions in Stitch and queue the redesign"))
+    return 0
+
+
 def cmd_design_consult(args: argparse.Namespace) -> int:
     """Ask the designer for ONE task, or record the answer it gave.
 
@@ -6987,6 +7026,14 @@ def main() -> None:
                     help="export into this task worktree instead of the checkout (a run "
                          "must land the design spec in the tree it commits from)")
     se.set_defaults(fn=cmd_stitch_export)
+    dd_ = sub.add_parser("design-direction",
+                         help="one art direction per app: identity, collisions, stock-AI defaults, the brief")
+    dd_.add_argument("project")
+    dd_.add_argument("--init", action="store_true", help="write the brief skeleton to fill in")
+    dd_.add_argument("--approve", action="store_true", help="the owner approved this app's look as it is")
+    dd_.add_argument("--redo", action="store_true", help="the owner judged this app's look bad: it needs a new direction")
+    dd_.add_argument("--requested-by", help="the owner's words (required with --approve/--redo)")
+    dd_.set_defaults(fn=cmd_design_direction)
     dc = sub.add_parser("design-consult",
                         help="ask the designer for one task; the answer is cached against the current Stitch state")
     dc.add_argument("project")
