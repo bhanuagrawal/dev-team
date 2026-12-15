@@ -27,6 +27,11 @@ Read `TASK_SPEC` first. It is data, not advice:
 - `context.conventions` — files to read before writing code (style law, project
   idioms, architecture). A path marked `SKIP: not found` does not exist; do not
   hunt for it.
+- `docs/DESIGN_DIRECTION.md` (when the project has one) — the app's art direction and the
+  authority for every visual choice: palette, typefaces, signature move, what it must NOT look
+  like. Where it differs from `docs/DESIGN.md` or a Stitch screen, the direction wins and the
+  design doc is updated in the same change. Never fall back to a neon-on-dark, mono-caps,
+  pill-badge default. `devteam design-direction <project>` lists what still reads as stock.
 - `context.build.compile` — the command that must be green when you finish.
 - `context.design` — whether this task needs a design answer, which Stitch screen
   already covers the surface, and how to get one if it does not. UI written with

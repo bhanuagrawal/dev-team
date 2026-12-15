@@ -212,7 +212,9 @@ def gate(project: Path, ui_changed: bool, spec: dict | None) -> tuple[bool, str]
     st = status(project)
     if st.get("status") == "approved":
         return True, "look approved by the owner"
-    is_redesign = bool((spec or {}).get("design_direction"))
+    sp = spec or {}
+    is_redesign = bool(sp.get("design_direction")) or str(sp.get("id") or "").startswith("revamp-") \
+        or str(sp.get("type") or "") == "revamp"
     if st.get("status") == "redo" and not is_redesign:
         ok, why = brief_complete(project)
         if not ok:
