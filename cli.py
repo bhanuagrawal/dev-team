@@ -23,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from team import alarm, emulator, goals, scribe, scan, scheduler, shipper  # noqa: E402
+from team import verify as _verify_env  # noqa: E402,F401 — importing it pins JAVA_HOME for every Gradle child
 from team.core import (  # noqa: E402
     RunLog, TEAM_ROOT, agent_argv, load_json, now_iso, pipeline_dir, profile_of,
     resolve_model, resolve_project, role_cfg, run as sys_run, runtimes,

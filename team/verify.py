@@ -44,6 +44,9 @@ def _pick_java_home() -> str:
 
 
 JAVA_HOME = _pick_java_home()
+# Every Gradle child process of the team (storefront renders, walks, CI watch) inherits
+# this, so no caller has to remember to pass the env.
+os.environ["JAVA_HOME"] = JAVA_HOME
 GRADLE_ENV = {"JAVA_HOME": JAVA_HOME, "TERM": "dumb", "CI": "true"}
 
 # --------------------------------------------------------------------------- #
