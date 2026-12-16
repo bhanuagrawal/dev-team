@@ -351,8 +351,11 @@ def build_and_install(project: Path, serial: str, log=None,
     if log:
         log(f"~ ux-video: building {task} from the delivery tree")
     try:
+        import os
+        from . import verify as _verify
         r = subprocess.run([str(gw), task, "--no-configuration-cache", "--console=plain", "-q"],
-                           cwd=tree, capture_output=True, text=True, timeout=1800)
+                           cwd=tree, capture_output=True, text=True, timeout=1800,
+                           env={**os.environ, **_verify.gradle_env(tree)})
     except subprocess.TimeoutExpired:
         raise SystemExit(f"{task} timed out after 1800s")
     if r.returncode != 0:
