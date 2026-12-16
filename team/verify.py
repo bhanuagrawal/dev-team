@@ -15,7 +15,35 @@ from pathlib import Path
 from . import emulator
 from .core import git, profile_of, run
 
-JAVA_HOME = "/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+def _java_major(home: str) -> int:
+    """Major version of the JDK at `home`, 0 when it does not run."""
+    try:
+        out = subprocess.run([f"{home}/bin/java", "-version"], capture_output=True,
+                             text=True, timeout=20).stderr
+        m = re.search(r'version "(\d+)', out)
+        return int(m.group(1)) if m else 0
+    except Exception:
+        return 0
+
+
+def _pick_java_home() -> str:
+    """A JDK the project's Gradle can parse. Android Studio's bundled JBR moved
+    to JDK 25 (2026-12), which the wrapper's Gradle 8.x rejects with a bare
+    `IllegalArgumentException: 25.0.4.1`, so the first candidate that runs on a
+    major Gradle understands (17-23) wins; the JBR stays first when it still fits."""
+    candidates = [
+        "/Applications/Android Studio.app/Contents/jbr/Contents/Home",
+        "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home",
+        "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home",
+        "/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home",
+    ]
+    for home in candidates:
+        if 17 <= _java_major(home) <= 23:
+            return home
+    return candidates[0]
+
+
+JAVA_HOME = _pick_java_home()
 GRADLE_ENV = {"JAVA_HOME": JAVA_HOME, "TERM": "dumb", "CI": "true"}
 
 # --------------------------------------------------------------------------- #

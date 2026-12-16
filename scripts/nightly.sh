@@ -9,7 +9,7 @@ TEAM="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # No default project: the team is project-independent (a baked-in default was
 # a project reference inside team code). Require the name explicitly.
 PROJECT="${1:?usage: nightly.sh <ProjectName>}"
-export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+export JAVA_HOME="$(cd "$TEAM" && python3 -c 'from team import verify; print(verify.JAVA_HOME)')"
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:$PATH"
 # LLM provider/model + keys come from the macOS login session: agentconfig
 # publishes them (llmctl publish -> launchctl setenv, the com.bhanu.agentconfig
