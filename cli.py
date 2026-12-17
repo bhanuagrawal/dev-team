@@ -1014,6 +1014,14 @@ def cmd_worktree_start(args: argparse.Namespace) -> None:
         # this command cannot find must not kill a worktree it just prepared.
         pass
 
+    # A restyle called "revamp" is not a licence to wipe the tree: the purge ran on
+    # a look-only redesign (2026-12-17) and deleted build-logic and the test suites.
+    # Purge only when the owner's own words ask for the code to be deleted/rebuilt.
+    _purge_words = ("delete the codebase", "delete codebase", "from scratch", "entire codebase",
+                    "full codebase", "all code", "delete ui", "delete the ui",
+                    "recreate the ui", "recreate ui", "ui layer")
+    if is_revamp and not any(k in req_text.lower() for k in _purge_words):
+        is_revamp = False
     if is_revamp:
         from team import revamp
         is_ui_only = (
