@@ -213,8 +213,11 @@ def gate(project: Path, ui_changed: bool, spec: dict | None) -> tuple[bool, str]
     if st.get("status") == "approved":
         return True, "look approved by the owner"
     sp = spec or {}
-    is_redesign = bool(sp.get("design_direction")) or str(sp.get("id") or "").startswith("revamp-") \
-        or str(sp.get("type") or "") == "revamp"
+    # A task id carries the "dt-" prefix and the queue label survives in surface.label, so the
+    # redesign test reads all three spellings (a "dt-revamp-…" task was refused as a non-redesign).
+    _names = [str(sp.get("id") or ""), str((sp.get("surface") or {}).get("label") or "")]
+    is_redesign = bool(sp.get("design_direction")) or str(sp.get("type") or "") == "revamp" \
+        or any(n.removeprefix("dt-").startswith("revamp-") for n in _names)
     if st.get("status") == "redo" and not is_redesign:
         ok, why = brief_complete(project)
         if not ok:
