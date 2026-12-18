@@ -9,6 +9,8 @@ default values/strings.xml AND in every locale file the project actually ships
 canonical Android locale list when the project is multi-locale).
 Naming convention: snake_case with a feature prefix.
 """
+from __future__ import annotations
+
 import re
 import sys
 from pathlib import Path
