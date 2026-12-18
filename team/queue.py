@@ -294,11 +294,27 @@ def apply_plan(state: dict, incoming: list[dict], source: str = "research",
     # request: the pin retires with the release, and the entry is judged like
     # any other (obsolete / superseded) instead of being resurrected.
     from . import scan as scan_mod
-    pinned = [q for q in existing
-              if q.get("pinned") and _norm(label_of(q)) not in carried_labels
-              and not scan_mod.already_delivered(q, state)]
-    if pinned:
-        new_queue = pinned + new_queue
+    live_pins = [q for q in existing
+                 if q.get("pinned") and not scan_mod.already_delivered(q, state)]
+    pinned = [q for q in live_pins if _norm(label_of(q)) not in carried_labels]
+    # A plan that CARRIES a pinned request forward must not demote it: the
+    # incoming copy is the planner's own rewrite (no pin, a numbered priority),
+    # so the owner's request lost the head on the very next `plan` and `pick`
+    # built something else (2026-12-18). Restore the pin and move it to the head.
+    pin_src = {_norm(label_of(q)): q for q in live_pins}
+    kept_pins = []
+    for q in list(new_queue):
+        src = pin_src.get(_norm(label_of(q)))
+        if src is None:
+            continue
+        new_queue.remove(q)
+        q["pinned"] = True
+        q["priority"] = src.get("priority", q.get("priority"))
+        if src.get("owner_request") and not q.get("owner_request"):
+            q["owner_request"] = src["owner_request"]
+        kept_pins.append(q)
+    if pinned or kept_pins:
+        new_queue = pinned + kept_pins + new_queue
         carried_labels |= {_norm(label_of(q)) for q in pinned}
     # Explicit drops become synthetic supersede-markers so judge() can explain
     # them; they are signals for the verdict pass, never queue entries.
