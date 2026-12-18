@@ -40,12 +40,12 @@ import re
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 UA = "devteam-backend-probe/1"
 CLIENT_URL_RE = re.compile(r'"(https://[\w.-]+\.run\.app)"')
 
-Fetch = Callable[[str, str, dict | None, str | None], tuple[int, Any]]
+Fetch = Callable[[str, str, Optional[dict], Optional[str]], "tuple[int, Any]"]
 
 
 # --------------------------------------------------------------------------- #
