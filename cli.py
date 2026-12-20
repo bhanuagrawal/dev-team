@@ -4600,9 +4600,9 @@ def cmd_gemini_auth(args: argparse.Namespace) -> int:
         signed, why = gemini_browser.headless_signed_in(log=print)
         print(f"  signed in:  {'YES' if signed else 'NO'} ({why})")
         if not signed:
-            print("  note: a paint run does not stop here — it uses browser-control in your own")
-            print("        signed-in Chrome. Signing this profile in makes the run headless and")
-            print("        leaves your tabs alone; it is not required for a paint to succeed.")
+            print("  note: a paint run does not stop here — it delegates to the active host's")
+            print("        browser control (or browser-control under OpenCode). Signing this")
+            print("        profile in makes the run headless and leaves your tabs alone; it is not required for a paint to succeed.")
         return 0 if signed else 1
     if ready and not getattr(args, "force", False):
         signed, why = gemini_browser.headless_signed_in(log=print)
@@ -7131,7 +7131,7 @@ def main() -> None:
     kb.set_defaults(fn=cmd_keystore_backup)
     ak = sub.add_parser(
         "asks",
-        help="review every open owner ask/flag: can browser-control or desktop-use "
+        help="review every open owner ask/flag: can the active host's browser control or desktop-use "
              "do it instead of the owner? (deterministic rule table, no model)")
     ak.add_argument("project")
     ak.add_argument("--json", action="store_true", help="machine payload, one row per ask")

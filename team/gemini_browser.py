@@ -1,4 +1,4 @@
-"""Gemini browser automation runner — prefers headless Playwright, falls back to browser-control.
+"""Gemini browser automation runner — prefers headless Playwright, delegates to active host browser.
 
 Executes Playwright scripts against Gemini (gemini.google.com) for poster and brand
 asset generation:
@@ -6,9 +6,11 @@ asset generation:
    - Uses a persistent user data directory (~/.config/dev-team/gemini_profile).
    - Runs headless Chrome without opening visible tabs or stealing window focus.
    - Completely isolated from daily browsing and multiple open tabs.
-2. Extension Relay Fallback (browser-control):
-   - Falls back to `browser-control execute` if the persistent profile is not yet
-     initialized or requires interactive re-authentication.
+2. Active Host Browser Fallback (via `browser_host`):
+   - Under OpenCode, falls back to `browser-control execute` if the persistent profile
+     is not yet initialized or requires interactive re-authentication.
+   - Under Antigravity or Claude, emits a structured `[BROWSER_HOST_REQUEST]` so the
+     driving agent executes the step with its own native browser control.
 
 Zero project names — generic across all projects.
 """
@@ -36,6 +38,10 @@ function resolvePlaywright() {
   try { return require.resolve('playwright'); } catch (e) {}
   const cand = [
     process.env.PLAYWRIGHT_PATH || '',
+    '/opt/homebrew/lib/node_modules/playwright-core',
+    '/opt/homebrew/lib/node_modules/playwright',
+    '/usr/local/lib/node_modules/playwright-core',
+    '/usr/local/lib/node_modules/playwright',
     '/opt/homebrew/lib/node_modules/@opencode-ai/browser-control/node_modules/playwright-core',
     '/usr/local/lib/node_modules/@opencode-ai/browser-control/node_modules/playwright-core',
   ];
@@ -231,15 +237,13 @@ def execute(script: str, timeout: int = 900,
     """Execute a Playwright script against a signed-in image model.
 
     Prefers standalone headless Playwright when a valid profile exists.
-    Falls back to `browser-control execute --json` if headless execution is not
-    ready or encounters an error.
+    Otherwise delegates through `browser_host.execute_browser_script(...)`
+    (OpenCode's `browser-control`, or a host-delegation request for
+    Antigravity / Claude).
 
     `provider` names whose session the script drives. Only Gemini has a persistent
-    headless profile (the one `gemini-auth` writes); ChatGPT is signed in in the
-    owner's own Chrome, so its scripts go straight to the relay instead of taking
-    a headless turn that can only answer "signed out". Gemini takes the same path
-    when that profile is signed out — the owner's Chrome is the session that is
-    actually signed in, and a paint there is a success, not a fallback failure.
+    headless profile (the one `gemini-auth` writes); ChatGPT and signed-out Gemini
+    sessions route through the active host's browser control.
     """
     if provider == "chatgpt":
         ready, reason = False, "ChatGPT runs in the owner's Chrome"
@@ -305,35 +309,31 @@ def execute(script: str, timeout: int = 900,
                 stdout="",
                 stderr="headless execution failed and fallback disabled",
             )
-        if log:
-            log("  gemini: falling back to browser-control extension relay")
+        from . import browser_host
 
-    # Fallback to browser-control
+        prof = browser_host.browser_profile()
+        if log:
+            log(f"  gemini: falling back to active host browser ({prof['label']})")
+
+    from . import browser_host
+
+    prof = browser_host.browser_profile()
     if log and not ready:
         if provider == "gemini" and reason == "the headless profile is signed out":
-            log("  gemini: using your signed-in Chrome (browser-control) — the separate "
+            log(f"  gemini: delegating to {prof['label']} — the separate "
                 "headless profile is signed out; `devteam gemini-auth --force` makes it "
                 "headless, it is not needed for a paint")
         else:
-            log(f"  {provider}: using browser-control ({reason})")
+            log(f"  {provider}: using {prof['label']} ({reason})")
 
-    res = subprocess.run(
-        ["browser-control", "execute", "--json", script],
-        capture_output=True,
-        text=True,
+    target_url = "https://gemini.google.com/app" if provider == "gemini" else "https://chatgpt.com/"
+    return browser_host.execute_browser_script(
+        script,
+        task=f"Run {provider} image-painting script via active host browser control",
+        url=target_url,
+        json_output=True,
         timeout=timeout,
     )
-    # The relay prints a session banner ("Session: tidy-tiger-999. Continue with
-    # --session ...") on STDOUT before its JSON document. Handing that concatenation
-    # to json.loads made every relay answer unparseable, and the parse error became
-    # the run's "error" — so a paint that actually happened reported "Session: <id>"
-    # as its failure (observed 2026-11-04). Keep only the JSON document.
-    out = res.stdout or ""
-    start = out.find("{")
-    end = out.rfind("}")
-    if start >= 0 and end > start:
-        res = subprocess.CompletedProcess(res.args, res.returncode, out[start:end + 1], res.stderr)
-    return res
 
 
 def auth_flow(timeout: int = 300, log: Callable[[str], None] | None = None) -> bool:

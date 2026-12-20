@@ -264,7 +264,7 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
      "mipmaps, docs/storefront-icon*, docs/launcher-icon.json",
      "an earlier brand change is still unpublished", True),
     ("gemini-auth", "assets", "sign the browser in to Gemini for the paint step",
-     "browser session", "no browser-control", True),
+     "browser session", "no headless profile or host browser control", True),
     ("stitch-prompt", "assets", "compile a project-generic, anti-generic screen prompt for Stitch MCP",
      "nothing (prints prompt)", "unknown project", True),
     ("stitch-screen", "assets", "generate a new Stitch screen and export to docs/stitch (refuses if screen exists unless --force)",

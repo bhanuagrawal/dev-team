@@ -65,9 +65,11 @@ def _saved(project: Path, name: str, suffix: str) -> Path:
 def gemini_plate(project: Path, name: str, prompt: str, log=None) -> Path | None:
     """Ask Gemini (browser) for the backdrop plate and save the PNG.
 
-    The browser is the owner's own logged-in Chrome through browser-control: no
-    API key, no image model that repaints the app. The generated image is a PLATE
-    only — soft light behind the phone — which is why its 572x1024 output is fine.
+    The browser runs via headless Playwright or the active agent host's browser
+    control (Antigravity browser subagent, Claude browser control, or OpenCode
+    browser-control): no API key, no image model that repaints the app. The
+    generated image is a PLATE only — soft light behind the phone — which is why
+    its 572x1024 output is fine.
 
     Best-effort by design: Gemini's web UI is not a stable API, so a failure here
     is a clear message with the manual path (`--plate <saved.png>`), never a

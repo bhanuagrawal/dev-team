@@ -2,8 +2,8 @@
 
 The pipeline may ask the owner only what no agent can DECIDE. A CHORE dressed as
 an owner ask — "enable this API in the console", "create that product", "grant
-this permission" — is a defect: the owner's own signed-in browser (browser-control)
-or a native desktop tool (desktop-use) can do it, and asking is how the owner ends
+this permission" — is a defect: the active agent host's browser control or a
+native desktop tool (`desktop-use`) can do it, and asking is how the owner ends
 up doing an agent's work.
 
 This module is the deterministic judge of that question. It is a RULE TABLE, not
@@ -33,22 +33,22 @@ import re
 import shutil
 import textwrap
 from pathlib import Path
+from typing import Mapping
+
+from . import browser_host
 
 # --------------------------------------------------------------------------- #
 # what this machine can actually drive
 # --------------------------------------------------------------------------- #
-# Availability is EVIDENCE, not a wish: a PATH binary, a harness config that
-# declares the server, or the agent skill that fronts it. A tool that is absent is
-# still named in the verdict (the ask stays agent-work — it just needs the tool
-# started), and the evidence line says what was missing.
+# Availability is EVIDENCE, not a wish: active agent host session, PATH binary,
+# harness config, or agent skill. A tool that is absent is still named in the
+# verdict (the ask stays agent-work — it just needs the tool started), and the
+# evidence line says what was missing.
 TOOLS: dict[str, dict] = {
-    "browser-control": {
-        "label": "browser-control (the owner's own logged-in Chromium)",
-        "binaries": ("browser-control",),
-        "config_hints": ("browser-control",),
-        "skill_dirs": ("browser-control",),
-        "run": "browser-control execute '<playwright steps above>'",
-    },
+    # Note: "browser" is resolved dynamically per active agentic host via
+    # browser_host.browser_profile() (Antigravity browser subagent, Claude
+    # browser control, or OpenCode browser-control).
+    #
     # The agent's own shell: always present. Installing a CLI with the machine's
     # package manager, or starting a CLI's own sign-in, is work, not a chore.
     "shell": {
@@ -67,15 +67,11 @@ TOOLS: dict[str, dict] = {
     },
 }
 
-_HARNESS_CONFIGS = (
-    ".config/opencode/opencode.jsonc",
-    ".config/opencode/opencode.json",
-    ".opencode/opencode.json",
-    ".codex/config.json",
-)
+_HARNESS_CONFIGS = browser_host.OPENCODE_HARNESS_CONFIGS
 
 
-def probe_tools(home: Path | None = None) -> dict[str, dict]:
+def probe_tools(home: Path | None = None,
+                env: Mapping[str, str] | None = None) -> dict[str, dict]:
     """Which MCP/browser/desktop drivers this machine really has, with evidence.
 
     Pure filesystem + PATH inspection: no network, no process spawn, stable across
@@ -89,7 +85,9 @@ def probe_tools(home: Path | None = None) -> dict[str, dict]:
             texts.append((home / rel).read_text(errors="ignore"))
         except OSError:
             continue
-    out: dict[str, dict] = {}
+    out: dict[str, dict] = {
+        "browser": browser_host.browser_profile(env=env, home=home, texts=texts),
+    }
     for tid, spec in TOOLS.items():
         evidence = ""
         for binary in spec["binaries"]:
@@ -223,8 +221,9 @@ RULES: list[dict] = [
             "start the CLI's DEVICE / WEB sign-in in the background and read the one-time "
             "code it prints (gh: `gh auth login --hostname github.com --git-protocol https "
             "--web`; gcloud: `gcloud auth login --no-launch-browser`)",
-            "open the device page it names in the owner's own signed-in browser "
-            "(browser-control — never a fresh profile), enter the code, press Authorize",
+            "open the device page it names in the active host's browser control "
+            "(ask the active agent tool if needed — never a blank profile if a signed-in "
+            "session is available), enter the code, press Authorize",
             "verify with the CLI itself (`gh auth status`, `gcloud auth list`) — never "
             "call it done from the click",
             "if the page asks for a password, a 2FA tap or a passkey: stop there and mail "
@@ -251,12 +250,12 @@ RULES: list[dict] = [
     },
     {
         "id": "ga4-reader-key",
-        "tool": "browser-control",
+        "tool": "browser",
         "site": "Google Cloud console + Google Analytics admin",
         "match": (r"ga4.{0,240}service.account|service.account.{0,240}\b(?:ga4|analytics)\b|"
                   r"analytics\.readonly"),
         "steps": [
-            "in the owner's signed-in browser (browser-control), open the Google Cloud "
+            "via the active host's browser control, open the Google Cloud "
             "project that hosts the app's Firebase/Analytics; APIs & Services → Library → "
             "enable 'Google Analytics Data API'",
             "IAM & Admin → Service Accounts → reuse or create `devteam-ga4-reader` (no "
@@ -278,7 +277,7 @@ RULES: list[dict] = [
         # analytics flag). Everything up to the tap is console work an agent does;
         # only the purchase on the owner's own phone is theirs (2026-12-02).
         "id": "test-purchase",
-        "tool": "browser-control",
+        "tool": "browser",
         "site": "Play Console (products + license testing)",
         # Narrow on purpose: an issue that merely MENTIONS a paywall's buy
         # button is a product-creation ask, not a request to buy (2026-12-02).
@@ -299,7 +298,7 @@ RULES: list[dict] = [
     },
     {
         "id": "play-console",
-        "tool": "browser-control",
+        "tool": "browser",
         "site": "Play Console",
         "match": (r"play console|google play|internal testing|testing track|"
                   r"store listing|store presence|managed publishing|app content|"
@@ -324,7 +323,7 @@ RULES: list[dict] = [
     },
     {
         "id": "firebase-analytics",
-        "tool": "browser-control",
+        "tool": "browser",
         "site": "Firebase console / Google Analytics",
         "match": (r"firebase|ga4|analytics property|data stream|"
                   r"google-services\.json|register .{0,20}sha|analytics\.google\.com"),
@@ -339,7 +338,7 @@ RULES: list[dict] = [
     },
     {
         "id": "google-cloud",
-        "tool": "browser-control",
+        "tool": "browser",
         "site": "Google Cloud console",
         # `www.googleapis.com` is an OAuth scope host, not an API to enable — the
         # lookbehind keeps a sign-in scope URL from masquerading as a console chore.
@@ -409,14 +408,15 @@ def _page(rule: dict, text: str) -> str:
     return rule.get("default_page") or "the surface the ask names"
 
 
-def _steps(rule: dict, text: str) -> list[str]:
+def _steps(rule: dict, text: str, meta: dict | None = None) -> list[str]:
     if rule.get("steps"):
         return list(rule["steps"])
     page = _page(rule, text)
-    if rule["tool"] == "browser-control":
+    if rule["tool"] == "browser":
+        label = (meta or {}).get("label") or "the active agent host's browser control"
+        note = (meta or {}).get("open_note") or "use the host's native browser tool"
         return [
-            f"open {rule['site']} in the owner's own browser session (browser-control "
-            "drives the tab that is already signed in — never a fresh profile)",
+            f"open {rule['site']} using {label} ({note})",
             f"walk to: {page}",
             rule["action"],
             "read the change back from the page (never call it done from the click)",
@@ -570,7 +570,7 @@ def review(title: str, how: str = "", profile: dict | None = None,
         verdict="mixed" if owner_input else "agent",
         tool=rule["tool"], tool_label=meta["label"],
         available=bool(meta["available"]), evidence=str(meta.get("evidence") or ""),
-        steps=_steps(rule, text), owner_input=owner_input,
+        steps=_steps(rule, text, meta=meta), owner_input=owner_input,
         why=f"the ask names {rule['site']} — a surface a machine can drive",
         run=str(meta.get("run") or ""),
     )
@@ -583,7 +583,7 @@ def review(title: str, how: str = "", profile: dict | None = None,
             "can never be changed or reused, so the CODE wins over the ask's text "
             "(an issue once named a different id than the one the app looked up)",
             "Play Console → the app → Monetize with Play → One-time products → "
-            "Create (browser-control in the owner's signed-in Chrome)",
+            "Create (via the active agent host's browser control)",
             "fill ID, a user-facing name and a ≥50-char description; purchase option "
             "id `buy`, type Buy; Set prices → Bulk edit pricing → select all regions → "
             "Continue → the named amount in its currency (Play converts the rest) → "
@@ -837,12 +837,12 @@ def summary_line(rows: list[dict]) -> str:
 SELFTEST: list[tuple[str, str, dict | None, str, str | None]] = [
     ("Enable playdeveloperreporting.googleapis.com on the upload project and grant "
      "'View app information' in Play Console",
-     "", None, "agent", "browser-control"),
+     "", None, "agent", "browser"),
     # The price named in the ask IS the owner's decision (2026-12-02): agent work.
     ("Create the in-app product for the paid feature", "the product should carry a $3.99 price",
-     None, "agent", "browser-control"),
+     None, "agent", "browser"),
     ("Create the in-app product for the paid feature", "set whatever price fits",
-     None, "mixed", "browser-control"),
+     None, "mixed", "browser"),
     # A fully specified owner-action issue (2026-12-02): its body mentions a
     # paywall's buy button and says "none of which" — neither is a decision or a
     # purchase. It is console work, done and reported.
@@ -850,19 +850,19 @@ SELFTEST: list[tuple[str, str, dict | None, str, str | None]] = [
      "Product ID: `voice_scoring`; type one-time; activate it. Until then the paywall "
      "shows 'not available yet' instead of a dead buy button. RevenueCat adds "
      "entitlements and experiments, none of which a single product needs.",
-     None, "agent", "browser-control"),
+     None, "agent", "browser"),
     ("Analytics contract — money lands",
      "open the paywall and buy the product on a device (a payment sandbox licence counts) "
-     "before believing the conversion rate", None, "mixed", "browser-control"),
+     "before believing the conversion rate", None, "mixed", "browser"),
     ("Connect app analytics", "declare profile.connections.ga4 {property: <GA4 property id>}",
-     None, "mixed", "browser-control"),
+     None, "mixed", "browser"),
     # SELF-UNBLOCK (2026-11-29): doctor's standing blockers are agent work.
     ("gh authenticated", "run: gh auth login", None, "agent", "shell"),
     ("gcloud CLI available", "install the gcloud SDK (the GA4 collector mints "
      "service-account tokens through it)", None, "agent", "shell"),
     ("GA4 property 123456789 answers a report with the declared credential",
      "declare a GA4 reader service-account key: set $DEVTEAM_GA4_KEY=<path> and add "
-     "its SA as Viewer on property 123456789", None, "agent", "browser-control"),
+     "its SA as Viewer on property 123456789", None, "agent", "browser"),
     ("Approve screen recording", "System Settings → Privacy & Security → Screen Recording → the app",
      None, "agent", "desktop-use"),
     ("Ship it", "promote the release to production when it looks good", None, "owner", None),
@@ -887,7 +887,7 @@ SELFTEST: list[tuple[str, str, dict | None, str, str | None]] = [
      "shared owner login (gcloud auth application-default login --scopes="
      "https://www.googleapis.com/auth/analytics.readonly, one time, all projects); "
      "`devteam doctor` verifies",
-     None, "mixed", "browser-control"),
+     None, "mixed", "browser"),
     # The recon agent is local work (emulator + Play account), not an owner chore:
     # its text names no `devteam` command, so before 2026-11-08 it fell through to
     # "no console page named" and was handed to the owner.
