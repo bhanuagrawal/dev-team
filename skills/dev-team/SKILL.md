@@ -283,7 +283,7 @@ A run ends in EXACTLY ONE of these — never in silence:
   question** (owner directive 2026-11-29: *"try to unblock itself"*): a CLI that is
   missing or signed out, an API to enable, a reader key to create, a property to
   link, an analytics event the app does not send — the run's step 0b does it with
-  the shell, browser-control, an MCP connector or a code change; only the one
+  the shell, the active host's browser control (`browser`), an MCP connector or a code change; only the one
   step a person must take (a password, a 2FA tap, a card, a legal answer) is
   mailed. Production promotion is NOT one of them (see the delivery rule above) —
   never ask it, never file it, never arm `devteam autopromote` on your own

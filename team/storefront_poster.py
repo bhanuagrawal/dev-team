@@ -244,7 +244,7 @@ def _script_syntax_error(script: str) -> str:
 def _batch_script(jobs: list[dict[str, str]], provider: str = "gemini") -> str:
     """Build the painter script for one provider.
 
-    The transport is identical (the browser-control relay); only the site's
+    The transport uses `browser_host` (the active agent host's browser control); only the site's
     selectors and the definition of "the model finished" differ. Gemini is asked
     first, then ChatGPT (owner directive 2026-11-23: "gemini first , then
     chatgpt , no fallback" — supersedes 2026-11-17's ChatGPT-first order)."""
@@ -430,7 +430,7 @@ def _gemini_batch_script(jobs: list[dict[str, str]]) -> str:
     // into every repaint (observed 2026-11-07: a --force repaint of a warm-stone
     // listing came back dark, matching the chat's previous dark frames).
     // Navigating the session page to /app opens a NEW chat; it is the one route
-    // both the headless runner and the browser-control relay accept (a fresh
+    // both the headless runner and extension-relay backends accept (a fresh
     // `context.newPage()` is rejected by the relay).
     await page.goto("https://gemini.google.com/app", {{ waitUntil: "domcontentloaded" }});
     await page.bringToFront();
@@ -581,7 +581,7 @@ def paint_batch(jobs: list[dict[str, str]], timeout: int = 900,
                 provider=provider)
         except FileNotFoundError:
             return {"ok": False, "value": {}, "provider": None, "attempts": attempts,
-                    "error": "Playwright or browser-control is not installed"}
+                    "error": "Playwright or an active host browser driver is not available"}
         except subprocess.TimeoutExpired:
             attempts.append(f"{provider}: timed out")
             continue

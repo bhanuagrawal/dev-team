@@ -233,7 +233,7 @@ graphic + screenshots in the editorial order through the Play API, commits the e
 bytes back through a fresh edit. **The publish itself is a browser step** — the API cannot grant
 permissions (`PERMISSION_DENIED` on commit means the service account needs *Manage store
 presence*, a Play Console setting) and cannot release a listing held by **Managed publishing**.
-Use `browser-control` on the owner's own Play
+Use the active host's browser control (Antigravity's `browser` subagent, Claude browser control, or OpenCode's `browser-control`) on the owner's own Play
 Console session to finish and to verify the public listing page; an upload is not a publish and a
 committed edit is not a live listing.
 `cli.py release` bumps the version from the latest remote tag, writes the
@@ -279,7 +279,7 @@ thing the owner genuinely still supplies (a card, a legal answer, a 2FA tap):
 ```
 ? Connect Play vitals (crash/ANR per version)
   verdict: AGENT — a tool can do this end to end; do not hand it to the owner
-  tool:    browser-control (the owner's own logged-in Chromium) — available (browser-control at …)
+  tool:    browser (active agent host's browser control) — available (…)
   plan:    open Play Console → Users and permissions → … → read the change back from the page
   owner supplies: nothing — the agent can do this end to end
 ```

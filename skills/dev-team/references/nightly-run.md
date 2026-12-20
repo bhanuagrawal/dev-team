@@ -30,9 +30,9 @@ commands, in order, with the reasoning and the failure branches.
    with the tool the review names:
    - **shell** — install a missing CLI with Homebrew, start a CLI's own web/device
      sign-in (`gh auth login --web`, `gcloud auth login --no-launch-browser`);
-   - **browser-control** — the owner's own signed-in Chrome: approve that sign-in,
+   - **browser** — the active agentic host's own browser control (Antigravity's built-in `browser` subagent, Claude's Chrome/browser control, or OpenCode's `browser-control`): approve that sign-in,
      enable an API, create a reader key, grant a role, link a property, change a
-     Play Console setting (`browser-control execute '<playwright steps>'`);
+     Play Console setting (`devteam asks <project>` prints the host-specific run command);
    - **MCP connectors / desktop-use** — whatever this session has that reaches the
      surface (e.g. a Google Drive, Gmail or console connector; a macOS settings pane);
    - **code** — a missing or unwired analytics event is not a console trip: emit it
@@ -368,7 +368,7 @@ commands, in order, with the reasoning and the failure branches.
     Both blocks are reviewed by CODE (`team/asks.py`, a deterministic rule table —
     no model, no network) against the tools this machine actually has, and each
     item ends with one of:
-      - `agent-tool: browser-control CAN do this` / `desktop-use CAN do this` —
+      - `agent-tool: browser CAN do this` / `desktop-use CAN do this` —
         **AGENT WORK, not an owner chore.** Do it (the block prints the ordered
         plan and, when present, the ONE thing the owner must still supply: a
         card, a legal answer, a 2FA tap). Relaying it as an owner ask is a

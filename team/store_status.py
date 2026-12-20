@@ -214,26 +214,36 @@ return JSON.stringify({ url: page.url(), text: text, publishing: publishing });
 
 
 def _console_text(project: Path, account: str = "", package: str = "") -> tuple[dict, str]:
-    """({dashboard, publishing}, why-not) from the Play Console in the owner's browser."""
-    from .core import run
+    """({dashboard, publishing}, why-not) from Play Console via active host browser."""
+    from . import browser_host
 
     js = (_SYNC_JS.replace("PLAY_ACCOUNT", account.replace('"', ""))
                  .replace("PLAY_PACKAGE", package.replace('"', "")))
-    r = run(["browser-control", "execute", js], project, timeout=240)
+    steps = [
+        "Open https://play.google.com/console in the signed-in browser",
+        f"Select developer account {account or '(matching app)'} and open {package or 'the app'}",
+        "Read the dashboard 'Update status' panel and click 'Go to Publishing overview' to read pending changes",
+    ]
+    r = browser_host.execute_browser_script(
+        js,
+        task=f"Read Play Console status and Publishing overview for {package or project.name}",
+        url="https://play.google.com/console",
+        steps=steps,
+        json_output=False,
+        timeout=240,
+    )
     out = (r.stdout or "") + (r.stderr or "")
     if r.returncode != 0:
-        return {}, out.strip()[-400:] or "browser-control failed"
-    # The relay prints the returned value verbatim; the script returns one JSON
-    # string so the page body (newlines and all) arrives escaped, not as a
-    # pretty-printed JS object this module would have to re-parse by eye.
-    for line in out.splitlines():
+        return {}, out.strip()[-600:] or "host browser execution failed"
+    # Extract the JSON document from stdout (relay banners may precede it).
+    for line in (r.stdout or out).splitlines():
         line = line.strip()
         if line.startswith('{"url"'):
             try:
                 return json.loads(line), ""
             except Exception:
                 break
-    return {}, "browser-control returned no readable page body"
+    return {}, "host browser returned no readable page body"
 
 
 def _row_state(text: str, package: str) -> dict[str, str]:
