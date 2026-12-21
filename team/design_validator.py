@@ -448,9 +448,17 @@ def audit_tweak_drift(
         else:
             dropped_headings.append(hd)
 
+    # A --preserve item is checkable only when it is text the baseline shows. A
+    # description of a region ("week date strip", "header with date and
+    # wordmark") never appears verbatim on either screen, so reading it as text
+    # marked every faithful tweak OVERSTEPPED and sent Stitch on a 300 s
+    # corrective pass to "restore" words no screen ever held.
+    baseline_lower = re.sub(r"\s+", " ", _visible_text(baseline_html)).lower()
     for item in (preserve or []):
         il = str(item).strip().lower()
-        if il and il not in tweaked_lower and item not in dropped_controls:
+        if not il or il not in baseline_lower:
+            continue
+        if il not in tweaked_lower and item not in dropped_controls:
             dropped_controls.append(str(item).strip())
 
     # Change realization check: look for key action/content words from change_request
