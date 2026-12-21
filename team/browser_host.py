@@ -1,22 +1,22 @@
-"""Host-aware browser control adapter for dev-team.
+"""Host-aware browser adapter for dev-team: the orchestrator's OWN browser tool.
 
-dev-team can be driven by different agentic hosts:
+dev-team never drives a browser itself and never shells out to a browser relay.
+Whoever orchestrates the run owns a browser tool, and a step that needs a
+browser is handed to it as a structured `[BROWSER_HOST_REQUEST]`:
+
+- Claude (`CLAUDECODE` / `LLM_BACKEND=claude-sub`) -> Claude in Chrome
 - Antigravity (`ANTIGRAVITY_*` env) -> Antigravity's built-in `browser` subagent
-- Claude (`CLAUDECODE` / `LLM_BACKEND=claude-sub`) -> Claude's native browser tool
-  (Claude in Chrome / browser MCP)
-- OpenCode (`OPENCODE_*` env / standalone default) -> `browser-control` CLI/relay
+- any other host (OpenCode, Codex, ...) -> that host's own built-in browser tool
 
-Instead of hardcoding OpenCode's `browser-control` everywhere, code and ask
-reviews inspect which agentic host is driving this run and either run OpenCode's
-`browser-control` or emit a structured browser-control request for the active
-host agent to fulfill with its own browser tool.
+Code and ask reviews inspect which host is driving this run and emit the request
+for that host agent to fulfil. (Owner, 2026-12-21: the old `browser-control` relay
+was removed; "the tool the orchestrator is supposed to control the browser".)
 """
 from __future__ import annotations
 
 import json
 import os
 import shlex
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any, Mapping
@@ -60,7 +60,6 @@ _HOST_ALIASES = {
     "claude-code": "claude",
     "claude-sub": "claude",
     "opencode": "opencode",
-    "browser-control": "opencode",
     "codex": "opencode",
 }
 
@@ -86,9 +85,7 @@ def detect_agent_host(env: Mapping[str, str] | None = None,
     if backend == "opencode" or any((env.get(k) or "").strip() for k in _OPENCODE_ENV_KEYS):
         return "opencode"
 
-    if shutil.which("browser-control") or any(
-        (home / rel).is_file() for rel in OPENCODE_HARNESS_CONFIGS
-    ):
+    if any((home / rel).is_file() for rel in OPENCODE_HARNESS_CONFIGS):
         return "opencode"
     if (home / ".claude.json").is_file() or (home / ".claude").is_dir():
         return "claude"
@@ -168,30 +165,16 @@ def browser_profile(env: Mapping[str, str] | None = None,
             "open_note": "Claude's native browser control — never shell out to another agent's relay",
         }
 
-    # OpenCode / standalone CLI -> browser-control relay
-    cfg_texts = _read_opencode_texts(home_dir) if texts is None else texts
-    evidence = ""
-    found = shutil.which("browser-control")
-    if found:
-        evidence = f"browser-control at {found}"
-    elif any("browser-control" in t for t in cfg_texts):
-        evidence = "browser-control declared in harness config"
-    else:
-        skill_dir = home_dir / ".agents" / "skills" / "browser-control"
-        if skill_dir.is_dir():
-            evidence = f"skill browser-control installed at {skill_dir}"
+    # Any other host (OpenCode, Codex, a bare shell): its own built-in browser tool.
     return {
         "id": "browser",
         "host": "opencode",
-        "driver": "browser-control",
-        "label": "browser-control (OpenCode — the owner's own logged-in Chromium)",
-        "available": bool(evidence),
-        "evidence": evidence or (
-            "not detected on this machine (no browser-control binary, harness config entry, "
-            "or agent skill) — the work is still an agent's; ask the host agent or start browser-control"
-        ),
-        "run": "browser-control execute '<playwright steps above>'",
-        "open_note": "browser-control drives the tab that is already signed in — never a fresh profile",
+        "driver": "host-browser",
+        "label": "the host agent's own browser tool (the orchestrator's built-in browser)",
+        "available": True,
+        "evidence": "delegated to the orchestrator's own browser tool — no relay or CLI to install",
+        "run": "ask the active agent to run the steps above with its own browser tool",
+        "open_note": "the orchestrator's own browser tool drives the tab that is already signed in — never a fresh profile",
     }
 
 
@@ -237,13 +220,13 @@ def execute_browser_script(
     env: Mapping[str, str] | None = None,
     home: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a browser script through the active agent host when supported.
+    """Hand a browser step to the orchestrator's own browser tool.
 
-    Under OpenCode, executes `browser-control execute` directly (unless overridden
-    by `DEVTEAM_BROWSER_BRIDGE_CMD`). Under Antigravity or Claude, Python scripts
-    cannot invoke the IDE's native browser tool directly, so this returns a clean
-    `[BROWSER_HOST_REQUEST]` response instructing the active agentic host to run
-    the browser task with its own native browser control.
+    A Python process cannot call the host's browser tool, so this returns a clean
+    `[BROWSER_HOST_REQUEST]` (return code 2) asking the active agent to run the
+    step with its own tool, whichever host that is. `DEVTEAM_BROWSER_BRIDGE_CMD`
+    is the one escape hatch: a command that takes the script as its last argument
+    and prints a JSON result (a test double, or a host's own bridge).
     """
     env_map = os.environ if env is None else env
     prof = browser_profile(env=env_map, home=home)
@@ -254,18 +237,6 @@ def execute_browser_script(
         return subprocess.CompletedProcess(
             res.args, res.returncode, strip_relay_banner(res.stdout or ""), res.stderr or ""
         )
-
-    if prof["host"] == "opencode":
-        binary = shutil.which("browser-control")
-        if binary:
-            cmd = [binary, "execute"]
-            if json_output:
-                cmd.append("--json")
-            cmd.append(script)
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-            return subprocess.CompletedProcess(
-                res.args, res.returncode, strip_relay_banner(res.stdout or ""), res.stderr or ""
-            )
 
     msg = host_request_message(task=task, url=url, steps=steps, host=prof["host"],
                                env=env_map, home=home)

@@ -7,10 +7,10 @@ asset generation:
    - Runs headless Chrome without opening visible tabs or stealing window focus.
    - Completely isolated from daily browsing and multiple open tabs.
 2. Active Host Browser Fallback (via `browser_host`):
-   - Under OpenCode, falls back to `browser-control execute` if the persistent profile
-     is not yet initialized or requires interactive re-authentication.
-   - Under Antigravity or Claude, emits a structured `[BROWSER_HOST_REQUEST]` so the
-     driving agent executes the step with its own native browser control.
+   - When the persistent profile is not yet initialized or needs interactive
+     re-authentication, emits a structured `[BROWSER_HOST_REQUEST]` so the driving
+     agent executes the step with its own browser tool (Claude in Chrome,
+     Antigravity's browser subagent, or the host's built-in browser).
 
 Zero project names — generic across all projects.
 """
@@ -42,8 +42,8 @@ function resolvePlaywright() {
     '/opt/homebrew/lib/node_modules/playwright',
     '/usr/local/lib/node_modules/playwright-core',
     '/usr/local/lib/node_modules/playwright',
-    '/opt/homebrew/lib/node_modules/@opencode-ai/browser-control/node_modules/playwright-core',
-    '/usr/local/lib/node_modules/@opencode-ai/browser-control/node_modules/playwright-core',
+    path.join(process.env.DEVTEAM_TEAM_BROWSER || '', 'node_modules', 'playwright-core'),
+    path.join(process.env.DEVTEAM_TEAM_BROWSER || '', 'node_modules', 'playwright'),
   ];
   for (const c of cand) {
     if (c && fs.existsSync(c)) return c;
@@ -203,6 +203,7 @@ def headless_signed_in(log: Callable[[str], None] | None = None) -> tuple[bool, 
         runner_path = r_file.name
     env = os.environ.copy()
     env["DEVTEAM_GEMINI_PROFILE"] = str(profile)
+    env["DEVTEAM_TEAM_BROWSER"] = str(Path(__file__).resolve().parent / "browser")
     chrome = _find_chrome_executable()
     if chrome:
         env["DEVTEAM_CHROME_BIN"] = chrome
@@ -238,8 +239,7 @@ def execute(script: str, timeout: int = 900,
 
     Prefers standalone headless Playwright when a valid profile exists.
     Otherwise delegates through `browser_host.execute_browser_script(...)`
-    (OpenCode's `browser-control`, or a host-delegation request for
-    Antigravity / Claude).
+    (a host-delegation request the orchestrator fulfils with its own browser tool).
 
     `provider` names whose session the script drives. Only Gemini has a persistent
     headless profile (the one `gemini-auth` writes); ChatGPT and signed-out Gemini
@@ -274,6 +274,7 @@ def execute(script: str, timeout: int = 900,
 
         env = os.environ.copy()
         env["DEVTEAM_GEMINI_PROFILE"] = str(profile)
+        env["DEVTEAM_TEAM_BROWSER"] = str(Path(__file__).resolve().parent / "browser")
         if chrome:
             env["DEVTEAM_CHROME_BIN"] = chrome
 
@@ -372,6 +373,7 @@ def auth_flow(timeout: int = 300, log: Callable[[str], None] | None = None) -> b
 
     env = os.environ.copy()
     env["DEVTEAM_GEMINI_PROFILE"] = str(profile)
+    env["DEVTEAM_TEAM_BROWSER"] = str(Path(__file__).resolve().parent / "browser")
     env["DEVTEAM_CHROME_BIN"] = chrome
     env["DEVTEAM_GEMINI_HEADLESS"] = "0"  # Headed for login
 

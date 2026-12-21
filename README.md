@@ -233,7 +233,7 @@ graphic + screenshots in the editorial order through the Play API, commits the e
 bytes back through a fresh edit. **The publish itself is a browser step** — the API cannot grant
 permissions (`PERMISSION_DENIED` on commit means the service account needs *Manage store
 presence*, a Play Console setting) and cannot release a listing held by **Managed publishing**.
-Use the active host's browser control (Antigravity's `browser` subagent, Claude browser control, or OpenCode's `browser-control`) on the owner's own Play
+Use the orchestrator's own browser tool (Claude in Chrome under Claude Code, Antigravity's `browser` subagent, or the host's built-in browser) on the owner's own Play
 Console session to finish and to verify the public listing page; an upload is not a publish and a
 committed edit is not a live listing.
 `cli.py release` bumps the version from the latest remote tag, writes the

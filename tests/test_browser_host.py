@@ -1,4 +1,4 @@
-"""Tests for host-aware browser control routing across Antigravity, Claude, and OpenCode."""
+"""Tests for host-aware browser routing: every host hands a browser step to its own tool."""
 from __future__ import annotations
 
 import os
@@ -70,13 +70,12 @@ class AsksHostRoutingTests(unittest.TestCase):
             self.assertIn("Claude", claude["label"])
             self.assertNotIn("browser-control execute", claude["run"])
 
-            (home / ".config" / "opencode").mkdir(parents=True)
-            (home / ".config" / "opencode" / "opencode.jsonc").write_text('{"mcp": {"browser-control": {}}}')
-            with mock.patch("shutil.which", return_value="/opt/homebrew/bin/browser-control"):
-                oc = asks.probe_tools(home=home, env={"OPENCODE_ORCHESTRATOR_PROVIDER": "go"})["browser"]
+            oc = asks.probe_tools(home=home, env={"OPENCODE_ORCHESTRATOR_PROVIDER": "go"})["browser"]
             self.assertEqual(oc["host"], "opencode")
             self.assertTrue(oc["available"])
-            self.assertIn("browser-control execute", oc["run"])
+            self.assertEqual(oc["driver"], "host-browser")
+            self.assertNotIn("browser-control", oc["run"])
+            self.assertIn("own browser tool", oc["run"])
 
 
 class ExecuteBrowserScriptTests(unittest.TestCase):
@@ -102,18 +101,29 @@ class ExecuteBrowserScriptTests(unittest.TestCase):
         self.assertIn("[BROWSER_HOST_REQUEST]", res_claude.stderr)
         self.assertIn("claude", res_claude.stderr)
 
-    def test_opencode_runs_browser_control_and_strips_session_banner(self) -> None:
-        fake = subprocess.CompletedProcess(
-            args=["/opt/homebrew/bin/browser-control"],
-            returncode=0,
-            stdout='Session: tidy-tiger-1. Continue with --session\n{"ok": true, "value": {"url": "https://play.google.com/console"}}',
-            stderr="",
-        )
-        with mock.patch("shutil.which", return_value="/opt/homebrew/bin/browser-control"), \
-             mock.patch("subprocess.run", return_value=fake) as run_mock:
+    def test_every_host_gets_a_host_request_and_nothing_is_spawned(self) -> None:
+        with mock.patch("subprocess.run") as run_mock:
             res = browser_host.execute_browser_script(
                 "return 1;",
+                task="Read Play Console",
                 env={"OPENCODE_ORCHESTRATOR_PROVIDER": "go"},
+            )
+        run_mock.assert_not_called()
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("[BROWSER_HOST_REQUEST]", res.stderr)
+        self.assertNotIn("browser-control", res.stderr)
+
+    def test_bridge_command_override_still_runs_and_strips_a_banner(self) -> None:
+        fake = subprocess.CompletedProcess(
+            args=["bridge"],
+            returncode=0,
+            stdout='Session: tidy-tiger-1\n{"ok": true, "value": {"url": "https://play.google.com/console"}}',
+            stderr="",
+        )
+        with mock.patch("subprocess.run", return_value=fake) as run_mock:
+            res = browser_host.execute_browser_script(
+                "return 1;",
+                env={"DEVTEAM_BROWSER_BRIDGE_CMD": "my-bridge --json"},
             )
         self.assertEqual(run_mock.call_count, 1)
         self.assertEqual(res.returncode, 0)

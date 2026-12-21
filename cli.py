@@ -4600,8 +4600,8 @@ def cmd_gemini_auth(args: argparse.Namespace) -> int:
         signed, why = gemini_browser.headless_signed_in(log=print)
         print(f"  signed in:  {'YES' if signed else 'NO'} ({why})")
         if not signed:
-            print("  note: a paint run does not stop here — it delegates to the active host's")
-            print("        browser control (or browser-control under OpenCode). Signing this")
+            print("  note: a paint run does not stop here — it delegates to the orchestrator's")
+            print("        own browser tool (Claude in Chrome, or the host's built-in browser). Signing this")
             print("        profile in makes the run headless and leaves your tabs alone; it is not required for a paint to succeed.")
         return 0 if signed else 1
     if ready and not getattr(args, "force", False):

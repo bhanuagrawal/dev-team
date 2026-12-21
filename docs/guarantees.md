@@ -194,7 +194,7 @@ refuses.
    ask is even the owner's is **decided by code, not by the agent's judgement**:
    `team/asks.py` classifies every ask/flag against a rule table and the tools this
    machine actually has, and `record`, `doctor` and `alarm` print the verdict
-   (`agent-tool: browser-control CAN do this …`). An ask a browser or desktop
+   (`agent-tool: the orchestrator's browser CAN do this …`). An ask a browser or desktop
    driver can complete is **agent work** — do it, don't relay it; only what the
    verdict names as owner-only (a policy act, a payment instrument, the owner's
    legal/identity answers, one 2FA tap) reaches them.

@@ -76,7 +76,7 @@ owner asks for it; it is no longer needed to keep a listing current.
    frame `composition`, evidence) — a direction without its own composition is refused.
    Publishing a listing is a **browser** step, not an API call: the Play API uploads and
    commits an edit, but permissions ("Manage store presence") and **Managed publishing** are
-   console-only, so `store-publish` ends in Play Console through `browser-control` and nothing
+   console-only, so `store-publish` ends in Play Console through the orchestrator's own browser tool and nothing
    is called live from an API answer.
 
 5. **Storefront Brand & Marketing Posters (Rule 5):**

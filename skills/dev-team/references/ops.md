@@ -146,7 +146,7 @@ The owner may ask for ONE agent only, and that must work:
      (dry run) / `--yes` uploads icon + feature graphic + screenshots in the editorial order,
      commits the edit, and reads the bytes back through a fresh edit. That is where the API
      stops: it cannot grant permissions and it cannot release a listing that **Managed
-     publishing** is holding. So this step is finished in the **browser** — using the active host's browser control (`browser` subagent in Antigravity, Claude browser control, or `browser-control` in OpenCode),
+     publishing** is holding. So this step is finished in the **browser** — using the orchestrator's own browser tool (Claude in Chrome under Claude Code, the `browser` subagent in Antigravity, or the host's built-in browser),
      driving the owner's own logged-in Play Console session — and it is never called done from
      an API answer:
      - `PERMISSION_DENIED` on commit = the service account lacks **Manage store presence** for

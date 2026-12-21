@@ -30,7 +30,7 @@ commands, in order, with the reasoning and the failure branches.
    with the tool the review names:
    - **shell** — install a missing CLI with Homebrew, start a CLI's own web/device
      sign-in (`gh auth login --web`, `gcloud auth login --no-launch-browser`);
-   - **browser** — the active agentic host's own browser control (Antigravity's built-in `browser` subagent, Claude's Chrome/browser control, or OpenCode's `browser-control`): approve that sign-in,
+   - **browser** — the orchestrator's own browser tool (Claude in Chrome under Claude Code, Antigravity's built-in `browser` subagent, or the host's built-in browser): approve that sign-in,
      enable an API, create a reader key, grant a role, link a property, change a
      Play Console setting (`devteam asks <project>` prints the host-specific run command);
    - **MCP connectors / desktop-use** — whatever this session has that reaches the

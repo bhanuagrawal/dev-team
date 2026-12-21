@@ -46,8 +46,9 @@ from . import browser_host
 # evidence line says what was missing.
 TOOLS: dict[str, dict] = {
     # Note: "browser" is resolved dynamically per active agentic host via
-    # browser_host.browser_profile() (Antigravity browser subagent, Claude
-    # browser control, or OpenCode browser-control).
+    # browser_host.browser_profile() — always the orchestrator's OWN browser tool
+    # (Claude in Chrome, the Antigravity browser subagent, or the host's built-in
+    # browser). There is no relay or CLI to install.
     #
     # The agent's own shell: always present. Installing a CLI with the machine's
     # package manager, or starting a CLI's own sign-in, is work, not a chore.
