@@ -356,40 +356,45 @@ def role_cfg(role: str) -> dict:
     return (runtimes().get("roles") or {}).get(role) or {}
 
 
-def claude_role_model(role: str) -> str:
-    """The alias claude-config/models.json gives a role — the Claude path's ONLY
-    model source. agentconfig.env's *_LLM_MODEL belong to the OpenAI-compatible
-    path. Empty when the SDK config cannot be read (doctor says so)."""
+def subscription_role_model(role: str, backend: str | None = None) -> str:
+    """Resolve a role's alias from <backend>-config/models.json for any
+    subscription CLI backend (agy-sub, claude-sub, opencode-sub)."""
     import sys
     agentconfig = str(Path.home() / "agentconfig")
     if agentconfig not in sys.path:
         sys.path.insert(0, agentconfig)
     try:
-        from llm_backends import role_model
-        return role_model(role)
+        from llm_backends import backend_role_model
+        return backend_role_model(backend or os.environ.get("LLM_BACKEND"), role)
     except Exception:
         return ""
+
+
+def claude_role_model(role: str) -> str:
+    """Backward-compatible wrapper for callers expecting the active sub model."""
+    return subscription_role_model(role, backend="claude-sub")
 
 
 def resolve_model(cfg: dict) -> str:
     """Role token ('llm' | 'thinker' | 'orchestrator') -> the model for the
     active backend.
 
-    On LLM_BACKEND=claude-sub the role's alias comes from claude-config/models.json
-    (opus/sonnet/haiku); LLM_MODEL there names an HTTP model the Claude CLI cannot
-    run. Otherwise the qualified id agentconfig publishes session-wide. Any other
-    token is taken as a literal id."""
+    On subscription CLI backends (agy-sub / claude-sub / opencode-sub), the
+    role's model comes from <backend>-config/models.json. Otherwise the
+    qualified id agentconfig publishes session-wide. Any other token is taken
+    as a literal id."""
     token = (cfg or {}).get("model", "") or ""
-    claude = (os.environ.get("LLM_BACKEND") or "").strip() == "claude-sub"
+    backend = (os.environ.get("LLM_BACKEND") or "").strip()
+    is_sub = backend in ("claude-sub", "agy-sub", "opencode-sub")
     if token == ORCHESTRATOR_TOKEN:
-        if claude:
-            return claude_role_model(token)
+        if is_sub:
+            return subscription_role_model(token, backend=backend)
         provider = role_env("OPENCODE_ORCHESTRATOR_PROVIDER")
         model = role_env("OPENCODE_ORCHESTRATOR_MODEL")
         return f"{provider}/{model}" if provider and model else ""
     if token in ROLE_ENV:
-        if claude:
-            return claude_role_model(token)
+        if is_sub:
+            return subscription_role_model(token, backend=backend)
         return role_env(ROLE_ENV[token])
     return token
 

@@ -74,7 +74,7 @@ MODEL="$(orch_model)"
 # MODEL is only required by the OpenCode branch below. The Claude-subscription
 # branch uses its own model alias (CLAUDE_MODEL), so an empty MODEL is not fatal
 # when the backend has been switched to Claude.
-if [ "${LLM_BACKEND:-}" != "claude-sub" ] && [ -z "$MODEL" ]; then
+if [ "${LLM_BACKEND:-}" != "claude-sub" ] && [ "${LLM_BACKEND:-}" != "agy-sub" ] && [ "${LLM_BACKEND:-}" != "opencode-sub" ] && [ -z "$MODEL" ]; then
   echo "ERROR: no orchestrator model resolved (check agentconfig env)" >> "$TEAM/logs/launchd.log"
   rm -rf "$LOCK"
   exit 1
@@ -113,7 +113,22 @@ CLAUDE_CLI="${CLAUDE_CLI:-$HOME/Generic/.venv-opencode-go-test/lib/python3.15/si
 claude_role_model() {
   python3 -c 'import sys, pathlib; sys.path.insert(0, str(pathlib.Path.home() / "agentconfig")); from llm_backends import role_model; print(role_model(sys.argv[1]))' "$1" 2>/dev/null
 }
-if [ "${LLM_BACKEND:-}" = "claude-sub" ]; then
+if [ "${LLM_BACKEND:-}" = "agy-sub" ]; then
+  AGY_CLI="${AGY_CLI:-$(command -v agy || echo "$HOME/.local/bin/agy")}"
+  AGY_MODEL="${AGY_MODEL:-$MODEL}"
+  if [ -z "$AGY_MODEL" ]; then
+    echo "ERROR: no Antigravity model for role orchestrator (check ~/agentconfig/agy-config/models.json)" >> "$TEAM/logs/launchd.log"
+    rm -rf "$LOCK"
+    exit 1
+  fi
+  echo "=== orchestrator: agy-sub (model $AGY_MODEL) ===" >> "$TEAM/logs/launchd.log"
+  run_capped 5400 "$AGY_CLI" -p "Use the dev-team skill. $PROMPT" \
+    --model "$AGY_MODEL" --dangerously-skip-permissions
+elif [ "${LLM_BACKEND:-}" = "opencode-sub" ]; then
+  OC_MODEL="${OC_MODEL:-$MODEL}"
+  echo "=== orchestrator: opencode-sub (model $OC_MODEL) ===" >> "$TEAM/logs/launchd.log"
+  run_capped 5400 opencode run --title "dev-team $PROJECT $(date +%F)" --model "$OC_MODEL" --auto "$PROMPT"
+elif [ "${LLM_BACKEND:-}" = "claude-sub" ]; then
   CLAUDE_MODEL="${CLAUDE_MODEL:-$MODEL}"
   MESSENGER_MODEL="$(claude_role_model nothink)"
   # Planner (`devteam plan`) runs as its own headless call on the

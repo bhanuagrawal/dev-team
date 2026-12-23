@@ -55,11 +55,13 @@ _OPENCODE_ENV_KEYS = (
 _HOST_ALIASES = {
     "antigravity": "antigravity",
     "agy": "antigravity",
+    "agy-sub": "antigravity",
     "gemini": "antigravity",
     "claude": "claude",
     "claude-code": "claude",
     "claude-sub": "claude",
     "opencode": "opencode",
+    "opencode-sub": "opencode",
     "codex": "opencode",
 }
 
@@ -80,9 +82,11 @@ def detect_agent_host(env: Mapping[str, str] | None = None,
     if any((env.get(k) or "").strip() for k in _ANTIGRAVITY_ENV_KEYS):
         return "antigravity"
     backend = (env.get("LLM_BACKEND") or "").strip().lower()
+    if backend == "agy-sub":
+        return "antigravity"
     if backend == "claude-sub" or any((env.get(k) or "").strip() for k in _CLAUDE_ENV_KEYS):
         return "claude"
-    if backend == "opencode" or any((env.get(k) or "").strip() for k in _OPENCODE_ENV_KEYS):
+    if backend in ("opencode", "opencode-sub") or any((env.get(k) or "").strip() for k in _OPENCODE_ENV_KEYS):
         return "opencode"
 
     if any((home / rel).is_file() for rel in OPENCODE_HARNESS_CONFIGS):

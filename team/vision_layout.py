@@ -273,27 +273,30 @@ def ask(cfg: dict[str, Any], prompt: str, image: Path | None, *, mime: str = "im
         meta["ms"] = int((time.monotonic() - t0) * 1000)
         return text, meta
 
-    if cfg["provider"] == "claude-sub":
-        # Same Claude Pro login as the text backends: the SDK sends the image
-        # as an Anthropic content block, so no base URL / key / HTTP proxy.
-        try:
-            from llm_backends import get_chat, ask_vision_sync, ask_sync
-        except ImportError:
-            import sys
-            sys.path.insert(0, str(Path.home() / "agentconfig"))
-            from llm_backends import get_chat, ask_vision_sync, ask_sync
-        try:
-            import claude_agent_sdk  # noqa: F401  (nightly/system python may lack it)
-        except ImportError:
-            text, child = _claude_vision_via_sdk_venv(cfg, prompt, image, mime)
-            for k in ("model", "in", "out"):
-                if child.get(k):
-                    meta[k] = child[k]
-            return done(text)
-        # The Claude path takes its model from claude-config/models.json by role
-        # (vision / vision_nav), never from agentconfig.env's VISION_LLM_MODEL.
+    # Subscription CLI backends (agy-sub, claude-sub, opencode-sub) all share
+    # the same `llm_backends` seam — no base URL, API key or HTTP proxy.
+    try:
+        from llm_backends import get_chat, ask_vision_sync, ask_sync, is_subscription_backend
+    except ImportError:
+        import sys
+        sys.path.insert(0, str(Path.home() / "agentconfig"))
+        from llm_backends import get_chat, ask_vision_sync, ask_sync, is_subscription_backend
+
+    if is_subscription_backend(cfg["provider"]):
+        provider = cfg["provider"]
+        if provider == "claude-sub":
+            try:
+                import claude_agent_sdk  # noqa: F401  (nightly/system python may lack it)
+            except ImportError:
+                text, child = _claude_vision_via_sdk_venv(cfg, prompt, image, mime)
+                for k in ("model", "in", "out"):
+                    if child.get(k):
+                        meta[k] = child[k]
+                return done(text)
+        # Each subscription backend takes its model from <name>-config/models.json
+        # by role (vision / vision_nav), never from agentconfig.env's VISION_LLM_MODEL.
         sdk_role = {"nav": "vision_nav"}.get(cfg.get("role") or "", "vision")
-        chat = get_chat(sdk_role, backend="claude-sub")
+        chat = get_chat(sdk_role, backend=provider)
         reply = (ask_vision_sync(chat, prompt, image, mime=mime) if image
                  else ask_sync(chat, prompt))
         usage = getattr(reply, "usage", None)
