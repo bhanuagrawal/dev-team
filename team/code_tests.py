@@ -64,10 +64,10 @@ SKIP_DIR_PARTS = {"build", "generated", "__pycache__", ".pipeline", ".gradle",
 # live under ui/ too and need unit tests, not UI tests.
 _UI_CODE_RE = re.compile(
     r"@Composable\b"
-    r"|:\s*(?:AppCompat|Component)?Activity\b"
-    r"|:\s*Fragment\b"
-    r"|:\s*Dialog\b"
-    r"|:\s*View\b"
+    r"|\bclass\s+\w+(?:\s*\([^)]*\))?\s*:\s*(?:AppCompat|Component)?Activity\b"
+    r"|\bclass\s+\w+(?:\s*\([^)]*\))?\s*:\s*Fragment\b"
+    r"|\bclass\s+\w+(?:\s*\([^)]*\))?\s*:\s*Dialog\b"
+    r"|\bclass\s+\w+(?:\s*\([^)]*\))?\s*:\s*View\b"
     r"|\bsetContent\s*\{"
     r"|\bAndroidView\s*\("
     r"|\bextends\s+(?:AppCompat)?Activity\b"
