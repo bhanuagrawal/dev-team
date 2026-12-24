@@ -121,9 +121,9 @@ if [ "${LLM_BACKEND:-}" = "agy-sub" ]; then
     rm -rf "$LOCK"
     exit 1
   fi
-  echo "=== orchestrator: agy-sub (model $AGY_MODEL, remote-control) ===" >> "$TEAM/logs/launchd.log"
+  echo "=== orchestrator: agy-sub (model $AGY_MODEL) ===" >> "$TEAM/logs/launchd.log"
   run_capped 5400 "$AGY_CLI" -p "Use the dev-team skill. $PROMPT" \
-    --model "$AGY_MODEL" --remote-control --dangerously-skip-permissions
+    --model "$AGY_MODEL" --dangerously-skip-permissions
 elif [ "${LLM_BACKEND:-}" = "opencode-sub" ]; then
   OC_MODEL="${OC_MODEL:-$MODEL}"
   echo "=== orchestrator: opencode-sub (model $OC_MODEL) ===" >> "$TEAM/logs/launchd.log"
