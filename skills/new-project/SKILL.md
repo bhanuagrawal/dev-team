@@ -61,7 +61,8 @@ Then ONE message back to the owner — confirmations, not questions:
 - only what needs a human: a Play account fee, a password, a phone tap.
 
 Defaults the owner is NOT asked about (they may override in the same reply):
-repo private; Firebase deferred (Noop analytics); no web companion. The
+repo private; Firebase with real analytics and crash reports from the first build (a
+no-op tracker left BookSwap blind for 11 days); no web companion. The
 service-account and GA4 notes below still apply when those are wired:
 5. `PLAY_SERVICE_ACCOUNT_JSON`: if Play exists, walk them through creating the
    service account (Google Cloud console → Play Console → Users & permissions
@@ -240,9 +241,9 @@ and see the goal the whole app is now aimed at.
 Status summary to owner: what's live, what's pending gates, next build time.
 
 ## STAGE MODEL (an app reaches steady-state in stages — never block on a future one)
-- **Stage 1 (agent, now):** scaffold from official template → GitHub repo (agent-created, private default, package derived from app name) → keystore generated + 4 secrets → CI workflow committed → **first v1.0.0 tag push = GREEN CI build on GitHub Actions** even with zero Play access (upload auto-DEFERRED — see reference workflow's conditional upload step). Firebase deferred by default (Noop tracker).
+- **Stage 1 (agent, now):** scaffold from official template → GitHub repo (agent-created, private default, package derived from app name) → keystore generated + 4 secrets → CI workflow committed → **first v1.0.0 tag push = GREEN CI build on GitHub Actions** even with zero Play access (upload auto-DEFERRED — see reference workflow's conditional upload step). Firebase, real `logEvent` calls and Crashlytics are part of this stage; what only a browser can create is listed, never replaced by a tracker that does nothing.
 - **Stage 2 (after owner gate):** owner provides Play service-account JSON → agent sets the secret → the conditional turns ON → next release lands on internal testing automatically. Agent verifies + records.
-- **Stage 3 (later, owner-triggered):** Firebase project + google-services.json → agent integrates + swaps Noop. 
+- **Stage 3:** `devteam connections <app>` shows nothing missing (reviews, installs, vitals, testers).
 - **Later-phase agents (explicitly NOT now, owner roadmap):** Play-account-creation agent; designer agent. Do not fake them; list them as deferred in run reports.
 - Reporting rule: every run/summary states `stages satisfied → pending → deferred`. A stage's absence never blocks an already-satisfied one.
 

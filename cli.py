@@ -1083,6 +1083,8 @@ def cmd_graph(args: argparse.Namespace) -> int:
                              ".venv/bin/pip install -r requirements-graph.txt")
         os.execv(str(venv), [str(venv), str(TEAM_ROOT / "cli.py"), *sys.argv[1:]])
     from team import graph
+    if args.project == "new" or args.idea:
+        return _graph_new(args)
     if args.diagram:
         print(graph.diagram())
         return 0
@@ -1095,7 +1097,48 @@ def cmd_graph(args: argparse.Namespace) -> int:
     spec = str(task_spec_path(project, args.task_spec).resolve()) if args.task_spec else ""
     return graph.run(project, task_spec=spec, answer=args.answer or "", new=args.new,
                      stop_before=args.stop_before or "", unattended=args.unattended,
-                     coder=args.coder or "", reviewer=args.reviewer or "")
+                     coder=args.coder or "", reviewer=args.reviewer or "",
+                     request=args.request or "")
+
+
+def _graph_new(args: argparse.Namespace) -> int:
+    """`devteam graph new`: one sentence to an app, then its first regular run."""
+    from team import graph, newapp
+    if args.diagram:
+        print(graph.diagram(newapp.FLOW))
+        return 0
+    if args.project not in (None, "new") or args.task_spec or args.request:
+        raise SystemExit('a new app starts with: devteam graph new --idea "<the owner\'s words>"')
+    home = newapp.HOME
+    home.mkdir(parents=True, exist_ok=True)
+    if args.status:
+        print(graph.status(home, newapp.FLOW))
+        return 0
+    rc = graph.run(home, idea=args.idea or "", answer=args.answer or "", new=args.new,
+                   stop_before=args.stop_before or "", unattended=args.unattended,
+                   coder=args.coder or "", reviewer=args.reviewer or "",
+                   ops_factory=newapp.NewOps, flow=newapp.FLOW)
+    made = newapp.HOME_FILE(home)
+    if rc or not made.is_file():
+        return rc
+    app = Path(json.loads(made.read_text())["app"])
+    made.unlink()
+    return graph.run(app, unattended=args.unattended, coder=args.coder or "",
+                     reviewer=args.reviewer or "")
+
+
+def cmd_connections(args: argparse.Namespace) -> int:
+    """Every service an app is connected to, seen by code; --fix makes the ones it can."""
+    project = resolve_project(args.project)
+    from team import connections
+    from team.core import git
+    if args.fix:
+        made = connections.fix(project)
+        print("connected: " + (", ".join(made) or "nothing left that code can connect alone"))
+    git(["fetch", "-q", "origin"], cwd=project, timeout=120)
+    table = connections.rows(project)
+    print(connections.as_json(table) if args.json else connections.text(project, table))
+    return 0 if all(r["ok"] for r in table) else 1
 
 
 def cmd_run_orchestrator(args: argparse.Namespace) -> int:
@@ -6980,11 +7023,15 @@ def main() -> None:
     gr = sub.add_parser("graph", help="one run as a graph: separate AIs write the test, the code "
                                       "and the review; code owns the order, the retry limits and "
                                       "the release-candidate call. Run it again to continue")
-    gr.add_argument("project", nargs="?")
+    gr.add_argument("project", nargs="?", help="an app, or `new` for one that does not exist yet")
+    gr.add_argument("--idea", help="with `new`: the owner's words for the app, verbatim")
+    gr.add_argument("--request", help="the owner's words for this app: judged against its rules, "
+                                      "then built first")
     gr.add_argument("--task-spec", help="build this spec instead of planning and picking")
     gr.add_argument("--stop-before", help="stop before this step (e.g. release)",
                     choices=["plan", "pick", "worktree", "acceptance", "develop", "gates",
-                             "review", "walk", "verify", "release", "finish"])
+                             "review", "walk", "verify", "release", "finish",
+                             "scaffold", "repo", "services", "firstbuild"])
     gr.add_argument("--answer", help="answer the question the run is waiting on ('stop' ends it)")
     gr.add_argument("--new", action="store_true", help="drop the open run and start another")
     gr.add_argument("--status", action="store_true", help="what each step did, and what is next")
@@ -6994,6 +7041,12 @@ def main() -> None:
     gr.add_argument("--coder", choices=["claude-sub", "agy-sub", "opencode-sub"])
     gr.add_argument("--reviewer", choices=["claude-sub", "agy-sub", "opencode-sub"])
     gr.set_defaults(fn=cmd_graph)
+    cn = sub.add_parser("connections", help="which services an app is connected to, seen by "
+                                            "code, and who makes each missing one")
+    cn.add_argument("project")
+    cn.add_argument("--fix", action="store_true", help="make those that need only a setting")
+    cn.add_argument("--json", action="store_true")
+    cn.set_defaults(fn=cmd_connections)
     em = sub.add_parser("emulators");  em.add_argument("project"); em.add_argument("--record", action="store_true"); em.add_argument("--reset", action="store_true"); em.set_defaults(fn=cmd_emulators)
     r = sub.add_parser("release");     r.add_argument("project"); r.add_argument("--worktree", required=True); r.add_argument("--task-spec", required=True)
     r.add_argument("--rc", choices=["yes", "no"], default=None,

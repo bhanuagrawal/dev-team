@@ -9,6 +9,23 @@ name, package id, concept and feature list from them, and comes back once with
 confirmations (rivals + stance, package id) and only the human-only steps
 (`skills/new-project/SKILL.md` STEP 1).
 
+**As a graph** (since 2026-12-25): `devteam graph new --idea "<their words>"` holds the
+order below in code and checks each step's result (`docs/graph.md`).
+
+**What BookSwap taught** (created 2026-11-07, called complete the same day):
+
+| missing at "complete" | when it came | now held by |
+|---|---|---|
+| analytics existed, the app sent nothing (no-op tracker) | 11 days later | `services`: `logEvent` is in the code |
+| colours but no designed screens; it looked unfinished | 2 days | `designs`: an export per journey |
+| every new user's sign-in failed on a real phone | 1 day, found by the owner | `backend`: a brand-new user signs up; the core journey starts fresh |
+| finished screens nobody could open from the menu | 2 days, found by the owner | the phone walk; `scaffold` opens every destination |
+| no copy of the signing key, and a guessable password | 2 hours, asked by the owner | `sign`: random, backup verified |
+| no product rules | 8 days | `concept`: before any code |
+| no crash reports | 46 days | `services` |
+| Play reviews never read (one undeclared line) | 48 days | `connect`: `devteam connections --fix` |
+| Play Console refused it: advertising ID declaration, countries | same day, in a browser | listed by `connect` for the orchestrator |
+
 ## New App "In One Go" — Non-Negotiable Order & Hard Checklist
 
 When building and shipping a brand-new app MVP in one go, the agent MUST execute these steps in strict sequence before returning to the owner that work is done:

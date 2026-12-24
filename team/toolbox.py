@@ -188,9 +188,17 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
                              "reach its goal; no emulator", True),
     ("graph", "build", "one whole run as a graph: probe the AIs, plan, pick, acceptance test "
                        "by one AI, code by another, review by a third session, walk, verify, "
-                       "release; continues where it stopped",
-     ".pipeline/graph/*, then whatever each verb it calls writes",
-     "no AI answers; a source of failures out of tries; a task for a browser client", True),
+                       "release; continues where it stopped. --request \"<owner words>\" judges a "
+                       "request and builds it first; `graph new --idea \"<owner words>\"` makes a "
+                       "new app, asking once for its name and package id",
+     ".pipeline/graph/*, then whatever each verb it calls writes; new: a private repository, "
+     "a signing key, a Firebase project, a schedule",
+     "no AI answers; a source of failures out of tries; a task for a browser client; a step of "
+     "a new app whose result code cannot see", True),
+    ("connections", "read", "every service an app is connected to, seen by code (analytics that "
+                            "really receives, crashes, Play listing, reviews, installs, testers, "
+                            "signing backup) and who makes each missing one",
+     "--fix: profile.connections for Play, the Play upload secret", "nothing", True),
     ("web-walk", "build", "the browser twin of ux-flow: serve the task tree's web client, "
                           "sign in with the audit account against the real backend, run "
                           "the journey's declared web.steps, record every screen's words",

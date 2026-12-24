@@ -8,11 +8,51 @@ not use it yet; `docs/loop.md` is still the normal run.
 ```bash
 devteam graph <project>                        # start, or continue where it stopped
 devteam graph <project> --stop-before release  # everything except shipping
+devteam graph <project> --request "<words>"    # the owner asked for this: judge it, build it first
+devteam graph new --idea "<words>"             # an app that does not exist yet
 devteam graph <project> --task-spec <id>       # this task, no planning
 devteam graph <project> --status               # each step, its result, what is next
 devteam graph <project> --answer "<text>"      # answer its question ("stop" ends it)
 devteam graph --diagram                        # the picture, drawn from the code
 ```
+
+## The orchestrator's job (whoever types these commands)
+
+The orchestrator is not a step of the graph. It is whoever starts it: Claude, OpenCode,
+Antigravity, the nightly script, or a person. The graph decides what happens next; the
+orchestrator does the five things a graph cannot:
+
+1. **Start the right one, in the owner's own words.** A new app: `new --idea`. Something
+   they want in an app: `--request`. Otherwise plain `graph <project>`.
+2. **Carry the question.** Exit code 3: show the owner the question as printed and pass
+   their answer back with `--answer`, in their words. Never answer for them.
+3. **Run it again** on exit code 5. It continues at the step that stopped.
+4. **Do the browser work** the run lists as "still open", then prove it with
+   `devteam connections <project>`. Passwords, cards and legal ticks stay the owner's.
+5. **Report** what the run printed: outcome, version, what is still open.
+
+It never skips, repeats or reorders a step, edits code beside a run, or calls `release` or
+`promote` itself. If a step is wrong, the step is fixed in `team/graph.py`. With nobody
+watching, `--unattended` needs no AI in this seat at all.
+
+## A new app (`team/newapp.py`)
+
+| step | done by | code goes on only when |
+|---|---|---|
+| idea | AI turns one sentence into name, package id, job, search terms | the name, package id and repository are free |
+| rivals | code, live from Google Play | at least 5 real apps; else other terms, once |
+| concept | AI: concept card, product rules, core journey, feature list | all five questions answered, 3 rules, a journey that starts as a new user, features traced to rivals |
+| **confirm** | **the owner, once**: yes, stop, or what to change | yes. Nothing exists outside this machine before it |
+| scaffold | AI, from the official template | it has the agreed shape and compiles |
+| designs | AI, in Stitch | every place a journey visits has its exported screen |
+| repo, sign | code | private repository, random key, backup verified, secrets before the first push |
+| services | AI: Firebase, analytics, crash reports | measured; what needs a browser is handed on |
+| server? backend | AI, only when the core job needs one | a public https address answers |
+| firstbuild | code tags v1.0.0 | GitHub's own build is green |
+| connect | code | every connection is counted; the open ones are listed |
+
+Then the app's first regular run starts. "Passion project" counts only when the owner says
+it. A step already finished is not done twice.
 
 ## Who does what
 
@@ -35,13 +75,14 @@ finding above low, a review by the coder's own vendor, or a change nobody saw on
 
 | question | yes when | then |
 |---|---|---|
+| preflight: did the owner ask for something? | `--request` | the reviewer's AI says what it is, `admit` queues it first; one that breaks a rule stops with that rule |
 | start: run today? | started by hand, or it is the app's run day (every 3 days) | no: only the production question; retired: nothing |
 | blockers: is the project healthy? | `doctor` runs, and `asks` lists items a machine can do | a 20-minute shell session; the rest is listed |
 | market: research the rivals? | the app competes and the research is over 30 days old | `competition` |
 | milestone: is it finished? | none is open, or one that waited for user numbers is due to be judged | plan, which opens the next one and mails you |
 | planning: plan at all? | the last run failed or noticed another problem, nothing ready is queued, somebody outside the team changed main, the research is new, or the plan is over 7 days old. Your own request at the head: no | plan; otherwise straight to pick |
 | screens: look at the app first? | planning, and a screen's look or behaviour changed | `ux-audit`, then plan |
-| data: what can the planner read? | always collected before a plan | Google Analytics, crash data, reviews, installs, rivals, market, screens, commits; a source not connected is named and never blocks |
+| data: what can the planner read? | always collected before a plan | Google Analytics, crash data, reviews, installs, rivals, market, screens, commits; a source not connected is named and never blocks; one that needed only a setting is connected first |
 | pick: check-up first? | the core journeys never passed on a phone | `checkup`, once, then pick again |
 | pick: plan after all? | nothing can be built, or the parity plan is owed | plan, then pick again |
 | pick: a person needed? | only supervised work is left | asks you; unattended: no work |

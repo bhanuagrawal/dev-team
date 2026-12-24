@@ -22,7 +22,10 @@ devteam status <project>      # where the project stands: delivery ref, plan bas
                               # commits that moved main past it, queue
 ```
 
-Then decide the sequence yourself from that list — do not look for a route table;
+Running `devteam graph`? Then the sequence is code's and yours is the five-point job in
+`docs/graph.md` → "The orchestrator's job". Otherwise:
+
+decide the sequence yourself from that list — do not look for a route table;
 there isn't one any more (`devteam route` was retired because code cannot read
 intent). The planner (`devteam plan`) owns WHICH task is next; you own WHICH tools
 in what order.

@@ -126,7 +126,8 @@ class Runs(unittest.TestCase):
             def ask(self, backend, prompt, role="evaluator"):
                 if role == "thinker":
                     return "{}"
-                kind = "review" if "You are reviewing" in prompt else "acceptance"
+                kind = "review" if "You are reviewing" in prompt else \
+                    "request" if "The owner of an app asked" in prompt else "acceptance"
                 t.asked.append((kind, backend, prompt))
                 queue = t.answers[kind]
                 a = queue.pop(0) if len(queue) > 1 else queue[0]
@@ -168,6 +169,12 @@ class Runs(unittest.TestCase):
 
             def sources(self):
                 return ["Google Analytics"], ["Play reviews"]
+
+            def connect(self):
+                return []
+
+            def request_facts(self):
+                return {"kinds": ["feature"], "milestones": [{"id": "m1"}], "rules": self.law()}
 
             def screens_due(self):
                 return t.stale
@@ -239,6 +246,35 @@ class Runs(unittest.TestCase):
         release = next(c[1] for c in self.calls if c[0] == "release")
         self.assertEqual(release[-2:], ("--rc", "yes"))
         self.assertIn("shipped", self.recorded())
+
+    ASKED = {"kind": "feature", "advances": "m1", "why": "w", "verdict": "aligned",
+             "law": ["P1"], "effect": "obeys"}
+
+    def test_a_request_is_judged_by_admit_then_built_first(self):
+        self.answers["request"] = [self.ASKED]
+        self.assertEqual(self.go(request="let me export notes", coder="claude-sub"), 0)
+        admit = next(c[1] for c in self.calls if c[0] == "admit")
+        self.assertIn("let me export notes", admit)
+        self.assertEqual(self.verbs()[2:4], ["admit", "pick"])  # no research, no planning
+        self.assertEqual(self.asked[0][:2], ("request", "agy-sub"))
+
+    def test_a_request_that_breaks_a_rule_is_not_built(self):
+        self.answers["request"] = [{**self.ASKED, "effect": "contradicts"}]
+        self.rcs["admit"] = [2]
+        self.says["admit"] = "DELIVERY: x\n" + json.dumps(
+            {"verdict": "flag", "who": "owner", "question": "P1 says notes stay on the phone"})
+        self.assertEqual(self.go(request="sync notes to a server"), 4)
+        self.assertNotIn("pick", self.verbs())
+        self.assertEqual(self.coded, [])
+        self.assertIn("P1 says notes stay", self.out)
+
+    def test_a_misread_request_gets_one_correction(self):
+        self.answers["request"] = [self.ASKED]
+        self.rcs["admit"] = [2, 0]
+        self.says["admit"] = "x\n" + json.dumps(
+            {"verdict": "flag", "who": "agent", "question": "which milestone does this serve?"})
+        self.assertEqual(self.go(request="export"), 0)
+        self.assertIn("which milestone", self.asked[1][2])
 
     def test_findings_reach_the_coder_and_the_limit_is_code(self):
         self.answers["review"] = [FIX, SHIP]
