@@ -70,8 +70,8 @@ design tokens. Copy the project's idiom; do not introduce a second one.
    `DESKTOP` exports, not a stretched phone layout.
 8. **No unit tests, no UI tests** (retired by the owner, 2026-11-10; said again
    2026-12-24: a test written by the author of the code only agrees with the author).
-   Do not write, edit or run them. If your change makes an old one wrong, delete that
-   test file and say so. The proof is the walk on a phone.
+   Do not write, edit or run them. Delete an old one only when a signature you
+   changed stops it compiling, and say so; one that merely expects the old text stays. The proof is the walk on a phone.
 
 ## Done
 

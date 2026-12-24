@@ -45,9 +45,13 @@ class Pure(unittest.TestCase):
             agents.choose({"claude-sub": "", "agy-sub": "quota"}, {}, reviewer="agy-sub")
 
     def test_an_unreadable_verdict_is_never_a_ship(self):
-        for bad in ("looks good to me", '{"verdict": "ok"}', '{"verdict": "fix"}'):
+        for bad in ("looks good to me", '{"verdict": "ok"}', '{"verdict": "fix"}',
+                    '{"verdict": "fix", "findings": [{"severity": "high", "why": "y"}]}'):
             with self.assertRaises(ValueError):
                 review.parse_verdict(bad)
+        renamed = review.parse_verdict(json.dumps(
+            {"verdict": "fix", "findings": [{"severity": "low", "issue": "no label"}]}))
+        self.assertEqual(renamed["findings"][0]["what"], "no label")
         high = dict(SHIP, findings=FIX["findings"])
         self.assertEqual(review.parse_verdict("x " + json.dumps(high))["verdict"], "fix")
 

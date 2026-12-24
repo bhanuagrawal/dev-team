@@ -474,7 +474,8 @@ class Steps:
         note = f"{who['reviewer']}: {verdict['verdict']} — {verdict['note'][:200]}"
         if verdict["verdict"] == "ship" or self.cfg.get("review") == "advisory":
             return {**base, "go": "ok", "note": note}
-        lines = [f"[{f.get('severity')}] {f.get('file')}: {f.get('what')} ({f.get('why')})"
+        lines = [f"[{f.get('severity')}] {f.get('file')}: {f['what']}"
+                 + (f" ({f['why']})" if f["why"] else "")
                  for f in verdict["findings"]] or [verdict["note"]]
         if verdict["verdict"] == "block":
             return {**base, "go": "ask", "note": note, "ask": {
@@ -611,8 +612,8 @@ This replaces the "Done" and "Stuck" sections of develop.md:
 - Do NOT edit walk.* in the task spec or that journey in docs/ux-flows.json.
 - If the spec's context.design is blocked, answer the design first with the command it names.
 - Unit tests are retired: do NOT write, edit or run any. New ones and edits are undone. If
-  your change makes an old one wrong, delete that test file and say so. The phone walk,
-  judged by somebody else, is the proof.
+  a signature you changed stops an old one compiling, delete that file and say so; leave one
+  that only expects the old text. The phone walk, judged by somebody else, is the proof.
 - Compile with the spec's context.build.compile and leave everything uncommitted.
 - Last action: write {result} as JSON, nothing else in it:
   {{"status": "done", "summary": "<what changed, and what you could not do>"}}

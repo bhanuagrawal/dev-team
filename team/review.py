@@ -174,6 +174,9 @@ Answer with STRICT JSON only:
 - ship: does the task, nothing that would harm a user. Low findings are allowed.
 - fix: something is wrong and can be fixed in this change. Be specific.
 - block: needs a person to decide (the task is wrong, or it breaks a product rule).
+- This team keeps no unit or UI tests: never ask for one, and a deleted one is not a
+  finding. The walk fields and docs/ux-flows.json were written by somebody else; if they
+  are wrong, say so in the note, not as a finding for the coder.
 - Report only what the diff shows. No style opinions. Do not invent a finding to look
   thorough, and do not ship something you could not see enough of to judge."""
 
@@ -184,6 +187,11 @@ def parse_verdict(text: str) -> dict:
     if verdict not in VERDICTS:
         raise ValueError(f"verdict '{verdict}' is not one of {VERDICTS}")
     found = [f for f in data.get("findings") or [] if isinstance(f, dict)]
+    for f in found:  # a reviewer that renames the field still said something useful
+        f["what"] = str(f.get("what") or f.get("issue") or f.get("description") or "").strip()
+        f["why"] = str(f.get("why") or "").strip()
+    if any(not f["what"] for f in found):
+        raise ValueError('every finding needs "what": the coder is sent exactly that')
     if verdict == "fix" and not found:
         raise ValueError("a 'fix' verdict needs at least one finding")
     if verdict == "ship" and any(str(f.get("severity")).lower() == "high" for f in found):
