@@ -1147,7 +1147,15 @@ def compose_frames(project: Path, log: Any = None, force: bool = False,
     so the listing's provenance names the pixels a user would install rather
     than whatever ref the command happened to be standing on.
     """
-    spec = load_spec(project, create=False)
+    spec_root = tree
+    if spec_root is None:
+        if (project / ".git").is_dir():
+            from .core import DELIVERY_REF, git
+            if git(["rev-parse", "--verify", DELIVERY_REF], cwd=project, timeout=15).returncode == 0:
+                spec_root = _delivery_tree(project, None)
+        if spec_root is None:
+            spec_root = project
+    spec = load_spec(spec_root, create=False)
     scenes_dir = project / ".pipeline/storefront_scenes"
     if not scenes_dir.is_dir():
         return {"status": "ERROR", "error": "no rendered scenes — run storefront-scenes --render first"}
@@ -1166,7 +1174,7 @@ def compose_frames(project: Path, log: Any = None, force: bool = False,
     frames_dir.mkdir(parents=True, exist_ok=True)
 
     from . import storefront_review as sr
-    review = sr.load_review(project, spec)
+    review = sr.load_review(spec_root, spec)
     if review:
         ordered = sr.ordered_scenes(spec, review)
         cut = sr.rejected_ids(review)
@@ -1205,7 +1213,7 @@ def compose_frames(project: Path, log: Any = None, force: bool = False,
     art = st.art_of(tree or project)
     sig = st.signature(shipping, art)
     if refresh:
-        reason = st.redraw_reason(sfr.load_registry(project), prints, sig,
+        reason = st.redraw_reason(sfr.load_registry(spec_root), prints, sig,
                                   all((listing / name).is_file() for name in keep))
         if not reason:
             if log:
@@ -1240,7 +1248,7 @@ def compose_frames(project: Path, log: Any = None, force: bool = False,
         out_png = listing / name
         # A scene may still ship inside an ADOPTED composition (docs/frames/);
         # otherwise it gets the standard template. Either way the screen is the render.
-        adopted, source = sfr.html_for_scene(project, scene, png)
+        adopted, source = sfr.html_for_scene(spec_root, scene, png)
         size = _png_dims(png) or (SCREEN_W, SCREEN_H)
         html_file.write_text(adopted if adopted is not None
                              else st.render_html(scene, rank, png.resolve().as_uri(), art, size))
@@ -1291,7 +1299,7 @@ def compose_frames(project: Path, log: Any = None, force: bool = False,
         # HOW they were made is recorded every time: frames that inherited an
         # older "poster" label are what let a fallback listing reach Play.
         registry = sfr.load_registry(project)
-        adopted_any = any(sfr.frame_for_scene(project, str(sc["id"])) for sc in shipping)
+        adopted_any = any(sfr.frame_for_scene(spec_root, str(sc["id"])) for sc in shipping)
         registry["composition"] = {"path": "adopted" if adopted_any else st.COMPOSITION,
                                    "flags": [], "why": "", "at": recorded.get("rendered_at")}
         registry["listing"].update({"screens": prints, "art_sha": sig})
@@ -1349,7 +1357,7 @@ def preview_status(project: Path) -> dict[str, Any]:
     manifest = project / ".pipeline/storefront_scenes/manifest.json"
     data = json.loads(manifest.read_text()) if manifest.is_file() else {}
     from . import storefront_review as sr
-    review = sr.load_review(project, spec)
+    review = sr.load_review(spec_root, spec)
     return {
         "configured": True,
         "narrative": spec.get("narrative"),

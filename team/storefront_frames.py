@@ -309,16 +309,29 @@ def listing_record(project: Path, tree: Path | None = None) -> dict[str, Any]:
             "width": dims[0],
             "height": dims[1],
         })
-    spec_sha = ""
-    spec_file = project / SPEC_REL
-    if spec_file.is_file():
-        try:
-            spec_sha = spec_fingerprint(json.loads(spec_file.read_text()))
-        except Exception:
-            spec_sha = ""
-    source = ui_source(project)
     rendered = Path(tree).resolve() if tree else None
     from_worktree = bool(rendered and rendered != project.resolve())
+    spec_sha = ""
+    if tree:
+        spec_file = Path(tree) / SPEC_REL
+        if spec_file.is_file():
+            try:
+                spec_sha = spec_fingerprint(json.loads(spec_file.read_text()))
+            except Exception:
+                spec_sha = ""
+    else:
+        raw_spec = _git_out(project, ["show", f"origin/main:{SPEC_REL}"])
+        if raw_spec:
+            try:
+                spec_sha = spec_fingerprint(json.loads(raw_spec))
+            except Exception:
+                spec_sha = ""
+        elif (project / SPEC_REL).is_file():
+            try:
+                spec_sha = spec_fingerprint(json.loads((project / SPEC_REL).read_text()))
+            except Exception:
+                spec_sha = ""
+    source = ui_source(project)
     if from_worktree:
         # The pixels describe THIS tree's HEAD, whatever it is. Never origin/main.
         ref_sha = _git_out(rendered, ["rev-parse", "HEAD"])
@@ -345,6 +358,16 @@ def listing_record(project: Path, tree: Path | None = None) -> dict[str, Any]:
 def record_listing(project: Path, tree: Path | None = None) -> dict[str, Any]:
     """Stamp the registry with the provenance of the frames just composed."""
     registry = load_registry(project)
+    if tree is None and (project / ".git").is_dir():
+        raw_reg = _git_out(project, ["show", f"origin/main:{REGISTRY_REL}"])
+        if raw_reg:
+            try:
+                data = json.loads(raw_reg)
+                data.setdefault("frames", {})
+                data.setdefault("assign", {})
+                registry = data
+            except Exception:
+                pass
     block = listing_record(project, tree=tree)
     registry["listing"] = block
     save_registry(project, registry)
