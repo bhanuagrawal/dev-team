@@ -97,8 +97,8 @@ design tokens. Copy the project's idiom; do not introduce a second one.
 - For a UI task: the change matches the exported screen in
   `docs/stitch/screens/<id>/` (layout, type, spacing, imagery), not a token
   description of it.
-- For a web client task: `./scripts/web-check.sh` is green (tokens in sync, law
-  tests, `tsc --noEmit`, `vite build`) and the changed components match
+- For a web client task: `./scripts/web-check.sh` is green (tokens in
+  sync, `tsc --noEmit`, `vite build`) and the changed components match
   `docs/stitch/screens/web-*/`.
 - Then stop. `devteam verify` decides — run it, read the refusal, fix it, up to
   two iterations.

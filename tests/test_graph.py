@@ -350,6 +350,12 @@ class Runs(unittest.TestCase):
                     {"acceptance": {"needs_device": False}}):
             self.assertEqual(graph.release_candidate({**s, **bad})[0], "no", bad)
 
+    def test_what_counts_as_a_retired_test(self):
+        for rel, want in (("web/tests/a.test.ts", True), ("app/src/test/java/ATest.kt", True),
+                          ("app/src/test/java/StorefrontScreenshotsTest.kt", False),
+                          ("app/src/main/java/SpeedTest.kt", False)):
+            self.assertIs(graph.is_unit_test(rel), want, rel)
+
     def test_every_route_names_a_real_step(self):
         for name, routes in graph.EDGES.items():
             self.assertTrue(set(routes.values()) <= set(graph.STEPS), name)

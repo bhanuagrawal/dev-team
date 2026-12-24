@@ -646,6 +646,8 @@ def _read_result(path: Path) -> dict:
 
 
 def is_unit_test(rel: str) -> bool:
+    if rel.endswith((".test.ts", ".test.tsx")):
+        return True
     return (f"/{rel}".endswith(("Test.kt", "Tests.kt", "Test.java"))
             and any(f"/{d}/" in f"/{rel}" for d in TEST_DIRS)
             and Path(rel).name != "StorefrontScreenshotsTest.kt")

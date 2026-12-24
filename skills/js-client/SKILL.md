@@ -177,7 +177,7 @@ is a palette that will drift.
 
 ```
 web/
-  package.json            react + vite + typescript + tailwind + vitest
+  package.json            react + vite + typescript + tailwind
   index.html              fonts, title, OG; <div id="root">
   src/
     config.ts             API_BASE, identity URL, AREA constant (one place)
@@ -192,7 +192,6 @@ web/
     design/               tokens.css (generated) + base.css
     ui/                   components converted from the Stitch export
     app/stores.ts         composition root: one instance per seam/store
-  tests/                  law + store tests (named after the clauses)
 ```
 
 One store per surface; one composition root; no store constructed inside a
@@ -204,7 +203,7 @@ Ship a `scripts/web-check.sh` that runs, in order:
 
 ```bash
 python3 scripts/export-web-tokens.py --check   # tokens match the Kotlin theme
-npm ci && npm test                              # law + store tests
+npm ci
 npm run build                                   # tsc --noEmit && vite build
 ```
 
@@ -257,7 +256,7 @@ Then commit: the app, the screens, the docs page, and the dev-team changes.
       from that HTML.
 - [ ] Every read/write goes through the real backend; there is no direct database
       call and no fixture array.
-- [ ] The product laws are enforced in event handlers and covered by tests.
+- [ ] The product laws are enforced in event handlers. No unit tests (retired by the owner).
 - [ ] `npm run build` passes with zero type errors; tokens `--check` passes.
 - [ ] The three allowlists are recorded (host, redirect, CORS) and a real origin
       has answered a real request.
