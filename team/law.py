@@ -186,7 +186,8 @@ def entry_block(project: Path, entry: dict, profile: dict | None = None) -> str:
         return ""
     label = str(entry.get("label") or entry.get("id") or "?")
     return (f"'{label}' names no product clause — tie it to the one it serves "
-            f"(`devteam law {Path(project).name} --cite '{label}' --law <Pn> "
+            f"(a new entry: `queue add … --law <Pn>`; a queued one: "
+            f"`devteam law {Path(project).name} --cite '{label}' --law <Pn> "
             '--why "<why it serves it>"`), re-admit it, or drop it; a run may not '
             "build work the product cannot justify")
 

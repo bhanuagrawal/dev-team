@@ -1212,6 +1212,15 @@ def cmd_queue(args: argparse.Namespace) -> None:
         # `queue add` is the orchestrator's own hand — the one writer that could
         # bypass `admit`, `plan` and `brand` — so it is held to the same law.
         from team import law as law_mod
+        if getattr(args, "law", None):
+            ids = [p.strip().upper() for p in args.law.split(",") if p.strip()]
+            unknown = [i for i in ids
+                       if i not in {c["id"] for c in law_mod.clauses(project)}]
+            if unknown:
+                raise SystemExit(f"queue add refused — {', '.join(unknown)} is not "
+                                 "in PRODUCT.md")
+            entry["law"] = ",".join(ids)
+            entry["law_effect"] = "obeys"
         block = law_mod.write_block(project, entry, profile_of(project))
         if block:
             raise SystemExit(
@@ -6997,6 +7006,9 @@ def main() -> None:
                         f"(target {_queue.DEFAULT_EFFORT_MIN}, band "
                         f"{_queue.EFFORT_BAND[0]}-{_queue.EFFORT_BAND[1]})")
     q.add_argument("--supersedes", action="append", default=[])
+    q.add_argument("--law", default=None,
+                   help="PRODUCT.md clause(s) a NEW entry serves, e.g. P2 or P2,P16 "
+                        "(with --reason saying why)")
     q.set_defaults(fn=cmd_queue)
     ro = sub.add_parser("run-orchestrator"); ro.add_argument("project"); ro.add_argument("--prompt"); ro.add_argument("--timeout", type=int, default=5400); ro.set_defaults(fn=cmd_run_orchestrator)
     v = sub.add_parser("verify");      v.add_argument("project"); v.add_argument("--worktree"); v.add_argument("--task-spec"); v.add_argument("--skip-gradle", action="store_true"); v.add_argument("--skip-walks", action="store_true", help="every gate except the device walks; never recorded, so it cannot unlock a release"); v.set_defaults(fn=cmd_verify)
