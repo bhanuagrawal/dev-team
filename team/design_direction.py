@@ -64,24 +64,22 @@ def _sat_val(h: str) -> tuple[float, float, float]:
 def _read_doc(root: Path, rel: str) -> str:
     """Read `rel` from `DELIVERY_REF` when `root` is a checkout with that ref, else disk."""
     p = root / rel
-    if (root / ".git").is_dir():
+    if (root / ".git").is_dir() and git(["rev-parse", "--verify", DELIVERY_REF], cwd=root, timeout=15).returncode == 0:
         r = git(["show", f"{DELIVERY_REF}:{rel}"], cwd=root, timeout=15)
-        if r.returncode == 0 and r.stdout:
-            return r.stdout
+        return r.stdout if r.returncode == 0 else ""
     return p.read_text(errors="ignore") if p.is_file() else ""
 
 
 def fingerprint(project: Path) -> dict[str, Any]:
     """Palette + type identity read from the app's own design doc (no network)."""
-    doc = design_doc(project)
-    rel = doc.relative_to(project).as_posix() if doc else ""
-    if not rel:
-        for cand in ("docs/DESIGN.md", "docs/design.md"):
-            if (project / ".git").is_dir() and git(["cat-file", "-e", f"{DELIVERY_REF}:{cand}"], cwd=project, timeout=15).returncode == 0:
-                rel = cand
-                doc = project / cand
-                break
-    text = _read_doc(project, rel) if rel else ""
+    text = ""
+    doc_name = ""
+    for rel in ("docs/DESIGN.md", "docs/design.md"):
+        candidate = _read_doc(project, rel)
+        if candidate:
+            text = candidate
+            doc_name = str(project / rel)
+            break
     colors: list[str] = []
     for m in _HEX.finditer(text):
         c = m.group(1).upper()
@@ -91,7 +89,7 @@ def fingerprint(project: Path) -> dict[str, Any]:
     # Saturated colours are the accents; they carry the app's identity.
     accents = [c for c in colors if _sat_val(c)[1] > 0.45 and _sat_val(c)[2] > 0.45]
     dark = [c for c in colors if _sat_val(c)[2] < 0.25]
-    return {"doc": str(doc) if doc else "", "colors": colors, "accents": accents,
+    return {"doc": doc_name, "colors": colors, "accents": accents,
             "dark_canvas": bool(dark), "fonts": fonts}
 
 
@@ -113,9 +111,16 @@ def _resembles(a: dict[str, Any], b: dict[str, Any]) -> list[str]:
     return why
 
 
+def _same_dir(a: Path, b: Path) -> bool:
+    try:
+        return a.samefile(b)
+    except OSError:
+        return str(a.resolve()).lower() == str(b.resolve()).lower()
+
+
 def other_projects(project: Path) -> list[Path]:
     out: list[Path] = []
-    seen = {os.path.normcase(str(project.resolve()))}
+    seen: list[Path] = [project]
     for base in PROJECTS_BASES:
         try:
             entries = sorted(base.iterdir())
@@ -123,9 +128,8 @@ def other_projects(project: Path) -> list[Path]:
             continue
         for cand in entries:
             try:
-                key = os.path.normcase(str(cand.resolve()))
-                if (cand / ".pipeline" / "profile.json").exists() and key not in seen:
-                    seen.add(key)
+                if (cand / ".pipeline" / "profile.json").exists() and not any(_same_dir(cand, s) for s in seen):
+                    seen.append(cand)
                     out.append(cand)
             except OSError:
                 continue
