@@ -87,6 +87,7 @@ class Runs(unittest.TestCase):
         self.spec.write_text(json.dumps({"id": "t1", "surface": {"label": "notes"}}))
         self.calls, self.asked, self.coded = [], [], []
         self.answers = {"acceptance": [ACC], "review": [SHIP]}
+        self.owed: list = []
         self.rcs, self.health = {}, {"claude-sub": "", "agy-sub": ""}
         self.coder_does, self.pushed, self.parked = [], "", 0
         self.walk_data = {"outcome": "done", "goal_reached": True}
@@ -145,6 +146,9 @@ class Runs(unittest.TestCase):
 
             def law(self):
                 return [{"id": "P1", "text": "notes stay on the phone"}]
+
+            def owed(self, tree):
+                return t.owed
 
             def flows(self, tree):
                 return json.loads((tree / "docs/ux-flows.json").read_text())["flows"]
@@ -253,6 +257,12 @@ class Runs(unittest.TestCase):
         seen = next(p for k, _, p in self.asked if k == "review")
         self.assertNotIn("agrees with me", seen)
         self.assertIn("GoneTest.kt", seen)
+
+    def test_an_old_problem_is_told_to_coder_and_reviewer_up_front(self):
+        self.owed = ["the look is taken"]
+        self.assertEqual(self.go(), 0)
+        self.assertIn("the look is taken", self.coded[0][1])
+        self.assertIn("the look is taken", next(p for k, _, p in self.asked if k == "review"))
 
     def test_words_already_in_the_app_are_sent_back_once(self):
         self.answers["acceptance"] = [dict(ACC, observables=["open the notes"]), ACC]

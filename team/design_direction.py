@@ -78,7 +78,7 @@ def fingerprint(project: Path) -> dict[str, Any]:
         candidate = _read_doc(project, rel)
         if candidate:
             text = candidate
-            doc_name = str(project / rel)
+            doc_name = rel  # exported into the app: never a path on this disk
             break
     colors: list[str] = []
     for m in _HEX.finditer(text):

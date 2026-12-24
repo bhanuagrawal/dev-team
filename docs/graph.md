@@ -41,6 +41,8 @@ finding above low, walks passed. The author is not asked.
   session; it may only delete one that no longer compiles. Proof is the phone walk.
 - The coder starts lean (shell and file tools, no skills or connectors: 10k tokens at
   the first turn instead of 47k), and `run.log` prints the tokens of every AI step.
+- A look too close to another app's, which would refuse any screen change, is told to
+  the coder and the reviewer before the first line of code.
 - An unreadable verdict is a dead tool, never a `ship`.
 - State is saved after each step (`.pipeline/graph/`). A run that stops pushes its
   work to `dt/<task-id>`, and the same command continues at the step that stopped.

@@ -24,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Callable, TypedDict
 
-from . import agents, review as review_mod
+from . import agents, design_direction, review as review_mod
 from .agents import ToolDown
 from .code_tests import TEST_DIRS
 from .core import TEAM_ROOT, git, load_json, now_iso, pipeline_dir, save_json
@@ -59,6 +59,7 @@ class RunState(TypedDict, total=False):
     spec: str
     worktree: str
     base: str
+    owed: list[str]
     acceptance: dict
     dispute: str
     feedback: list[str]
@@ -125,6 +126,17 @@ class Ops:
                                  int(self.cfg.get("coder_timeout_s") or 4800), self.log_path)
         self.used.append({"ai": backend, **agents.session_tokens(tree, since)})
         return rc
+
+    def owed(self, tree: Path) -> list[str]:
+        """What a gate will refuse any screen change for, although this change did not
+        cause it. Said before the first line of code, not after a failed round."""
+        if design_direction.status(self.project).get("status") == "approved":
+            return []
+        return [f"This app's documented look is too close to {c['project']} "
+                f"({'; '.join(c['why'])}). Bring docs/design.md in line with the colours and "
+                "fonts the app ships; if it still collides, change the fewest colours that "
+                "clear it, then re-export the design system."
+                for c in design_direction.collisions(self.project, tree=tree)]
 
     def fingerprint(self, tree: Path) -> str:
         from .verify import tree_fingerprint
@@ -374,7 +386,8 @@ class Steps:
         if rc or "WORKTREE_PATH" not in found:
             return {"go": "stop", "outcome": "failed", "note": "worktree: " + out[-300:]}
         return {"go": "ok", "worktree": found["WORKTREE_PATH"],
-                "base": found["WORKTREE_BASE"], "note": found["WORKTREE_PATH"]}
+                "base": found["WORKTREE_BASE"], "note": found["WORKTREE_PATH"],
+                "owed": self.ops.owed(Path(found["WORKTREE_PATH"]))}
 
     def acceptance(self, s: RunState) -> dict:
         tree = self.ops.ensure_tree(s)
@@ -466,7 +479,7 @@ class Steps:
         diff, cut = review_mod.collect_diff(tree, s["base"])
         verdict, who = self._judge(s, review_mod.review_prompt(
             self._task(s), self.ops.law(), s["acceptance"]["checks"], diff, cut,
-            s.get("findings") or []), review_mod.parse_verdict)
+            s.get("findings") or [], s.get("owed") or []), review_mod.parse_verdict)
         verdict["cut"] = cut
         n = sum(1 for t in s.get("trail") or [] if t["step"] == "review") + 1
         save_json(self.ops.dir / f"review-{n}.json", {**verdict, **who, "at": now_iso()})
@@ -599,6 +612,10 @@ def develop_prompt(s: RunState, tree: Path, result: Path) -> str:
     todo = "\n\n".join(s.get("feedback") or [])
     fix = (f"\nTHIS IS A FIX ROUND. Your tree already holds the change. Fix exactly this, "
            f"nothing else:\n{todo}\n") if todo else ""
+    owed = "\n".join("- " + o for o in s.get("owed") or [])
+    if owed:
+        fix += ("\nALSO PART OF THIS TASK (true before you started, and a gate refuses the change "
+                f"until it is fixed; do only this much of it):\n{owed}\n")
     return f"""You are the developer for one task. Work only inside {tree}.
 Read {TEAM_ROOT}/skills/dev-team/references/develop.md and the task spec {s['spec']}, then implement it.
 The tree may hold unfinished work from an interrupted session: check `git status` and continue it.
