@@ -15,7 +15,7 @@ gates read:
 
   * goal           → the milestone the task advances, with its outcome/measures
   * conventions    → the skills and in-repo docs that define the idiom
-  * build          → the profile's own compile/test commands
+  * build          → the profile's own compile command
   * design         → `designer.status` for THIS task, plus the exact command
                      that unblocks it (a UI task with no answer is BLOCKED)
   * journeys       → the declared user flows the change must not break
@@ -184,7 +184,6 @@ def context(project: Path, task: dict) -> dict:
         "conventions": _conventions(project),
         "build": {
             "compile": str(verify.get("compile") or ""),
-            "test": str(verify.get("test") or ""),
         },
         "design": design_context(project, task),
         "journeys": _journeys(project),

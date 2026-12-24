@@ -10,9 +10,11 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
 from .core import TEAM_ROOT, load_json
@@ -89,7 +91,7 @@ def code_session(backend: str, cwd: Path, title: str, prompt: str,
                  sentinel: Path, timeout: int, log_path: Path) -> int:
     """Run one full coding session (tools on) inside `cwd`."""
     argv = [str(AGENTCONFIG / "bin" / "run-session"), "--backend", backend,
-            "--cwd", str(cwd), "--title", title, "--role", "worker",
+            "--cwd", str(cwd), "--title", title, "--role", "worker", "--lean",
             "--prompt", prompt, "--timeout", str(timeout),
             "--sentinel", str(sentinel), "--unattended-note",
             "Nobody is watching this session. Never stop to wait for input: write "
@@ -102,6 +104,31 @@ def code_session(backend: str, cwd: Path, title: str, prompt: str,
         except (subprocess.TimeoutExpired, OSError) as exc:
             out.write(f"\ncode_session: {exc}\n")
             return 124
+
+
+def session_tokens(cwd: Path, since: float) -> dict:
+    """What Claude sessions in `cwd` used since `since`, from their own transcripts.
+    Empty for other vendors: an unknown number is not reported as zero."""
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
+    turns: dict[str, dict] = {}
+    for f in (Path.home() / ".claude" / "projects" / slug).glob("*.jsonl"):
+        if f.stat().st_mtime < since:
+            continue
+        for line in f.read_text(errors="replace").splitlines():
+            try:
+                d = json.loads(line)
+                at = datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).timestamp()
+                if d.get("type") == "assistant" and at >= since:
+                    turns[d["message"]["id"]] = d["message"].get("usage") or {}
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+    if not turns:
+        return {}
+    total = {k: sum(int(u.get(f) or 0) for u in turns.values()) for k, f in (
+        ("new", "input_tokens"), ("cached", "cache_creation_input_tokens"),
+        ("reread", "cache_read_input_tokens"), ("written", "output_tokens"))}
+    return {"turns": len(turns), "new": total["new"] + total["cached"],
+            "reread": total["reread"], "written": total["written"]}
 
 
 def extract_json(text: str) -> dict:

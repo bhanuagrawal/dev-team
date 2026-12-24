@@ -26,6 +26,7 @@ from typing import Annotated, Any, Callable, TypedDict
 
 from . import agents, review as review_mod
 from .agents import ToolDown
+from .code_tests import TEST_DIRS
 from .core import TEAM_ROOT, git, load_json, now_iso, pipeline_dir, save_json
 
 # step -> {result: next step}. The whole control flow, in one place.
@@ -84,6 +85,7 @@ class Ops:
         self.dir = pipeline_dir(project) / "graph" / run_id
         self.dir.mkdir(parents=True, exist_ok=True)
         self.log_path = self.dir / "run.log"
+        self.used: list[dict] = []
 
     def say(self, msg: str) -> None:
         line = f"[{datetime.now():%H:%M:%S}] {msg}"
@@ -111,12 +113,18 @@ class Ops:
         return agents.probe()
 
     def ask(self, backend: str, prompt: str, role: str = "evaluator") -> str:
-        return agents.ask(backend, prompt, role)
+        text = agents.ask(backend, prompt, role)
+        self.used.append({"ai": backend, "sent (estimate)": len(prompt) // 4,
+                          "written (estimate)": len(text) // 4})
+        return text
 
     def code(self, backend: str, tree: Path, prompt: str, sentinel: Path) -> int:
         title = f"dev-team graph {self.project.name}"
-        return agents.code_session(backend, tree, title, prompt, sentinel,
-                                   int(self.cfg.get("coder_timeout_s") or 4800), self.log_path)
+        since = time.time()
+        rc = agents.code_session(backend, tree, title, prompt, sentinel,
+                                 int(self.cfg.get("coder_timeout_s") or 4800), self.log_path)
+        self.used.append({"ai": backend, **agents.session_tokens(tree, since)})
+        return rc
 
     def fingerprint(self, tree: Path) -> str:
         from .verify import tree_fingerprint
@@ -276,6 +284,26 @@ class Steps:
                 path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
         return changed
 
+    def _undo_tests(self, s: RunState, tree: Path) -> list[str]:
+        """Unit tests are retired (owner, 2026-11-10), and a test its own author
+        rewrites to match the code proves nothing. Edits and new ones are undone; an
+        obsolete one may be deleted. Helpers and the screenshot harness are left alone."""
+        rows = git(["diff", "--name-status", "--no-renames", s["base"]], cwd=tree).stdout
+        found = [r.split("\t", 1) for r in rows.splitlines() if "\t" in r]
+        found += [["A", f] for f in git(["ls-files", "--others", "--exclude-standard"],
+                                        cwd=tree).stdout.splitlines()]
+        undone = []
+        for how, rel in found:
+            if how == "D" or not is_unit_test(rel):
+                continue
+            if how == "A":
+                git(["rm", "-q", "--cached", "--ignore-unmatch", "--", rel], cwd=tree)
+                (tree / rel).unlink(missing_ok=True)
+            else:
+                git(["checkout", s["base"], "--", rel], cwd=tree)
+            undone.append(rel)
+        return undone
+
     def _eyes(self, s: RunState) -> str:
         """The backend whose vision model walks and judges the phone."""
         can_see = self.cfg.get("vision_backends") or ["agy-sub", "claude-sub"]
@@ -419,7 +447,8 @@ class Steps:
             return {**base, "go": "dispute", "tries": tries, "dispute": text}
         if self.ops.fingerprint(tree) == before and not s.get("feedback"):
             return {**base, "go": "stop", "outcome": "failed", "note": "the coder changed nothing"}
-        put_back = self._freeze(s, tree)
+        put_back = self._freeze(s, tree) + [
+            f"unit test {Path(t).name}" for t in self._undo_tests(s, tree)]
         if put_back:
             base["note"] += " | restored: " + ", ".join(put_back)
         return {**base, "go": "ok", "feedback": []}
@@ -581,6 +610,9 @@ This replaces the "Done" and "Stuck" sections of develop.md:
 - Do NOT run devteam verify, ux-flow, web-walk, release, record or rc. Later steps do that.
 - Do NOT edit walk.* in the task spec or that journey in docs/ux-flows.json.
 - If the spec's context.design is blocked, answer the design first with the command it names.
+- Unit tests are retired: do NOT write, edit or run any. New ones and edits are undone. If
+  your change makes an old one wrong, delete that test file and say so. The phone walk,
+  judged by somebody else, is the proof.
 - Compile with the spec's context.build.compile and leave everything uncommitted.
 - Last action: write {result} as JSON, nothing else in it:
   {{"status": "done", "summary": "<what changed, and what you could not do>"}}
@@ -593,6 +625,12 @@ def _read_result(path: Path) -> dict:
         return agents.extract_json(path.read_text())
     except (OSError, ValueError):
         return {}
+
+
+def is_unit_test(rel: str) -> bool:
+    return (f"/{rel}".endswith(("Test.kt", "Tests.kt", "Test.java"))
+            and any(f"/{d}/" in f"/{rel}" for d in TEST_DIRS)
+            and Path(rel).name != "StorefrontScreenshotsTest.kt")
 
 
 def _tail(out: str, marker: str) -> str:
@@ -612,11 +650,15 @@ def build(ops: Ops, saver=None, stop_before: str = ""):
         def node(s: RunState) -> dict:
             ops.say(f"▶ {name}")
             t0 = time.time()
+            ops.used = []
             out = fn(s)
-            row = {"step": name, "go": out.get("go") or "end", "at": now_iso(),
+            row = {"step": name, "tokens": ops.used, "go": out.get("go") or "end", "at": now_iso(),
                    "s": round(time.time() - t0), "note": str(out.get("note") or "")[:300]}
             ops.say(f"  {name} → {EDGES.get(name, {}).get(row['go'], 'end')} "
                     f"({row['s']}s) {row['note'][:160]}")
+            for u in ops.used:
+                ops.say("    tokens: " + ", ".join(f"{k} {v:,}" if isinstance(v, int) else str(v)
+                                                   for k, v in u.items()))
             return {**out, "trail": [row]}
         return node
 

@@ -37,6 +37,10 @@ finding above low, walks passed. The author is not asked.
 - After every coding session the walk fields and the journeys it is judged on are
   put back as the acceptance step wrote them. A coder who thinks the test is wrong
   may dispute it once; the second time a person is asked.
+- The coder writes no tests. Unit and UI tests it adds or edits are undone after its
+  session; it may only delete one its change made obsolete. Proof is the phone walk.
+- The coder starts lean (shell and file tools, no skills or connectors: 10k tokens at
+  the first turn instead of 47k), and `run.log` prints the tokens of every AI step.
 - An unreadable verdict is a dead tool, never a `ship`.
 - State is saved after each step (`.pipeline/graph/`). A run that stops pushes its
   work to `dt/<task-id>`, and the same command continues at the step that stopped.

@@ -117,7 +117,8 @@ def parse_acceptance(text: str, flows: list[dict]) -> dict:
 def collect_diff(worktree: Path, base: str) -> tuple[str, bool]:
     """The whole change as text, including files git does not track yet."""
     skip = [":(exclude)*." + e for e in ("png", "jpg", "webp", "pdf", "lock")]
-    text = git(["diff", "-U20", base, "--", ".", *skip], cwd=worktree, timeout=180).stdout
+    # A deleted file is named, not printed: its old body is not code under review.
+    text = git(["diff", "-U20", "--irreversible-delete", base, "--", ".", *skip], cwd=worktree, timeout=180).stdout
     parts, cut = [git(["diff", base, "--stat"], cwd=worktree, timeout=120).stdout, text], False
     for rel in git(["ls-files", "--others", "--exclude-standard"],
                    cwd=worktree, timeout=60).stdout.splitlines():

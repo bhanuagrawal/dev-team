@@ -223,6 +223,33 @@ class Runs(unittest.TestCase):
                          {"flows": ["open-notes"], "observables": ["Saved notes"]})
         self.assertIn("restored: ", self.out)
 
+    def test_the_author_cannot_write_or_rewrite_tests(self):
+        d = self.tree / "app/src/androidUnitTest"
+        d.mkdir(parents=True)
+        for n in ("OldTest.kt", "GoneTest.kt", "FakeDao.kt"):
+            (d / n).write_text("as it was")
+        sh(self.tree, "git", "add", "-A")
+        sh(self.tree, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "tests")
+        self.base = sh(self.tree, "git", "rev-parse", "HEAD").strip()
+        real = self.ops
+
+        def meddling():
+            class Meddler(real()):
+                def code(self, backend, tree, prompt, sentinel):
+                    (d / "OldTest.kt").write_text("agrees with me")
+                    (d / "NewTest.kt").write_text("agrees with me")
+                    (d / "FakeDao.kt").write_text("new method")
+                    (d / "GoneTest.kt").unlink()
+                    return super().code(backend, tree, prompt, sentinel)
+            return Meddler
+        self.ops = meddling
+        self.assertEqual(self.go(), 0)
+        self.assertEqual({p.name: p.read_text() for p in d.iterdir()},
+                         {"OldTest.kt": "as it was", "FakeDao.kt": "new method"})
+        seen = next(p for k, _, p in self.asked if k == "review")
+        self.assertNotIn("agrees with me", seen)
+        self.assertIn("GoneTest.kt", seen)
+
     def test_words_already_in_the_app_are_sent_back_once(self):
         self.answers["acceptance"] = [dict(ACC, observables=["open the notes"]), ACC]
         self.assertEqual(self.go(), 0)

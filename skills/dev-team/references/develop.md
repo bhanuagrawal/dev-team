@@ -68,6 +68,10 @@ design tokens. Copy the project's idiom; do not introduce a second one.
    rules live in a headless `StateStore` (never a ViewModel), it talks only to the
    app's real backend (no PostgREST, no fixtures), and its surfaces are Stitch
    `DESKTOP` exports, not a stretched phone layout.
+8. **No unit tests, no UI tests** (retired by the owner, 2026-11-10; said again
+   2026-12-24: a test written by the author of the code only agrees with the author).
+   Do not write, edit or run them. If your change makes an old one wrong, delete that
+   test file and say so. The proof is the walk on a phone.
 
 ## Done
 
