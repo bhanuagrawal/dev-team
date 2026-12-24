@@ -20,9 +20,10 @@ except ImportError:
 
 ACC = {"needs_device": True, "checks": ["a saved note is listed"],
        "observables": ["Saved notes"], "flow": {"use": "open-notes"}}
-SHIP = {"verdict": "ship", "findings": [], "note": "does the task"}
+SHIP = {"verdict": "ship", "findings": [], "note": "does the task",
+        "rules": [{"id": "P1", "holds": "yes", "why": "local file"}]}
 FIX = {"verdict": "fix", "findings": [{"severity": "high", "file": "a.kt", "what": "w",
-                                       "why": "y"}], "note": "broken"}
+                                       "why": "y"}], "note": "broken", "rules": SHIP["rules"]}
 CFG = {"reviewers": ["agy-sub", "claude-sub"], "review": "binding", "walk_judge": "reviewer",
        "vision_backends": ["agy-sub", "claude-sub"], "max_resumes": 2,
        "max_tries": {"gates": 2, "review": 2, "walk": 2, "verify": 2, "dispute": 1, "total": 4}}
@@ -89,6 +90,8 @@ class Runs(unittest.TestCase):
         self.calls, self.asked, self.coded = [], [], []
         self.answers = {"acceptance": [ACC], "review": [SHIP]}
         self.owed: list = []
+        self.gap = ""
+        self.stones = [{"id": "m1", "title": "One", "finished": False, "why": "One"}]
         self.market, self.says = False, {}
         self.due, self.planning, self.stale = ("due", "by hand"), (True, "old"), []
         self.designs, self.news, self.chores = [{"state": "answered"}], [], []
@@ -160,6 +163,12 @@ class Runs(unittest.TestCase):
             def planning_due(self):
                 return t.planning
 
+            def milestone(self):
+                return t.stones.pop(0) if len(t.stones) > 1 else t.stones[0]
+
+            def sources(self):
+                return ["Google Analytics"], ["Play reviews"]
+
             def screens_due(self):
                 return t.stale
 
@@ -174,6 +183,9 @@ class Runs(unittest.TestCase):
 
             def market_due(self):
                 return t.market, "age"
+
+            def rule_gap(self, spec):
+                return t.gap, ["P1"]
 
             def owed(self, tree):
                 return t.owed
@@ -320,7 +332,7 @@ class Runs(unittest.TestCase):
         self.assertEqual((self.calls, self.coded), ([], []))
 
     def test_a_block_waits_for_a_person_then_uses_the_answer(self):
-        self.answers["review"] = [{"verdict": "block", "findings": [], "note": "breaks P1"}, SHIP]
+        self.answers["review"] = [{"rules": SHIP["rules"], "verdict": "block", "findings": [], "note": "breaks P1"}, SHIP]
         self.assertEqual(self.go(), 3)
         self.assertIn("breaks P1", self.out)
         self.assertEqual(self.go(), 3, "still waiting without an answer")
@@ -378,6 +390,47 @@ class Runs(unittest.TestCase):
                     {"verdict": dict(SHIP, findings=[{"severity": "medium"}])},
                     {"acceptance": {"needs_device": False}}):
             self.assertEqual(graph.release_candidate({**s, **bad})[0], "no", bad)
+
+    def test_a_finished_milestone_opens_the_next_even_when_the_queue_is_full(self):
+        self.planning = (False, "3 tasks ready")
+        one, two = dict(self.stones[0], finished=True), dict(self.stones[0], id="m2", title="Two")
+        self.stones = [one, one, two]
+        self.assertEqual(self.go(), 0)
+        self.assertIn("opened a new milestone, you are mailed: Two", self.out)
+        self.assertIn("not connected: Play reviews", self.out)
+
+    def test_no_rule_no_work_even_for_a_task_named_by_hand(self):
+        self.gap = "names no product clause"
+        self.assertEqual(self.go(task_spec=str(self.spec)), 4)
+        self.assertEqual(self.coded, [])
+
+    def test_a_broken_rule_goes_back_even_when_the_reviewer_says_ship(self):
+        broken = dict(SHIP, rules=[{"id": "P1", "holds": "no", "why": "uploads the notes"}])
+        self.answers["review"] = [broken, SHIP]
+        self.assertEqual(self.go(), 0)
+        self.assertIn("uploads the notes", self.coded[1][1])
+        self.answers["review"] = [broken]
+        self.calls.clear()
+        self.assertEqual(self.go(), 1)
+        self.assertNotIn("release", self.verbs())
+
+    def test_every_rule_is_judged_by_name_and_the_served_one_is_shown_whole(self):
+        law = [{"id": "P1", "text": "a", "detail": "the long part"},
+               {"id": "P2", "text": "b", "detail": "not needed"}]
+        with self.assertRaises(ValueError):
+            review.parse_verdict(json.dumps(SHIP), law)
+        said = review.review_prompt({"law": "P1"}, law, [], "diff", False, [])
+        self.assertIn("the long part", said)
+        self.assertNotIn("not needed", said)
+        self.assertEqual(review.cited({"law": ["P3", "P12"]}), ["P3", "P12"])
+
+    def test_the_real_rule_check(self):
+        (self.project / "PRODUCT.md").write_text("- **P1** notes stay on the phone\n")
+        (self.project / ".pipeline/profile.json").write_text('{"name": "App"}')
+        real = graph.Ops(self.project, "r")
+        for law, bad in (("P1", False), ("", True), ("P9", True)):
+            self.spec.write_text(json.dumps({"surface": {"label": "x"}, "law": law}))
+            self.assertEqual(bool(real.rule_gap(str(self.spec))[0]), bad, law)
 
     def test_the_planner_runs_only_when_needed(self):
         self.planning = (False, "3 tasks ready")

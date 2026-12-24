@@ -36,9 +36,26 @@ def _brief(task: dict) -> str:
 
 # --------------------------------------------------------------- acceptance --
 
+def cited(task: dict) -> list[str]:
+    """The clause ids a task serves, whether written as a list or as "P1, P4"."""
+    raw = task.get("law") or []
+    return re.findall(r"P\d+", raw if isinstance(raw, str) else " ".join(map(str, raw)))
+
+
+def _rules(task: dict, law: list[dict]) -> str:
+    """Every clause as one line; the ones this task serves with their full detail."""
+    mine, out = cited(task), []
+    for c in law:
+        serves = c["id"] in mine
+        out.append(f"- {c['id']}: {c['text']}" + (" [THIS TASK SERVES IT]" if serves else ""))
+        if serves and c.get("detail"):
+            out.append("  " + str(c["detail"])[:4000].replace("\n", "\n  "))
+    return "\n".join(out) or "(none declared)"
+
+
 def acceptance_prompt(task: dict, law: list[dict], flows: list[dict],
                       problem: str = "") -> str:
-    clauses = "\n".join(f"- {c['id']}: {c['text']}" for c in law) or "(none declared)"
+    clauses = _rules(task, law)
     known = "\n".join(f"- {f['id']}: {str(f.get('goal'))[:400]}" for f in flows) or "(none)"
     redo = f"\nYOUR PREVIOUS ANSWER WAS SENT BACK\n{problem}\n" if problem else ""
     return f"""You write the acceptance test for one app change BEFORE anybody writes the code.
@@ -64,7 +81,8 @@ Answer with STRICT JSON only:
 
 RULES
 - checks: 2 to 6, each about behaviour, including one unhappy path (empty, cancelled,
-  no permission, or tapped twice) where it applies. Cover every done_when line.
+  no permission, or tapped twice) where it applies. Cover every done_when line, and
+  every product rule marked as served by this task.
 - observables: 1 to 4 short phrases (3 to 60 characters). The coder must put these
   exact words on screen, so choose plain labels a user would expect. No numbers,
   dates, names or other text that varies. All must appear during the one journey.
@@ -138,7 +156,7 @@ def collect_diff(worktree: Path, base: str) -> tuple[str, bool]:
 
 def review_prompt(task: dict, law: list[dict], checks: list[str], diff: str,
                   cut: bool, earlier: list[dict], owed: list[str] | None = None) -> str:
-    clauses = "\n".join(f"- {c['id']}: {c['text']}" for c in law) or "(none declared)"
+    clauses = _rules(task, law)
     before = ("\nFINDINGS FROM THE PREVIOUS ROUND (check each was really fixed)\n"
               + json.dumps(earlier, indent=1, ensure_ascii=False) + "\n") if earlier else ""
     if owed:
@@ -172,9 +190,13 @@ Answer with STRICT JSON only:
 {{"verdict": "ship" | "fix" | "block",
   "findings": [{{"severity": "high|medium|low", "file": "<path>",
                 "what": "<what is wrong>", "why": "<what happens to the user>"}}],
+  "rules": [{{"id": "<every rule id above>", "holds": "yes" | "no" | "untouched",
+             "why": "<what in the change shows it>"}}],
   "critical": "<empty, or why users must get this fix before the weekly release>",
   "note": "<the one reason for this verdict>"}}
 
+- rules: one row for EVERY product rule above, none skipped. "no" when this change
+  breaks it, or when the task serves it and the change does not deliver it.
 - critical: only for a fix of a crash, lost data, lost money or a main job that people
   cannot do today. It sends the build to production early. Otherwise leave it empty.
 - ship: does the task, nothing that would harm a user. Low findings are allowed.
@@ -187,8 +209,15 @@ Answer with STRICT JSON only:
   thorough, and do not ship something you could not see enough of to judge."""
 
 
-def parse_verdict(text: str) -> dict:
+def parse_verdict(text: str, law: list[dict] | None = None) -> dict:
     data = extract_json(text)
+    rows = {str(r.get("id")): {"holds": str(r.get("holds") or "").strip().lower(),
+                               "why": str(r.get("why") or "").strip()}
+            for r in data.get("rules") or [] if isinstance(r, dict)}
+    unjudged = [c["id"] for c in law or []
+                if rows.get(c["id"], {}).get("holds") not in ("yes", "no", "untouched")]
+    if unjudged:
+        raise ValueError(f"every product rule needs a row; missing: {', '.join(unjudged)}")
     verdict = str(data.get("verdict") or "").strip().lower()
     if verdict not in VERDICTS:
         raise ValueError(f"verdict '{verdict}' is not one of {VERDICTS}")
@@ -202,5 +231,5 @@ def parse_verdict(text: str) -> dict:
         raise ValueError("a 'fix' verdict needs at least one finding")
     if verdict == "ship" and any(str(f.get("severity")).lower() == "high" for f in found):
         verdict = "fix"  # its own finding contradicts it; the finding wins
-    return {"verdict": verdict, "findings": found, "note": str(data.get("note") or ""),
+    return {"verdict": verdict, "findings": found, "rules": rows, "note": str(data.get("note") or ""),
             "critical": str(data.get("critical") or "").strip()}

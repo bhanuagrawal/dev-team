@@ -1934,6 +1934,10 @@ def cmd_pick(args: argparse.Namespace) -> int:
     # WHICH CLIENTS THIS RUN IS FOR (owner approval 2026-12-07): the developer
     # builds and walks every platform named here; a browser client's walk is
     # matched against `walk.web_observables` (falls back to `observables`).
+    # The clause this entry named at admission travels with the task: until
+    # 2026-12-25 it stopped here, so nobody building or judging it knew the rule.
+    if picked.get("law"):
+        task["law"] = picked["law"]
     if picked.get("platforms"):
         task["platforms"] = list(picked["platforms"])
         if any(p != "android" for p in task["platforms"]):

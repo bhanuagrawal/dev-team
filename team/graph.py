@@ -33,32 +33,36 @@ from .core import TEAM_ROOT, git, load_json, now_iso, pipeline_dir, save_json
 # step -> {result: next step}. The whole control flow, in one place.
 EDGES: dict[str, dict[str, str]] = {
     "start":      {"due": "preflight", "not_due": "production", "retired": "wrapup"},
-    "preflight":  {"ok": "blockers", "given": "worktree", "stop": "finish"},
+    "preflight":  {"ok": "blockers", "given": "rules", "stop": "finish"},
     "blockers":   {"due": "unblock", "not_due": "market"},
     "unblock":    {"ok": "market"},
-    "market":     {"due": "research", "not_due": "planning"},
-    "research":   {"ok": "planning"},
+    "market":     {"due": "research", "not_due": "milestone"},
+    "research":   {"ok": "milestone"},
+    "milestone":  {"open": "planning", "finished": "screens"},
     "planning":   {"due": "screens", "not_due": "pick"},
-    "screens":    {"due": "audit", "not_due": "plan"},
-    "audit":      {"ok": "plan"},
+    "screens":    {"due": "audit", "not_due": "data"},
+    "audit":      {"ok": "data"},
+    "data":       {"ok": "plan"},
     "plan":       {"ok": "pick"},
-    "pick":       {"ok": "worktree", "checkup": "checkup", "replan": "plan", "ask": "ask",
+    "pick":       {"ok": "rules", "checkup": "checkup", "replan": "data", "ask": "ask",
                    "stop": "finish"},
     "checkup":    {"ok": "pick"},
+    "rules":      {"ok": "worktree", "stop": "finish"},
     "worktree":   {"ok": "look", "stop": "finish"},
     "look":       {"due": "design", "not_due": "acceptance"},
     "design":     {"ok": "acceptance"},
     "acceptance": {"ok": "develop"},
     "develop":    {"ok": "gates", "dispute": "acceptance", "ask": "ask", "stop": "finish"},
     "gates":      {"ok": "review", "fix": "develop", "stop": "finish"},
-    "review":     {"ok": "moved", "fix": "develop", "ask": "ask", "stop": "finish"},
+    "review":     {"ok": "obeys", "fix": "develop", "ask": "ask", "stop": "finish"},
+    "obeys":      {"ok": "moved", "fix": "develop", "stop": "finish"},
     "moved":      {"due": "rebase", "not_due": "walk"},
     "rebase":     {"ok": "walk"},
     "walk":       {"ok": "verify", "fix": "develop", "ask": "ask", "stop": "finish"},
     "verify":     {"ok": "release", "fix": "develop", "stop": "finish"},
     "release":    {"ok": "finish", "verify": "verify", "stop": "finish"},
     "ask":        {"develop": "develop", "walk": "walk", "pick": "pick", "stop": "finish"},
-    "finish":     {"shipped": "assets", "again": "plan", "other": "production"},
+    "finish":     {"shipped": "assets", "again": "data", "other": "production"},
     "assets":     {"due": "publish", "not_due": "production"},
     "publish":    {"ok": "production"},
     "production": {"due": "promote", "not_due": "wrapup"},
@@ -188,6 +192,35 @@ class Ops:
     def planning_due(self) -> tuple[bool, str]:
         return planning_due(self.project, int(self.cfg.get("plan_max_age_days") or 7))
 
+    def milestone(self) -> dict:
+        """{id, title, finished, why}: the outcome this app is working toward now."""
+        from . import goals
+        from .core import profile_of, state_of
+        profile, state = profile_of(self.project), state_of(self.project)
+        now = goals.active_milestone(profile, state)
+        if not now:
+            return {"id": "", "title": "", "finished": True, "why": "no milestone is open"}
+        planned = str((state.get("plan_review") or {}).get("at") or "")
+        waited = [e for e in state.get("goal_log") or [] if e.get("verdict") == "awaiting"
+                  and str(e.get("recheck_at") or "") > planned and not goals.awaiting_open(e)]
+        return {"id": now["id"], "title": now["title"], "finished": bool(waited),
+                "why": f"'{waited[0].get('milestone')}' was waiting for user numbers and is due "
+                       "to be judged" if waited else now["title"]}
+
+    def sources(self) -> tuple[list[str], list[str]]:
+        """(what the planner can read, what is not connected) from the last collection."""
+        names = {"ga4": "Google Analytics", "vitals": "crash data", "reviews": "Play reviews",
+                 "play_usage": "Play installs", "rivals": "competitor features",
+                 "market": "market research", "ux": "screen reactions",
+                 "store_readiness": "store readiness"}
+        got = (load_json(pipeline_dir(self.project) / "research.json", {}) or {}).get("signals")
+        have, missing = [], []
+        for key, name in names.items():
+            sig = (got or {}).get(key) or {}
+            (missing if sig.get("status") in (None, "unconfigured", "error", "none")
+             else have).append(name)
+        return have, missing
+
     def screens_due(self) -> list[str]:
         """Screens whose look or behaviour changed since somebody last reacted to them."""
         from . import ux_audit
@@ -236,6 +269,29 @@ class Ops:
     def law(self) -> list[dict]:
         from . import law
         return law.clauses(self.project)
+
+    def rule_gap(self, spec: str) -> tuple[str, list[str]]:
+        """(why this task may not be built, the clauses it serves). `pick` asks this of
+        the queue; a task somebody names by hand never went through `pick`."""
+        from . import law
+        from .core import profile_of, state_of
+        task = json.loads(Path(spec).read_text())
+        label = (task.get("surface") or {}).get("label")
+        if not task.get("law"):
+            entry = next((q for q in state_of(self.project).get("queue") or []
+                          if q.get("label") == label), {})
+            if entry.get("law"):
+                task["law"] = entry["law"]
+                save_json(Path(spec), task)
+        ids = review_mod.cited(task)
+        status, note = law.readiness(self.project, profile_of(self.project))
+        if status != "ready":
+            return note, ids
+        known = {c["id"] for c in law.clauses(self.project)}
+        gone = [i for i in ids if i not in known]
+        if known and gone:
+            return f"the task names {', '.join(gone)}, which PRODUCT.md does not have", ids
+        return law.entry_block(self.project, {**task, "label": label, "law": " ".join(ids)}), ids
 
     def flows(self, tree: Path) -> list[dict]:
         from . import ux_flow
@@ -449,13 +505,14 @@ class Steps:
     def blockers(self, s: RunState) -> dict:
         """Unblock yourself before asking the owner (2026-11-29). `asks` decides by a
         rule table which open items a machine can do."""
-        self._side("doctor", self.ops.project.name)
+        ill, _ = self._side("doctor", self.ops.project.name)
         rc, out = self._side("asks", self.ops.project.name, "--strict")
         (self.ops.dir / "asks.txt").write_text(out)
         n = re.search(r"(\d+) a machine can drive", out)
         if rc and n and int(n[1]):
             return {"go": "due", "note": f"{n[1]} open item(s) the team can do itself"}
-        return {"go": "not_due", "note": "nothing the team can unblock itself"}
+        return {"go": "not_due", "note": "doctor found problems only you can fix: "
+                "devteam asks" if ill else "healthy"}
 
     def unblock(self, s: RunState) -> dict:
         self.ops.chore(s["coder"], TEAM_ROOT, "unblock", unblock_prompt(
@@ -483,6 +540,19 @@ class Steps:
             due, why = True, "the competitor research is new"
         return {"go": "due" if due else "not_due", "note": why}
 
+    def milestone(self, s: RunState) -> dict:
+        """Tasks exist to finish a milestone; a finished one needs the next opened."""
+        m = self.ops.milestone()
+        return {"go": "finished" if m["finished"] else "open", "note": m["why"]}
+
+    def data(self, s: RunState) -> dict:
+        """Collect everything the planner may read, in code. A source that is not
+        connected is named and never blocks the run."""
+        self.ops.cli("plan", self.ops.project.name, "--no-llm")
+        have, missing = self.ops.sources()
+        return {"go": "ok", "note": "reads " + (", ".join(have) or "code and commits only")
+                + (f"; not connected: {', '.join(missing)}" if missing else "")}
+
     def screens(self, s: RunState) -> dict:
         labels = self.ops.screens_due()
         return {"go": "due" if labels else "not_due", "note":
@@ -497,10 +567,10 @@ class Steps:
             {"go": "ok", "note": "reactions stored for the planner"}
 
     def plan(self, s: RunState) -> dict:
-        """Collect in code, think once, let the plan gate judge the answer. A plan
+        """Think once over the collected data, let the plan gate judge the answer. A plan
         that fails leaves the previous queue standing, which is still a plan."""
         name = self.ops.project.name
-        self.ops.cli("plan", name, "--no-llm")
+        before = self.ops.milestone()
         prompt_file = pipeline_dir(self.ops.project) / "research-prompt.txt"
         if not prompt_file.is_file():
             return {"go": "ok", "note": "no planner prompt; using the queue as it stands"}
@@ -510,7 +580,9 @@ class Steps:
             answer.write_text(self.ops.ask(s["coder"], extra, "thinker"))
             rc, _, out = self.ops.cli("plan", name, "--apply-result", str(answer))
             if rc == 0:
-                return {"go": "ok", "note": "plan reviewed"}
+                m = self.ops.milestone()
+                return {"go": "ok", "note": ("opened a new milestone, you are mailed: "
+                        if m["id"] != before["id"] else "same milestone: ") + m["title"]}
             extra = f"{prompt}\n\nYour previous plan was refused:\n{out[-1500:]}\nFix it."
         return {"go": "ok", "note": "new plan refused twice; using the previous queue"}
 
@@ -536,6 +608,28 @@ class Steps:
         got = agents.extract_json(stdout)
         task = got["pick"]
         return {"go": "ok", "task_id": task["id"], "spec": got["spec"], "note": task["id"]}
+
+    def rules(self, s: RunState) -> dict:
+        """No work the product cannot justify: every task names the rule it serves."""
+        why, ids = self.ops.rule_gap(s["spec"])
+        if why:
+            return {"go": "stop", "outcome": "blocked", "note": f"product rules: {why[:400]}"}
+        return {"go": "ok", "note": "serves " + (", ".join(ids) or "no rule (delivery work, "
+                                                 "or the owner waived the rules)")}
+
+    def obeys(self, s: RunState) -> dict:
+        """The reviewer judged every rule by name; one broken rule is never shipped."""
+        rows = (s.get("verdict") or {}).get("rules") or {}
+        broken = {i: r["why"] for i, r in rows.items() if r["holds"] == "no"}
+        if broken:
+            text = {c["id"]: c["text"] for c in self.ops.law()}
+            return {"note": "breaks " + ", ".join(broken), **self._fix(s, "rules", [
+                "This change breaks a product rule. Change the code, never the rule:\n"
+                + "\n".join(f"{i}: {text.get(i, '')}\n  what is wrong: {why}"
+                            for i, why in broken.items())])}
+        kept = [i for i, r in rows.items() if r["holds"] == "yes"]
+        return {"go": "ok", "note": f"all {len(rows)} rules hold; this change touches "
+                                    + (", ".join(kept) or "none")}
 
     def checkup(self, s: RunState) -> dict:
         rc, _, out = self.ops.cli("checkup", self.ops.project.name,
@@ -669,7 +763,8 @@ Run the verbs as `python3 {TEAM_ROOT}/cli.py ...`. Write no app code and commit 
         diff, cut = review_mod.collect_diff(tree, s["base"])
         verdict, who = self._judge(s, review_mod.review_prompt(
             self._task(s), self.ops.law(), s["acceptance"]["checks"], diff, cut,
-            s.get("findings") or [], s.get("owed") or []), review_mod.parse_verdict)
+            s.get("findings") or [], s.get("owed") or []),
+            lambda text: review_mod.parse_verdict(text, self.ops.law()))
         verdict["cut"] = cut
         n = sum(1 for t in s.get("trail") or [] if t["step"] == "review") + 1
         save_json(self.ops.dir / f"review-{n}.json", {**verdict, **who, "at": now_iso()})
@@ -931,6 +1026,11 @@ def develop_prompt(s: RunState, tree: Path, result: Path) -> str:
     if owed:
         fix += ("\nALSO PART OF THIS TASK (true before you started, and a gate refuses the change "
                 f"until it is fixed; do only this much of it):\n{owed}\n")
+    serves = ", ".join(review_mod.cited(json.loads(Path(s["spec"]).read_text())))
+    if serves:
+        fix += (f"\nTHIS TASK SERVES PRODUCT RULE(S) {serves}. Read them, with their detail, in "
+                "PRODUCT.md first. Every other rule there must stay true too; a reviewer judges "
+                "each one by name.\n")
     return f"""You are the developer for one task. Work only inside {tree}.
 Read {TEAM_ROOT}/skills/dev-team/references/develop.md and the task spec {s['spec']}, then implement it.
 The tree may hold unfinished work from an interrupted session: check `git status` and continue it.

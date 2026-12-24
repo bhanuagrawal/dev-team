@@ -36,14 +36,18 @@ finding above low, a review by the coder's own vendor, or a change nobody saw on
 | question | yes when | then |
 |---|---|---|
 | start: run today? | started by hand, or it is the app's run day (every 3 days) | no: only the production question; retired: nothing |
-| blockers: can we unblock ourselves? | `asks` lists items a machine can do | a 20-minute shell session; the rest is listed |
+| blockers: is the project healthy? | `doctor` runs, and `asks` lists items a machine can do | a 20-minute shell session; the rest is listed |
 | market: research the rivals? | the app competes and the research is over 30 days old | `competition` |
+| milestone: is it finished? | none is open, or one that waited for user numbers is due to be judged | plan, which opens the next one and mails you |
 | planning: plan at all? | the last run failed or noticed another problem, nothing ready is queued, somebody outside the team changed main, the research is new, or the plan is over 7 days old. Your own request at the head: no | plan; otherwise straight to pick |
 | screens: look at the app first? | planning, and a screen's look or behaviour changed | `ux-audit`, then plan |
+| data: what can the planner read? | always collected before a plan | Google Analytics, crash data, reviews, installs, rivals, market, screens, commits; a source not connected is named and never blocks |
 | pick: check-up first? | the core journeys never passed on a phone | `checkup`, once, then pick again |
 | pick: plan after all? | nothing can be built, or the parity plan is owed | plan, then pick again |
 | pick: a person needed? | only supervised work is left | asks you; unattended: no work |
 | look: design first? | a screen changes and its design is not answered | a design session, then the acceptance test |
+| rules: does the task name a product rule? | it names clauses `PRODUCT.md` has | build it; no: blocked, also for a task you name by hand |
+| obeys: does the change keep every rule? | the reviewer judged each clause by name and none is broken | go on; no: back to the coder with the rule |
 | moved: did main change meanwhile? | main gained commits since the task began | rebase, then the walk |
 | release: repair the delivery? | pushed, the build went red, and it is not a bill | plan again, at most twice |
 | assets: update the Play pictures? | a build shipped and `storefront-scenes --refresh` says due | `store-publish` |
