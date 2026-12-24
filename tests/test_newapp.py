@@ -245,6 +245,14 @@ class Checks(unittest.TestCase):
         (self.root / "iosApp").mkdir()
         self.assertEqual(len(newapp.scaffold_gaps(self.root, BRIEF["package"])), 1)
 
+    def test_the_question_shows_the_closest_apps_not_the_biggest(self):
+        market = [{"package": "big.app", "title": "Big Thing", "installs": 5e7},
+                  {"package": "near.app", "title": "Near: a diary", "installs": 1e4},
+                  {"package": "said.app", "title": "Planta: garden", "installs": 1e6}]
+        got = newapp.closest(market, "a diary. Like Planta.", "near.app near.app")
+        self.assertEqual([m["package"] for m in got], ["said.app", "near.app"])
+        self.assertEqual(newapp._count(5e7), "50,000,000+")
+
     def test_a_brief_needs_a_permanent_package_id(self):
         for bad in ("seedlog", "Agrawal.bhanu.x", "agrawal.bhanu.", "a.b"):
             with self.assertRaises(ValueError):

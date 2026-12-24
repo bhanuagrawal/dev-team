@@ -22,6 +22,7 @@ import subprocess
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 from . import agents, concept, connections, core_walk, goals, law, rivals
 from . import verify as verify_env
@@ -322,7 +323,8 @@ class NewSteps(Steps):
 
     def confirm(self, s: RunState) -> dict:
         from langgraph.types import interrupt
-        question = confirm_text(s, [c["text"] for c in law.clauses(self._draft())])
+        question = confirm_text(s, [c["text"] for c in law.clauses(self._draft())],
+                                (self._draft() / "docs/PRD.md").read_text())
         if self.ops.unattended:
             return {"go": "stop", "outcome": "blocked", "note": "nobody is here to confirm the name"}
         answer = str(interrupt({"question": question})).strip()
@@ -507,10 +509,24 @@ Follow STEP 1b and the PRODUCT.md part of STEP 2 in {SKILL}. Write exactly:
   first release's cut."""
 
 
-def confirm_text(s: RunState, rules: list[str]) -> str:
+def closest(market: list[dict], words: str, prd: str) -> list[dict]:
+    """The apps the owner named, then the ones the feature list leans on most. The biggest
+    apps in a search are often another kind of app."""
+    def rank(m: dict) -> tuple:
+        first = re.split(r"[\s:,-]", str(m.get("title") or ""))[0]
+        named = len(first) > 2 and re.search(rf"\b{re.escape(first)}\b", words)
+        return (not named, -prd.count(m["package"]))
+    return [m for m in sorted(market, key=rank) if not rank(m)[0] or rank(m)[1]][:RIVALS_SHOWN]
+
+
+def _count(n: Any) -> str:
+    return f"{int(n):,}+" if isinstance(n, (int, float)) else str(n or "?")
+
+
+def confirm_text(s: RunState, rules: list[str], prd: str) -> str:
     b = s["brief"]
-    apps = "\n".join(f"  - {m.get('title') or m['package']} ({m.get('installs') or '?'} installs)"
-                     for m in s["market"][:RIVALS_SHOWN])
+    apps = "\n".join(f"  - {m.get('title') or m['package']} ({_count(m.get('installs'))} installs)"
+                     for m in closest(s["market"], s["idea"], prd))
     return f"""Shall I create this app?
 Name: {b['name']}
 Package id: {b['package']} (can never change once it is on Google Play)
