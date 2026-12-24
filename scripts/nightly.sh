@@ -102,150 +102,25 @@ run_capped() {
   return $rc
 }
 
-# ONE composition root for the orchestrator: agentconfig publishes LLM_BACKEND.
-# `claude-sub` runs the bundled Claude CLI on the Claude Pro login (no API key,
-# Opus/Sonnet/Haiku by role); anything else keeps OpenCode Go — the `else`
-# branch at the bottom, untouched. Switching back is one env change in
-# agentconfig, not a code edit: docs/loop.md "Watching a nightly run".
-CLAUDE_CLI="${CLAUDE_CLI:-$HOME/Generic/.venv-opencode-go-test/lib/python3.15/site-packages/claude_agent_sdk/_bundled/claude}"
-# The Claude path's models come from claude-config/models.json by role — never
-# a hard-coded alias, never agentconfig.env (that is the OpenAI-compatible path).
-claude_role_model() {
-  python3 -c 'import sys, pathlib; sys.path.insert(0, str(pathlib.Path.home() / "agentconfig")); from llm_backends import role_model; print(role_model(sys.argv[1]))' "$1" 2>/dev/null
-}
-if [ "${LLM_BACKEND:-}" = "agy-sub" ]; then
-  AGY_CLI="${AGY_CLI:-$(command -v agy || echo "$HOME/.local/bin/agy")}"
-  AGY_MODEL="${AGY_MODEL:-$MODEL}"
-  if [ -z "$AGY_MODEL" ]; then
-    echo "ERROR: no Antigravity model for role orchestrator (check ~/agentconfig/agy-config/models.json)" >> "$TEAM/logs/launchd.log"
-    rm -rf "$LOCK"
-    exit 1
-  fi
-  echo "=== orchestrator: agy-sub (model $AGY_MODEL) ===" >> "$TEAM/logs/launchd.log"
-  run_capped 5400 "$AGY_CLI" -p "Use the dev-team skill. $PROMPT" \
-    --model "$AGY_MODEL" --dangerously-skip-permissions
-elif [ "${LLM_BACKEND:-}" = "opencode-sub" ]; then
-  OC_MODEL="${OC_MODEL:-$MODEL}"
-  echo "=== orchestrator: opencode-sub (model $OC_MODEL) ===" >> "$TEAM/logs/launchd.log"
-  run_capped 5400 opencode run --title "dev-team $PROJECT $(date +%F)" --model "$OC_MODEL" --auto "$PROMPT"
-elif [ "${LLM_BACKEND:-}" = "claude-sub" ]; then
-  CLAUDE_MODEL="${CLAUDE_MODEL:-$MODEL}"
-  MESSENGER_MODEL="$(claude_role_model nothink)"
-  # Planner (`devteam plan`) runs as its own headless call on the
-  # `thinker` role, not inside the orchestrator session — on BOTH backends.
-  # Its command is DEVTEAM_PRODUCT_SYNTHESIS_CMD, which agentconfig publishes
-  # per backend (llmctl), so it reaches --bg sessions and manual runs too.
-  if [ -z "$CLAUDE_MODEL" ] || [ -z "$MESSENGER_MODEL" ]; then
-    echo "ERROR: no Claude model for role orchestrator/nothink (check ~/agentconfig/claude-config/models.json)" >> "$TEAM/logs/launchd.log"
-    rm -rf "$LOCK"
-    exit 1
-  fi
-  # How the Claude run is hosted — DEVTEAM_RC_MODE (docs/loop.md "Watching a
-  # nightly run"):
-  #   session (default) — every run is its OWN background Remote Control session,
-  #                       named "dev-team <Project> <date>", one per app per night
-  #                       in claude.ai/code and the Claude mobile app.
-  #   peer              — the old single shared session (rc-server.sh), reached
-  #                       by a cross-session SendMessage.
-  #   0                 — headless `claude -p`, nothing to watch.
-  # None of this applies to OpenCode: LLM_BACKEND != claude-sub skips this branch.
-  RC_MODE="${DEVTEAM_RC_MODE:-session}"
-  SENTINEL="$TEAM/logs/rc-done-${PROJECT}-$(date +%F).flag"
-  RUN_PROMPT="Use the dev-team skill. ${PROMPT} When the workflow is completely finished, create an empty file at ${SENTINEL} using your Bash tool."
-  UNATTENDED_NOTE="This is a scheduled, unattended run: nobody is watching live and nobody will answer a question. Never stop to wait for input or approval. A decision only the owner can make is recorded with the dev-team asks/mail verbs and the run carries on or ends with a report."
-  # One field of a background session from `claude agents --json` (empty = gone).
-  bg_field() {
-    "$CLAUDE_CLI" agents --json 2>/dev/null | python3 -c '
-import json, sys
-for a in json.load(sys.stdin):
-    if a.get("id") == sys.argv[1]:
-        print(a.get(sys.argv[2]) or ""); break
-' "$1" "$2" 2>/dev/null
-  }
-  if [ "$RC_MODE" = "session" ]; then
-    SESSION_NAME="dev-team $PROJECT $(date +%F)"
-    rm -f "$SENTINEL"
-    # The previous run of this app keeps its session alive so the owner can
-    # read and steer it; it is stopped here, when the next run takes over.
-    # The transcript stays in the app — only the process on this Mac ends.
-    "$CLAUDE_CLI" agents --json 2>/dev/null | python3 -c '
-import json, sys
-for a in json.load(sys.stdin):
-    if a.get("kind") == "background" and (a.get("name") or "").startswith("dev-team " + sys.argv[1] + " "):
-        print(a["id"])
-' "$PROJECT" 2>/dev/null | while read -r old; do
-      "$CLAUDE_CLI" stop "$old" >> "$TEAM/logs/launchd.log" 2>&1
-    done
-    # Unattended: nothing may stop to wait for a person at 2am. Bypass mode
-    # covers tool approvals; the question and plan-approval tools are denied
-    # (owner decisions go through `devteam asks` / mail, as in every run).
-    # From the team dir, always: a --bg session refuses a folder Claude has not
-    # been told to trust ("Workspace not trusted"), and launchd may start us in /.
-    OUT=$(cd "$TEAM" && "$CLAUDE_CLI" --bg --remote-control "$SESSION_NAME" -n "$SESSION_NAME" \
-      --model "$CLAUDE_MODEL" --permission-mode bypassPermissions \
-      --disallowedTools=AskUserQuestion,EnterPlanMode,ExitPlanMode \
-      --append-system-prompt="$UNATTENDED_NOTE" "$RUN_PROMPT" 2>&1)
-    BG_ID=$(printf '%s\n' "$OUT" | sed -nE 's/.*backgrounded · ([0-9a-f]+).*/\1/p' | head -1)
-  fi
-  if [ "$RC_MODE" = "session" ] && [ -n "$BG_ID" ]; then
-    echo "=== orchestrator: claude-sub session '$SESSION_NAME' id=$BG_ID (model $CLAUDE_MODEL) ===" >> "$TEAM/logs/launchd.log"
-    # Done = the sentinel, or the session's turn has ended (state done) for
-    # three polls running, or the session is gone. 90-minute cap as before.
-    waited=0; settled=0; RC=0; url=""
-    while [ ! -f "$SENTINEL" ] && [ "$waited" -lt 5400 ]; do
-      sleep 10; waited=$((waited + 10))
-      if [ -z "$url" ]; then
-        url=$("$CLAUDE_CLI" logs "$BG_ID" 2>/dev/null | grep -oE 'https://claude.ai/code/session_[A-Za-z0-9]+' | head -1)
-        [ -n "$url" ] && echo "=== session URL: $url ===" >> "$TEAM/logs/launchd.log"
-      fi
-      st=$(bg_field "$BG_ID" state)
-      if [ -z "$st" ]; then echo "=== session $BG_ID ended ===" >> "$TEAM/logs/launchd.log"; break; fi
-      if [ "$st" = "done" ]; then settled=$((settled + 1)); else settled=0; fi
-      [ "$settled" -ge 3 ] && break
-    done
-    if [ -f "$SENTINEL" ] || [ "$settled" -ge 3 ]; then
-      echo "=== session workflow done in ${waited}s ===" >> "$TEAM/logs/launchd.log"
-    elif [ "$waited" -ge 5400 ]; then
-      echo "=== watchdog: stopping session $BG_ID after 5400s ===" >> "$TEAM/logs/launchd.log"
-      "$CLAUDE_CLI" stop "$BG_ID" >> "$TEAM/logs/launchd.log" 2>&1
-      RC=1
-    fi
-    [ "$RC" -eq 0 ]
-  elif [ "$RC_MODE" = "peer" ] && RC_PEER=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("peer") or "")' "$TEAM/.pipeline/rc-peer.json" 2>/dev/null) && [ -n "$RC_PEER" ]; then
-    rm -f "$SENTINEL"
-    echo "=== orchestrator: claude-sub RC session peer=$RC_PEER ===" >> "$TEAM/logs/launchd.log"
-    run_capped 300 "$CLAUDE_CLI" -p "Call ListAgents. Send this exact instruction to the peer session named '$RC_PEER': '${RUN_PROMPT}' Reply with the SendMessage result." \
-      --model "$MESSENGER_MODEL" --permission-mode bypassPermissions
-    RC=$?
-    if [ "$RC" -ne 0 ]; then
-      # No message was delivered, so no sentinel can ever appear. Do not hold
-      # the emulator (or the nightly slot) for a watchdog that cannot fire.
-      echo "=== RC messenger exited rc=$RC; skipping sentinel wait ===" >> "$TEAM/logs/launchd.log"
-    else
-      # Emulator teardown below must not fire while the workflow is still running.
-      waited=0
-      while [ ! -f "$SENTINEL" ] && [ "$waited" -lt 5400 ]; do
-        sleep 10
-        waited=$((waited + 10))
-      done
-      if [ -f "$SENTINEL" ]; then
-        echo "=== RC workflow done in ${waited}s ===" >> "$TEAM/logs/launchd.log"
-      else
-        echo "=== RC workflow watchdog: no completion after 5400s ===" >> "$TEAM/logs/launchd.log"
-      fi
-    fi
-    [ "$RC" -eq 0 ]
-  else
-    # Headless: DEVTEAM_RC_MODE=0, no peer recorded, or the background session
-    # failed to start — the night is still run, just not watchable.
-    [ "$RC_MODE" = "session" ] && echo "=== session start failed, running headless: $(printf '%s' "$OUT" | tail -1) ===" >> "$TEAM/logs/launchd.log"
-    echo "=== orchestrator: claude-sub (model $CLAUDE_MODEL) ===" >> "$TEAM/logs/launchd.log"
-    run_capped 5400 "$CLAUDE_CLI" -p "Use the dev-team skill. $PROMPT" \
-      --model "$CLAUDE_MODEL" --permission-mode bypassPermissions
-  fi
-else
-  run_capped 5400 opencode run --title "dev-team $PROJECT $(date +%F)" --model "$MODEL" --auto "$PROMPT"
-fi
+# ONE composition root for the orchestrator: agentconfig/bin/run-session reads
+# LLM_BACKEND (agy-sub, claude-sub, opencode-sub, or OpenCode default) and sends
+# this prompt inside $TEAM using the active tool's native session mechanism.
+RUN_SESSION="${RUN_SESSION:-$HOME/agentconfig/bin/run-session}"
+SESSION_NAME="dev-team $PROJECT $(date +%F)"
+SENTINEL="$TEAM/logs/rc-done-${PROJECT}-$(date +%F).flag"
+UNATTENDED_NOTE="This is a scheduled, unattended run: nobody is watching live and nobody will answer a question. Never stop to wait for input or approval. A decision only the owner can make is recorded with the dev-team asks/mail verbs and the run carries on or ends with a report."
+echo "=== orchestrator: backend=${LLM_BACKEND:-opencode} session='$SESSION_NAME' ===" >> "$TEAM/logs/launchd.log"
+"$RUN_SESSION" \
+  --cwd "$TEAM" \
+  --title "$SESSION_NAME" \
+  --role orchestrator \
+  --skill dev-team \
+  --prompt "$PROMPT" \
+  --timeout 5400 \
+  --unattended-note "$UNATTENDED_NOTE" \
+  --sentinel "$SENTINEL" \
+  --stop-prefix "dev-team $PROJECT " \
+  >> "$TEAM/logs/launchd.log" 2>&1
 RC=$?
 if [ $RC -ne 0 ]; then
   echo "=== orchestrator exited rc=$RC ===" >> "$TEAM/logs/launchd.log"
