@@ -16,24 +16,30 @@ devteam graph <project> --answer "<text>"      # answer its question ("stop" end
 devteam graph --diagram                        # the picture, drawn from the code
 ```
 
-## The orchestrator's job (whoever types these commands)
+## The orchestrator
 
-The orchestrator is not a step of the graph. It is whoever starts it: Claude, OpenCode,
-Antigravity, the nightly script, or a person. The graph decides what happens next; the
-orchestrator does the five things a graph cannot:
+Whoever drives the graph: Claude, OpenCode, Antigravity, or a person. Owner, 2026-12-25:
+*"Orchestrator takes call until some unblock is required"*; *"ask human is basically asking
+orchestrator, orchestrator may or may not choose to involve human."*
+
+The graph has one place that asks (`ask`, and `confirm` for a new app), and it asks the
+orchestrator. Its job:
 
 1. **Start the right one, in the owner's own words.** A new app: `new --idea`. Something
    they want in an app: `--request`. Otherwise plain `graph <project>`.
-2. **Carry the question.** Exit code 3: show the owner the question as printed and pass
-   their answer back with `--answer`, in their words. Never answer for them.
-3. **Run it again** on exit code 5. It continues at the step that stopped.
-4. **Do the browser work** the run lists as "still open", then prove it with
-   `devteam connections <project>`. Passwords, cards and legal ticks stay the owner's.
-5. **Report** what the run printed: outcome, version, what is still open.
+2. **Answer the question** (exit code 3) with `--answer`: decide it yourself. The product
+   rules stand: change the work, never the rule. Bring in the owner only for money, a
+   password or code, a legal tick, or a hand on their own phone, and ask for that one thing.
+3. **Unblock.** Do the browser work a run lists as "still open" and prove it with
+   `devteam connections <project>`.
+4. **Run it again** on exit code 5. It continues at the step that stopped.
+5. **Report** the outcome, the version, what was decided and how to undo it.
 
 It never skips, repeats or reorders a step, edits code beside a run, or calls `release` or
-`promote` itself. If a step is wrong, the step is fixed in `team/graph.py`. With nobody
-watching, `--unattended` needs no AI in this seat at all.
+`promote` itself. If a step is wrong, the step is fixed in `team/graph.py`.
+
+With `--unattended` nobody drives. An AI that is not the coder then stands in for questions
+about the work, twice a run at most; what needs the owner ends the run as blocked.
 
 ## A new app (`team/newapp.py`)
 
@@ -42,7 +48,7 @@ watching, `--unattended` needs no AI in this seat at all.
 | idea | AI turns one sentence into name, package id, job, search terms | the name, package id and repository are free |
 | rivals | code, live from Google Play | at least 5 real apps; else other terms, once |
 | concept | AI: concept card, product rules, core journey, feature list | all five questions answered, 3 rules, a journey that starts as a new user, features traced to rivals |
-| **confirm** | **the owner, once**: yes, stop, or what to change | yes. Nothing exists outside this machine before it |
+| confirm | the orchestrator: yes, stop, or what to change | yes. Nothing exists outside this machine before it |
 | scaffold | AI, from the official template | it has the agreed shape and compiles |
 | designs | AI, in Stitch | every place a journey visits has its exported screen |
 | repo, sign | code | private repository, random key, backup verified, secrets before the first push |
@@ -63,7 +69,7 @@ it. A step already finished is not done twice.
 | acceptance | the reviewer's AI, from the task and the law, **before any code** | one correction, then another AI |
 | develop | the coding AI, a full session in the worktree | another AI takes over if it did nothing |
 | gates | `verify --skip-walks` | back to develop |
-| review | a fresh session that sees the diff and never the author's reasoning | `fix` goes back, `block` asks a person |
+| review | a fresh session that sees the diff and never the author's reasoning | `fix` goes back, `block` asks the orchestrator |
 | walk | `ux-flow`, judged by the reviewer's AI where it can see pictures | back to develop; a broken phone stops the run |
 | verify, release, record | the existing verbs, unchanged | back to develop, or `failed` |
 
@@ -85,7 +91,7 @@ finding above low, a review by the coder's own vendor, or a change nobody saw on
 | data: what can the planner read? | always collected before a plan | Google Analytics, crash data, reviews, installs, rivals, market, screens, commits; a source not connected is named and never blocks; one that needed only a setting is connected first |
 | pick: check-up first? | the core journeys never passed on a phone | `checkup`, once, then pick again |
 | pick: plan after all? | nothing can be built, or the parity plan is owed | plan, then pick again |
-| pick: a person needed? | only supervised work is left | asks you; unattended: no work |
+| pick: a person needed? | only supervised work is left | asks the orchestrator; unattended: no work |
 | look: design first? | a screen changes and its design is not answered | a design session, then the acceptance test |
 | rules: does the task name a product rule? | it names clauses `PRODUCT.md` has | build it; no: blocked, also for a task you name by hand |
 | obeys: does the change keep every rule? | the reviewer judged each clause by name and none is broken | go on; no: back to the coder with the rule |
@@ -106,7 +112,7 @@ The reviewer marks a bugfix critical; code only listens when the build is a cand
   `config/graph.json`: two fixes per kind of failure, four in all.
 - After every coding session the walk fields and the journeys it is judged on are
   put back as the acceptance step wrote them. A coder who thinks the test is wrong
-  may dispute it once; the second time a person is asked.
+  may dispute it once; the second time the orchestrator is asked.
 - The coder writes no tests. Unit and UI tests it adds or edits are undone after its
   session; it may only delete one that no longer compiles. Proof is the phone walk.
 - The coder starts lean (shell and file tools, no skills or connectors: 10k tokens at
@@ -117,8 +123,8 @@ The reviewer marks a bugfix critical; code only listens when the build is a cand
 - State is saved after each step (`.pipeline/graph/`). A run that stops pushes its
   work to `dt/<task-id>`, and the same command continues at the step that stopped.
   A release that was already pushed is waited for, never pushed again.
-- Exit codes: 0 shipped (or stopped where asked) · 1 failed · 2 no work · 3 waiting
-  for a person · 4 blocked · 5 a tool is down, run it again.
+- Exit codes: 0 shipped (or stopped where asked) · 1 failed · 2 no work · 3 a question
+  for the orchestrator · 4 blocked · 5 a tool is down, run it again.
 
 ## Limits
 

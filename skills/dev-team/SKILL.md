@@ -23,7 +23,7 @@ devteam status <project>      # where the project stands: delivery ref, plan bas
 ```
 
 Running `devteam graph`? Then the sequence is code's and yours is the five-point job in
-`docs/graph.md` → "The orchestrator's job". Otherwise:
+`docs/graph.md` → "The orchestrator". Otherwise:
 
 decide the sequence yourself from that list — do not look for a route table;
 there isn't one any more (`devteam route` was retired because code cannot read

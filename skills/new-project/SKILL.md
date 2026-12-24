@@ -54,10 +54,11 @@ Everything else is the team's to find out, in this order, BEFORE asking anything
    features need a backend (then it is planned on the reference backend's shape
    and provisioned by agents — `devteam strategy` prompt, "BACKEND").
 
-Then ONE message back to the owner — confirmations, not questions:
+Then decide (owner, 2026-12-25: "Orchestrator takes call until some unblock is required") and
+tell the owner in ONE message; wait only for what needs a human:
 - the rivals you will match (top 5–6, with installs and how they earn) and the
   stance — "reply 'passion' if this is not a competitor app";
-- the name and **package id** (permanent once published — the one real yes/no);
+- the name and **package id** (permanent once published, so checked twice);
 - only what needs a human: a Play account fee, a password, a phone tap.
 
 Defaults the owner is NOT asked about (they may override in the same reply):

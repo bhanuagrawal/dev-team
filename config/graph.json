@@ -5,7 +5,7 @@
   "walk_judge": "reviewer",
   "vision_backends": ["agy-sub", "claude-sub"],
   "review": "binding",
-  "max_tries": {"gates": 2, "review": 2, "rules": 2, "walk": 2, "verify": 2, "dispute": 1, "total": 4},
+  "max_tries": {"gates": 2, "review": 2, "rules": 2, "walk": 2, "verify": 2, "dispute": 1, "decisions": 2, "total": 4},
   "plan_max_age_days": 7,
   "package_prefix": "agrawal.bhanu.",
   "max_resumes": 3,

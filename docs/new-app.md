@@ -5,8 +5,8 @@ Loaded by: `devteam onboard` · `skills/new-project/SKILL.md`.
 **What the owner says** (owner rule 2026-12-08): one line —
 *"New app: \<category or idea\>. Like \<apps they have in mind, optional\>.
 \<Passion project, only if it is one\>."* The team finds the rivals, drafts the
-name, package id, concept and feature list from them, and comes back once with
-confirmations (rivals + stance, package id) and only the human-only steps
+name, package id, concept and feature list from them, decides, and tells the owner
+once what it chose and which steps only a human can do
 (`skills/new-project/SKILL.md` STEP 1).
 
 **As a graph** (since 2026-12-25): `devteam graph new --idea "<their words>"` holds the

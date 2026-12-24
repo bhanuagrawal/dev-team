@@ -190,7 +190,7 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
                        "by one AI, code by another, review by a third session, walk, verify, "
                        "release; continues where it stopped. --request \"<owner words>\" judges a "
                        "request and builds it first; `graph new --idea \"<owner words>\"` makes a "
-                       "new app, asking once for its name and package id",
+                       "new app; questions go to the orchestrator who drives it",
      ".pipeline/graph/*, then whatever each verb it calls writes; new: a private repository, "
      "a signing key, a Firebase project, a schedule",
      "no AI answers; a source of failures out of tries; a task for a browser client; a step of "

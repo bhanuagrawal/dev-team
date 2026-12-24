@@ -24,6 +24,9 @@ SHIP = {"verdict": "ship", "findings": [], "note": "does the task",
         "rules": [{"id": "P1", "holds": "yes", "why": "local file"}]}
 FIX = {"verdict": "fix", "findings": [{"severity": "high", "file": "a.kt", "what": "w",
                                        "why": "y"}], "note": "broken", "rules": SHIP["rules"]}
+PERSON = {"decision": "tap allow on your phone", "why": "w", "needs": "phone"}
+DECIDED = {"decision": "show the dash with the words under it", "why": "P1 stands",
+           "needs": "nothing"}
 CFG = {"reviewers": ["agy-sub", "claude-sub"], "review": "binding", "walk_judge": "reviewer",
        "vision_backends": ["agy-sub", "claude-sub"], "max_resumes": 2,
        "max_tries": {"gates": 2, "review": 2, "walk": 2, "verify": 2, "dispute": 1, "total": 4}}
@@ -88,7 +91,7 @@ class Runs(unittest.TestCase):
         self.spec = self.project / "t1.json"
         self.spec.write_text(json.dumps({"id": "t1", "surface": {"label": "notes"}}))
         self.calls, self.asked, self.coded = [], [], []
-        self.answers = {"acceptance": [ACC], "review": [SHIP]}
+        self.answers = {"acceptance": [ACC], "review": [SHIP], "decide": [PERSON]}
         self.owed: list = []
         self.gap = ""
         self.stones = [{"id": "m1", "title": "One", "finished": False, "why": "One"}]
@@ -127,7 +130,8 @@ class Runs(unittest.TestCase):
                 if role == "thinker":
                     return "{}"
                 kind = "review" if "You are reviewing" in prompt else \
-                    "request" if "The owner of an app asked" in prompt else "acceptance"
+                    "request" if "The owner of an app asked" in prompt else \
+                    "decide" if "You run an app team" in prompt else "acceptance"
                 t.asked.append((kind, backend, prompt))
                 queue = t.answers[kind]
                 a = queue.pop(0) if len(queue) > 1 else queue[0]
@@ -267,6 +271,23 @@ class Runs(unittest.TestCase):
         self.assertNotIn("pick", self.verbs())
         self.assertEqual(self.coded, [])
         self.assertIn("P1 says notes stay", self.out)
+
+    def test_a_blocked_change_is_decided_and_the_work_goes_on(self):
+        block = {"verdict": "block", "findings": FIX["findings"], "note": "breaks P1",
+                 "rules": SHIP["rules"]}
+        self.answers.update(review=[block, SHIP], decide=[DECIDED])
+        self.assertEqual(self.go(coder="claude-sub", unattended=True), 0)
+        self.assertIn("show the dash with the words", self.coded[1][1])
+        self.assertEqual([b for k, b, _ in self.asked if k == "decide"], ["agy-sub"])
+        self.assertIn("decided for the owner: show the dash", self.out)
+
+    def test_deciding_cannot_go_round_forever(self):
+        block = {"verdict": "block", "findings": FIX["findings"], "note": "breaks P1",
+                 "rules": SHIP["rules"]}
+        self.answers.update(review=[block], decide=[DECIDED])
+        self.assertEqual(self.go(unattended=True), 4)
+        self.assertEqual(len([1 for k, *_ in self.asked if k == "decide"]), 2)
+        self.assertNotIn("release", self.verbs())
 
     def test_a_misread_request_gets_one_correction(self):
         self.answers["request"] = [self.ASKED]

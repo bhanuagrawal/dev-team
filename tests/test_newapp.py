@@ -61,11 +61,12 @@ class NewApp(unittest.TestCase):
         self.root = Path(tmp.name)
         self.home, self.app = self.root / "new", self.root / "apps/SeedLog"
         self.home.mkdir()
-        self.log, self.prompts, self.ideas = [], [], []
+        self.log, self.prompts, self.ideas, self.judges = [], [], [], []
         self.briefs, self.market, self.taken = [BRIEF], [MARKET], []
         self.lazy: set = set()
         self.services = True
         self.build = ["success"]
+        self.verdicts = [{"answer": "yes", "why": "fits the words"}]
 
     def ops(self):
         t = self
@@ -81,6 +82,9 @@ class NewApp(unittest.TestCase):
                 return {"claude-sub": "", "agy-sub": ""}
 
             def ask(self, backend, prompt, role="evaluator"):
+                if "about to be created" in prompt:
+                    t.judges.append(backend)
+                    return json.dumps(t.verdicts.pop(0) if len(t.verdicts) > 1 else t.verdicts[0])
                 t.ideas.append(prompt)
                 return json.dumps(t.briefs.pop(0) if len(t.briefs) > 1 else t.briefs[0])
 
@@ -147,13 +151,11 @@ class NewApp(unittest.TestCase):
         self.out = out.getvalue()
         return rc
 
-    def test_one_question_then_a_connected_app(self):
-        self.assertEqual(self.go(idea="a garden diary"), 3)
-        self.assertIn("agrawal.bhanu.seedlog (can never change", self.out)
-        self.assertIn("competitor app", self.out)
-        self.assertFalse(self.app.exists())             # nothing exists before the yes
-        self.assertEqual(self.log, ["concept"])
-        self.assertEqual(self.go(answer="yes"), 0)
+    CHANGE = {"answer": "change", "why": "the name is too close to Seedling"}
+
+    def test_one_sentence_becomes_a_connected_app(self):
+        self.assertEqual(self.go(idea="a garden diary", coder="claude-sub", unattended=True), 0)
+        self.assertEqual(self.judges, ["agy-sub"])      # not the AI that wrote the brief
         log = self.log
         self.assertLess(log.index("designs"), log.index("tag"))
         self.assertLess(log.index("create repo"), log.index("secrets"))
@@ -162,43 +164,53 @@ class NewApp(unittest.TestCase):
         self.assertIn("keystore-backup", log)
         self.assertNotIn("backend", log)
         self.assertNotIn("strategy", log)
+        self.assertIn("created as Seed Log, agrawal.bhanu.seedlog", self.out)
         made = json.loads(newapp.HOME_FILE(self.home).read_text())
         self.assertEqual(made["app"], str(self.app))
         self.assertTrue(any("Google Play" in x for x in made["left"]))
 
-    def test_a_change_is_asked_again_and_stop_makes_nothing(self):
-        self.go(idea="a garden diary")
+    def test_the_orchestrator_is_asked_once_before_anything_exists(self):
+        self.assertEqual(self.go(idea="a garden diary"), 3)
+        self.assertIn("agrawal.bhanu.seedlog (can never change", self.out)
+        self.assertFalse(self.app.exists())
         self.briefs = [{**BRIEF, "name": "Sown"}]
         self.assertEqual(self.go(answer="call it Sown"), 3)
         self.assertIn("call it Sown", self.ideas[-1])
-        self.assertIn("Name: Sown", self.out)
+        self.assertEqual(self.go(answer="yes"), 0)
+        self.assertEqual(self.judges, [])               # somebody drives: no stand-in
+        self.assertIn("decided for the owner: created as Sown", self.out)
+
+    def test_stop_makes_nothing(self):
+        self.go(idea="a garden diary")
         self.assertEqual(self.go(answer="stop"), 4)
         self.assertFalse(self.app.exists())
-        self.assertNotIn("create repo", self.log)
 
-    def test_nobody_there_means_no_app(self):
+    def test_with_nobody_driving_a_stand_in_decides_and_gives_up_in_time(self):
+        self.verdicts = [self.CHANGE, {"answer": "yes", "why": "ok"}]
+        self.assertEqual(self.go(idea="a garden diary", unattended=True), 0)
+        self.assertIn("too close to Seedling", self.ideas[-1])
+        self.verdicts, self.judges = [self.CHANGE], []
+        shutil.rmtree(self.app)
         self.assertEqual(self.go(idea="a garden diary", unattended=True), 4)
+        self.assertEqual(len(self.judges), 3)
         self.assertFalse(self.app.exists())
 
     def test_the_stance_is_read_from_the_owners_words(self):
-        self.go(idea="a garden diary. Passion project")
-        self.assertIn("Kind: passion project", self.out)
-        self.go(answer="yes")
+        self.go(idea="a garden diary. Passion project", unattended=True)
         self.assertIn("strategy", self.log)
 
     def test_a_taken_name_and_a_thin_market_are_tried_again(self):
         self.taken = [["agrawal.bhanu.seedlog is already an app"]]
         self.market = [MARKET[:2], MARKET]
-        self.assertEqual(self.go(idea="a garden diary"), 3)
+        self.assertEqual(self.go(idea="a garden diary", unattended=True), 0)
         self.assertIn("already an app", self.ideas[1])
         self.assertIn("other search terms", self.ideas[2])
         self.market = [MARKET[:2]]
         self.assertEqual(self.go(idea="another", new=True), 4)
 
     def test_an_unfinished_step_stops_there_and_continues_there(self):
-        self.go(idea="a garden diary")
         self.lazy = {"designs"}
-        self.assertEqual(self.go(answer="yes"), 5)
+        self.assertEqual(self.go(idea="a garden diary", unattended=True), 5)
         self.assertIn("0 screens are exported", self.out)
         self.assertEqual(self.log.count("designs"), 2)
         self.assertNotIn("create repo", self.log)
@@ -207,24 +219,21 @@ class NewApp(unittest.TestCase):
         self.assertEqual(self.log.count("scaffold"), 1)
 
     def test_a_red_first_build_is_not_a_finished_app(self):
-        self.go(idea="a garden diary")
         self.build = ["failure", "success"]
-        self.assertEqual(self.go(answer="yes"), 5)
+        self.assertEqual(self.go(idea="a garden diary", unattended=True), 5)
         self.assertNotIn("setup", self.log)
         self.assertEqual(self.go(), 0)
         self.assertEqual(self.log.count("create repo"), 1)
 
     def test_a_server_is_built_only_when_the_job_needs_one(self):
         self.briefs = [{**BRIEF, "server": True, "server_why": "neighbours swap seeds"}]
-        self.go(idea="seed swapping")
-        self.assertEqual(self.go(answer="yes"), 0)
+        self.assertEqual(self.go(idea="seed swapping", unattended=True), 0)
         self.assertIn("backend", self.log)
         self.assertIn("BRAND-NEW user", dict(self.prompts)["backend"])
 
     def test_missing_services_are_named_not_hidden(self):
         self.services = False
-        self.go(idea="a garden diary")
-        self.assertEqual(self.go(answer="yes"), 0)
+        self.assertEqual(self.go(idea="a garden diary", unattended=True), 0)
         self.assertIn("still open: events", self.out)
 
 
