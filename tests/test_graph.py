@@ -1,0 +1,318 @@
+"""`devteam graph`: the order, the limits and the separation of jobs, with fake AIs."""
+import contextlib
+import io
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from team import agents, review
+from team.agents import ToolDown
+
+try:
+    from team import graph
+    import langgraph  # noqa: F401
+    HAVE = True
+except ImportError:
+    HAVE = False
+
+ACC = {"needs_device": True, "checks": ["a saved note is listed"],
+       "observables": ["Saved notes"], "flow": {"use": "open-notes"}}
+SHIP = {"verdict": "ship", "findings": [], "note": "does the task"}
+FIX = {"verdict": "fix", "findings": [{"severity": "high", "file": "a.kt", "what": "w",
+                                       "why": "y"}], "note": "broken"}
+CFG = {"reviewers": ["agy-sub", "claude-sub"], "review": "binding", "walk_judge": "reviewer",
+       "vision_backends": ["agy-sub", "claude-sub"], "max_resumes": 2,
+       "max_tries": {"gates": 2, "review": 2, "walk": 2, "verify": 2, "dispute": 1, "total": 4}}
+
+
+def sh(cwd, *argv):
+    return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=True).stdout
+
+
+class Pure(unittest.TestCase):
+    def test_reviewer_is_another_vendor_and_dead_ones_are_skipped(self):
+        who = agents.choose({"claude-sub": "", "agy-sub": "quota", "opencode-sub": ""},
+                            {"reviewers": ["agy-sub", "claude-sub", "opencode-sub"]}, "claude-sub")
+        self.assertEqual((who["coder"], who["reviewer"], who["independent"]),
+                         ("claude-sub", "opencode-sub", True))
+        alone = agents.choose({"claude-sub": "", "agy-sub": "quota"}, {}, "agy-sub")
+        self.assertEqual((alone["coder"], alone["independent"]), ("claude-sub", False))
+        with self.assertRaises(ToolDown):
+            agents.choose({"claude-sub": "x"}, {})
+        with self.assertRaises(ToolDown):
+            agents.choose({"claude-sub": "", "agy-sub": "quota"}, {}, reviewer="agy-sub")
+
+    def test_an_unreadable_verdict_is_never_a_ship(self):
+        for bad in ("looks good to me", '{"verdict": "ok"}', '{"verdict": "fix"}'):
+            with self.assertRaises(ValueError):
+                review.parse_verdict(bad)
+        high = dict(SHIP, findings=FIX["findings"])
+        self.assertEqual(review.parse_verdict("x " + json.dumps(high))["verdict"], "fix")
+
+    def test_acceptance_is_validated(self):
+        flows = [{"id": "open-notes"}]
+        self.assertEqual(review.parse_acceptance(json.dumps(ACC), flows)["flow_id"], "open-notes")
+        new = {"id": "first-note", "goal": "g" * 50, "fresh": True}
+        self.assertIs(review.parse_acceptance(
+            json.dumps({**ACC, "flow": {"new": new}}), flows)["new_flow"]["fresh"], True)
+        for change in ({"checks": []}, {"observables": []}, {"flow": {"use": "nope"}},
+                       {"flow": {"new": {"id": "open-notes", "goal": "g" * 50}}}):
+            with self.assertRaises(ValueError):
+                review.parse_acceptance(json.dumps({**ACC, **change}), flows)
+
+
+@unittest.skipUnless(HAVE, "langgraph not installed (.venv/bin/python runs this)")
+class Runs(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.project = Path(tmp.name) / "App"
+        self.tree = Path(tmp.name) / "tree"
+        (self.tree / "docs").mkdir(parents=True)
+        (self.project / ".pipeline").mkdir(parents=True)
+        (self.project / ".pipeline/research-prompt.txt").write_text("plan this")
+        self.flow = {"id": "open-notes", "goal": "open the notes"}
+        (self.tree / "docs/ux-flows.json").write_text(json.dumps({"flows": [self.flow]}))
+        sh(self.tree, "git", "init", "-q")
+        sh(self.tree, "git", "add", "-A")
+        sh(self.tree, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+        self.base = sh(self.tree, "git", "rev-parse", "HEAD").strip()
+        self.spec = self.project / "t1.json"
+        self.spec.write_text(json.dumps({"id": "t1", "surface": {"label": "notes"}}))
+        self.calls, self.asked, self.coded = [], [], []
+        self.answers = {"acceptance": [ACC], "review": [SHIP]}
+        self.rcs, self.health = {}, {"claude-sub": "", "agy-sub": ""}
+        self.coder_does, self.pushed, self.parked = [], "", 0
+        self.walk_data = {"outcome": "done", "goal_reached": True}
+
+    def ops(self):
+        t = self
+
+        class Fake(graph.Ops):
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
+                self.cfg = CFG
+
+            def cli(self, *argv, backend="", timeout=0):
+                name = argv[0] + (" --skip-walks" if "--skip-walks" in argv else "")
+                t.calls.append((name, argv, backend))
+                queue = t.rcs.get(name) or [0]
+                rc = queue.pop(0) if len(queue) > 1 else queue[0]
+                if isinstance(rc, Exception):
+                    raise rc
+                out = {"pick": json.dumps({"pick": {"id": "t1"}, "spec": str(t.spec)}),
+                       "worktree-start": f"WORKTREE_PATH={t.tree}\nWORKTREE_BASE={t.base}\n",
+                       "release": json.dumps({"delivered": rc == 0, "version": "1.2",
+                                              "commit": "abc"})}.get(name, "text")
+                return rc, out, out
+
+            def probe(self):
+                return t.health
+
+            def ask(self, backend, prompt, role="evaluator"):
+                if role == "thinker":
+                    return "{}"
+                kind = "review" if "You are reviewing" in prompt else "acceptance"
+                t.asked.append((kind, backend, prompt))
+                queue = t.answers[kind]
+                a = queue.pop(0) if len(queue) > 1 else queue[0]
+                if isinstance(a, Exception):
+                    raise a
+                return a if isinstance(a, str) else json.dumps(a)
+
+            def code(self, backend, tree, prompt, sentinel):
+                t.coded.append((backend, prompt))
+                n = len(t.coded)
+                act = t.coder_does[n - 1] if n <= len(t.coder_does) else {"status": "done"}
+                if act is None:
+                    return 1
+                (tree / f"code{n}.kt").write_text(str(n))
+                if act.get("tamper"):
+                    (tree / "docs/ux-flows.json").write_text(json.dumps(
+                        {"flows": [{"id": "open-notes", "goal": "do nothing"}]}))
+                    task = json.loads(t.spec.read_text())
+                    task["walk"] = {"flows": [], "observables": ["easy"]}
+                    t.spec.write_text(json.dumps(task))
+                sentinel.with_suffix(".json").write_text(json.dumps(
+                    {"summary": "s", "status": "done", **act}))
+                return 0
+
+            def law(self):
+                return [{"id": "P1", "text": "notes stay on the phone"}]
+
+            def flows(self, tree):
+                return json.loads((tree / "docs/ux-flows.json").read_text())["flows"]
+
+            def walk_result(self, flow_id):
+                return t.walk_data
+
+            def core_unproven(self, tree):
+                return ["core-one"]
+
+            def ensure_tree(self, s):
+                return t.tree
+
+            def park(self, s):
+                t.parked += 1
+                return "dt/t1"
+
+            def pushed_release(self, s, tree):
+                return t.pushed
+
+            def await_release(self, sha):
+                return "1.2", "success"
+        return Fake
+
+    def go(self, **kw):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            rc = graph.run(self.project, ops_factory=self.ops(), **kw)
+        self.out = out.getvalue()
+        return rc
+
+    def verbs(self):
+        return [c[0] for c in self.calls]
+
+    def recorded(self):
+        return next((c[1] for c in self.calls if c[0] == "record"), None)
+
+    def test_a_clean_run_ships_and_no_ai_marks_its_own_work(self):
+        self.assertEqual(self.go(coder="claude-sub"), 0)
+        self.assertEqual(self.verbs(), [
+            "adapt", "emulators", "plan", "plan", "pick", "worktree-start",
+            "verify --skip-walks", "ux-flow", "ux-flow", "verify", "release", "record", "emulators"])
+        self.assertEqual({b for b, _ in self.coded}, {"claude-sub"})
+        self.assertEqual({b for _, b, _ in self.asked}, {"agy-sub"})
+        walks = [c for c in self.calls if c[0] == "ux-flow"]
+        self.assertEqual([c[1][-1] for c in walks], ["core-one", "open-notes"])
+        self.assertEqual({c[2] for c in walks}, {"agy-sub"})
+        release = next(c[1] for c in self.calls if c[0] == "release")
+        self.assertEqual(release[-2:], ("--rc", "yes"))
+        self.assertIn("shipped", self.recorded())
+
+    def test_findings_reach_the_coder_and_the_limit_is_code(self):
+        self.answers["review"] = [FIX, SHIP]
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(len(self.coded), 2)
+        self.assertIn("a.kt: w (y)", self.coded[1][1])
+        self.assertIn("FINDINGS FROM THE PREVIOUS ROUND", self.asked[-1][2])
+
+    def test_a_change_that_never_passes_review_is_not_released(self):
+        self.answers["review"] = [FIX]
+        self.assertEqual(self.go(), 1)
+        self.assertEqual(len(self.coded), 3)
+        self.assertNotIn("release", self.verbs())
+        self.assertNotIn("ux-flow", self.verbs())
+        self.assertIn("failed", self.recorded())
+
+    def test_all_failures_together_share_one_total(self):
+        self.rcs = {"verify --skip-walks": [1, 0], "ux-flow": [1], "verify": [0]}
+        self.walk_data = {"outcome": "stuck", "goal_reached": False, "reason": "no button"}
+        self.answers["review"] = [FIX, FIX, SHIP]
+        self.assertEqual(self.go(), 1)
+        self.assertLessEqual(len(self.coded), 5)
+        self.assertNotIn("release", self.verbs())
+
+    def test_the_author_cannot_edit_the_exam(self):
+        self.coder_does = [{"tamper": True}]
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(json.loads((self.tree / "docs/ux-flows.json").read_text())["flows"],
+                         [self.flow])
+        self.assertEqual(json.loads(self.spec.read_text())["walk"],
+                         {"flows": ["open-notes"], "observables": ["Saved notes"]})
+        self.assertIn("restored: ", self.out)
+
+    def test_words_already_in_the_app_are_sent_back_once(self):
+        self.answers["acceptance"] = [dict(ACC, observables=["open the notes"]), ACC]
+        self.assertEqual(self.go(), 0)
+        self.assertEqual([a[0] for a in self.asked], ["acceptance", "acceptance", "review"])
+
+    def test_a_dead_reviewer_stops_the_run_and_it_continues_there(self):
+        self.answers["review"] = [ToolDown("quota")]
+        self.assertEqual(self.go(), 5)
+        self.assertEqual(self.parked, 1)
+        self.assertNotIn("release", self.verbs())
+        self.answers["review"] = [SHIP]
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(len(self.coded), 1, "the code was not written again")
+        self.assertEqual(self.verbs().count("worktree-start"), 1)
+
+    def test_a_dead_coder_is_replaced_and_the_reviewer_moves_away(self):
+        self.coder_does = [None, {"status": "done"}]
+        self.assertEqual(self.go(coder="claude-sub"), 0)
+        self.assertEqual([b for b, _ in self.coded], ["claude-sub", "agy-sub"])
+        self.assertNotEqual([b for k, b, _ in self.asked if k == "review"], ["agy-sub"])
+
+    def test_every_ai_down_builds_nothing(self):
+        self.health = {"claude-sub": "quota", "agy-sub": "quota"}
+        self.assertEqual(self.go(), 5)
+        self.assertEqual((self.calls, self.coded), ([], []))
+
+    def test_a_block_waits_for_a_person_then_uses_the_answer(self):
+        self.answers["review"] = [{"verdict": "block", "findings": [], "note": "breaks P1"}, SHIP]
+        self.assertEqual(self.go(), 3)
+        self.assertIn("breaks P1", self.out)
+        self.assertEqual(self.go(), 3, "still waiting without an answer")
+        self.assertEqual(self.go(answer="keep it on the phone"), 0)
+        self.assertIn("keep it on the phone", self.coded[-1][1])
+
+    def test_stop_ends_a_waiting_run_as_blocked(self):
+        self.coder_does = [{"status": "blocked", "summary": "which colour?"}]
+        self.assertEqual(self.go(), 3)
+        self.assertEqual(self.go(answer="stop"), 4)
+        self.assertIn("blocked", self.recorded())
+
+    def test_nobody_to_ask_ends_blocked_and_is_mailed(self):
+        self.coder_does = [{"status": "blocked", "summary": "which colour?"}]
+        self.assertEqual(self.go(unattended=True), 4)
+        self.assertIn("mail", self.verbs())
+
+    def test_a_wrong_exam_can_be_disputed_once(self):
+        self.coder_does = [{"status": "dispute", "summary": "no such screen"}, {}]
+        self.assertEqual(self.go(), 0)
+        self.assertEqual([k for k, *_ in self.asked], ["acceptance", "acceptance", "review"])
+        self.assertIn("no such screen", self.asked[1][2])
+
+    def test_a_pushed_release_is_never_pushed_twice(self):
+        self.rcs = {"release": [ToolDown("killed while waiting for CI"), 0]}
+        self.assertEqual(self.go(), 5)
+        self.pushed = "abc"
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.verbs().count("release"), 1)
+        self.assertIn("1.2", self.recorded())
+
+    def test_stop_before_release_holds_until_asked_again_without_it(self):
+        self.assertEqual(self.go(stop_before="release"), 0)
+        self.assertEqual(self.go(stop_before="release"), 0)
+        self.assertNotIn("release", self.verbs())
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.verbs().count("release"), 1)
+
+    def test_a_broken_phone_is_not_a_broken_app(self):
+        self.rcs = {"ux-flow": [1]}
+        self.walk_data = {"outcome": "error"}
+        self.assertEqual(self.go(), 5)
+        self.assertEqual(len(self.coded), 1)
+
+    def test_new_saves_the_dropped_run(self):
+        self.go(stop_before="release")
+        self.parked = 0
+        self.go(new=True, stop_before="plan")
+        self.assertEqual(self.parked, 1)
+
+    def test_the_candidate_call_needs_an_independent_ship(self):
+        s = {"verdict": SHIP, "independent": True, "acceptance": {"needs_device": True}}
+        self.assertEqual(graph.release_candidate(s)[0], "yes")
+        for bad in ({"independent": False}, {"verdict": FIX}, {"verdict": dict(SHIP, cut=True)},
+                    {"verdict": dict(SHIP, findings=[{"severity": "medium"}])},
+                    {"acceptance": {"needs_device": False}}):
+            self.assertEqual(graph.release_candidate({**s, **bad})[0], "no", bad)
+
+    def test_every_route_names_a_real_step(self):
+        for name, routes in graph.EDGES.items():
+            self.assertTrue(set(routes.values()) <= set(graph.STEPS), name)
+
+
+if __name__ == "__main__":
+    unittest.main()

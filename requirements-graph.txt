@@ -1,0 +1,4 @@
+# Only `devteam graph` needs these; every other verb is standard library.
+# Installed into ~/dev-team/.venv by setup.sh (cli.py re-execs into it).
+langgraph>=1.0,<2
+langgraph-checkpoint-sqlite>=3.0,<4

@@ -1473,7 +1473,7 @@ def stitch_ledger_check(project: Path, worktree: Path) -> tuple[bool, str]:
 
 
 def verify_all(project: Path, worktree: Path, base: str, log, gradle: bool = True,
-               spec: dict | None = None) -> tuple[bool, list[str]]:
+               spec: dict | None = None, walks: bool = True) -> tuple[bool, list[str]]:
     """Full gate chain. Returns (passed, failure_texts). Set gradle=False to
     re-run only the diff-scoped checks (used after a rebase). `spec` is the task
     spec, when the caller has it — the dependency gate needs it to know what the
@@ -1499,25 +1499,28 @@ def verify_all(project: Path, worktree: Path, base: str, log, gradle: bool = Tru
     else:
         log("base: ok — the worktree stands on what the delivery ref serves")
 
-    ok, msg = flow_gate(project, worktree, spec, files)
-    if not ok:
-        log("flow: FAIL — " + msg[:300])
-        failures.append(msg)
-    else:
-        log("flow: " + (msg or "no declared journey touches this diff"))
-    ok, msg = core_gate(project, worktree, files)
-    if not ok:
-        log("core: FAIL — " + msg[:300])
-        failures.append(msg)
-    else:
-        log("core: " + msg)
-    # EVERY CLIENT IS OPENED, NOT ONLY THE PHONE (owner approval 2026-12-07).
-    ok, msg = platform_gate(project, worktree, spec, files)
-    if not ok:
-        log("platform walk: FAIL — " + msg[:300])
-        failures.append(msg)
-    elif msg:
-        log("platform walk: " + msg)
+    # `walks=False` is `devteam graph` asking the cheap questions before a device
+    # is booted; the full chain still runs before release.
+    if walks:
+        ok, msg = flow_gate(project, worktree, spec, files)
+        if not ok:
+            log("flow: FAIL — " + msg[:300])
+            failures.append(msg)
+        else:
+            log("flow: " + (msg or "no declared journey touches this diff"))
+        ok, msg = core_gate(project, worktree, files)
+        if not ok:
+            log("core: FAIL — " + msg[:300])
+            failures.append(msg)
+        else:
+            log("core: " + msg)
+        # EVERY CLIENT IS OPENED, NOT ONLY THE PHONE (owner approval 2026-12-07).
+        ok, msg = platform_gate(project, worktree, spec, files)
+        if not ok:
+            log("platform walk: FAIL — " + msg[:300])
+            failures.append(msg)
+        elif msg:
+            log("platform walk: " + msg)
     ok, msg = scope_check(profile, files)
     log(f"scope: {msg.replace(chr(10), ' | ')}" if not ok else f"scope ok ({len(files)} files)")
     if not ok:

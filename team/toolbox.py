@@ -186,6 +186,11 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
                          "virtual-scene wall)",
      ".pipeline/ux_flows/*", "a journey not walked on this diff; a walk that did not "
                              "reach its goal; no emulator", True),
+    ("graph", "build", "one whole run as a graph: probe the AIs, plan, pick, acceptance test "
+                       "by one AI, code by another, review by a third session, walk, verify, "
+                       "release; continues where it stopped",
+     ".pipeline/graph/*, then whatever each verb it calls writes",
+     "no AI answers; a source of failures out of tries; a task for a browser client", True),
     ("web-walk", "build", "the browser twin of ux-flow: serve the task tree's web client, "
                           "sign in with the audit account against the real backend, run "
                           "the journey's declared web.steps, record every screen's words",
@@ -343,6 +348,7 @@ for _item in _RAW:
 # whose file is gone). Prose that nobody is pointed at is prose that rots.
 PAGES: list[tuple[str, str]] = [
     ("docs/loop.md", "running work: the commands, what lands where, cleanup, done"),
+    ("docs/graph.md", "one run with a separate tester, coder and reviewer (`devteam graph`)"),
     ("docs/planning.md", "choosing work: the plan's shape and its gate"),
     ("docs/store.md", "anything the Play listing shows"),
     ("docs/guarantees.md", "a gate refused, or you are fixing the team itself"),

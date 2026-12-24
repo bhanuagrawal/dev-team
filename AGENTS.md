@@ -164,6 +164,7 @@ deduction of money from my accounts."*
 | page | read it when | loader |
 |---|---|---|
 | `docs/loop.md` | running work: the commands, what lands where, cleanup, "done" | `devteam tools` / `status` |
+| `docs/graph.md` | running one task with a separate tester, coder and reviewer, in an order code owns | `devteam graph` |
 | `docs/planning.md` | choosing work: the plan's shape, its gate, and the product law | `devteam tree` / `doctor` / `law` |
 | `docs/store.md` | anything the Play listing shows | `storefront-build` / `store-publish` refusal |
 | `docs/guarantees.md` | a gate refused, or you are fixing the team itself | `devteam verify` refusal / `doctor` |

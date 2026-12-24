@@ -23,3 +23,6 @@ site/
 # Browser-tool artefacts (Playwright MCP snapshots)
 .playwright-mcp/
 team/browser/node_modules/
+
+# The LangGraph environment for `devteam graph` (setup.sh builds it)
+.venv/

@@ -1,0 +1,11 @@
+{
+  "_comment": "devteam graph: code decides the next step, AI works only inside a step. Backends are tried in order and probed before the run starts; the reviewer is the first one that answers and is NOT the coder's vendor. An empty `coders` list means the active LLM_BACKEND first, then the others.",
+  "coders": [],
+  "reviewers": ["agy-sub", "claude-sub", "opencode-sub"],
+  "walk_judge": "reviewer",
+  "vision_backends": ["agy-sub", "claude-sub"],
+  "review": "binding",
+  "max_tries": {"gates": 2, "review": 2, "walk": 2, "verify": 2, "dispute": 1, "total": 4},
+  "max_resumes": 3,
+  "coder_timeout_s": 4800
+}

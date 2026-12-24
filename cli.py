@@ -1072,6 +1072,32 @@ def cmd_worktree_start(args: argparse.Namespace) -> None:
               f"WORKTREE_PATH — leave the work uncommitted; devteam verify decides")
 
 
+def cmd_graph(args: argparse.Namespace) -> int:
+    """One run as a graph (team/graph.py): code owns the order, AI fills the steps."""
+    try:
+        import langgraph  # noqa: F401
+    except ImportError:
+        venv = TEAM_ROOT / ".venv" / "bin" / "python"
+        if not venv.exists() or Path(sys.prefix) == TEAM_ROOT / ".venv":
+            raise SystemExit("LangGraph is not installed — run: python3.12 -m venv .venv && "
+                             ".venv/bin/pip install -r requirements-graph.txt")
+        os.execv(str(venv), [str(venv), str(TEAM_ROOT / "cli.py"), *sys.argv[1:]])
+    from team import graph
+    if args.diagram:
+        print(graph.diagram())
+        return 0
+    if not args.project:
+        raise SystemExit("devteam graph: <project> is required")
+    project = resolve_project(args.project)
+    if args.status:
+        print(graph.status(project))
+        return 0
+    spec = str(task_spec_path(project, args.task_spec).resolve()) if args.task_spec else ""
+    return graph.run(project, task_spec=spec, answer=args.answer or "", new=args.new,
+                     stop_before=args.stop_before or "", unattended=args.unattended,
+                     coder=args.coder or "", reviewer=args.reviewer or "")
+
+
 def cmd_run_orchestrator(args: argparse.Namespace) -> int:
     """Boot the orchestrator: an agentic tool of the ENVIRONMENT's choosing,
     running with the dev-team skill. No vendor is baked in — the launch command
@@ -1285,7 +1311,14 @@ def cmd_verify(args: argparse.Namespace) -> int:
             import json as _json
             spec = _json.loads(sp.read_text())
     ok, failures = gates.verify_all(project, tree, base, log,
-                                    gradle=not args.skip_gradle, spec=spec)
+                                    gradle=not args.skip_gradle, spec=spec,
+                                    walks=not getattr(args, "skip_walks", False))
+    if getattr(args, "skip_walks", False):
+        # A partial answer is never recorded: `release` must not read it as a PASS.
+        print("GATES WITHOUT WALKS: " + ("PASS" if ok else "FAIL"))
+        for f in failures:
+            print(f)
+        return 0 if ok else 1
     # The verdict is worth what it was measured on: record the tree it judged so
     # `release` can never read it against a tree that changed afterwards.
     try:
@@ -6919,7 +6952,7 @@ def main() -> None:
     q.add_argument("--supersedes", action="append", default=[])
     q.set_defaults(fn=cmd_queue)
     ro = sub.add_parser("run-orchestrator"); ro.add_argument("project"); ro.add_argument("--prompt"); ro.add_argument("--timeout", type=int, default=5400); ro.set_defaults(fn=cmd_run_orchestrator)
-    v = sub.add_parser("verify");      v.add_argument("project"); v.add_argument("--worktree"); v.add_argument("--task-spec"); v.add_argument("--skip-gradle", action="store_true"); v.set_defaults(fn=cmd_verify)
+    v = sub.add_parser("verify");      v.add_argument("project"); v.add_argument("--worktree"); v.add_argument("--task-spec"); v.add_argument("--skip-gradle", action="store_true"); v.add_argument("--skip-walks", action="store_true", help="every gate except the device walks; never recorded, so it cannot unlock a release"); v.set_defaults(fn=cmd_verify)
     ci_p = sub.add_parser("ci", help="print or write the canonical release workflow (tag → AAB → Play internal)")
     ci_p.add_argument("project")
     ci_p.add_argument("--write", action="store_true", help="render .github/workflows/release.yml, retire the old workflows and set the profile trigger to tag")
@@ -6940,6 +6973,23 @@ def main() -> None:
                     help="also act on a tree touched inside the settle window — a run may be using it "
                          "(lock state is not proof: an unlocked live tree is the incident this guards)")
     wp.set_defaults(fn=cmd_worktree_prune)
+    gr = sub.add_parser("graph", help="one run as a graph: separate AIs write the test, the code "
+                                      "and the review; code owns the order, the retry limits and "
+                                      "the release-candidate call. Run it again to continue")
+    gr.add_argument("project", nargs="?")
+    gr.add_argument("--task-spec", help="build this spec instead of planning and picking")
+    gr.add_argument("--stop-before", help="stop before this step (e.g. release)",
+                    choices=["plan", "pick", "worktree", "acceptance", "develop", "gates",
+                             "review", "walk", "verify", "release", "finish"])
+    gr.add_argument("--answer", help="answer the question the run is waiting on ('stop' ends it)")
+    gr.add_argument("--new", action="store_true", help="drop the open run and start another")
+    gr.add_argument("--status", action="store_true", help="what each step did, and what is next")
+    gr.add_argument("--diagram", action="store_true", help="print the graph as Mermaid")
+    gr.add_argument("--unattended", action="store_true",
+                    help="nobody can answer: a question is mailed and the run ends blocked")
+    gr.add_argument("--coder", choices=["claude-sub", "agy-sub", "opencode-sub"])
+    gr.add_argument("--reviewer", choices=["claude-sub", "agy-sub", "opencode-sub"])
+    gr.set_defaults(fn=cmd_graph)
     em = sub.add_parser("emulators");  em.add_argument("project"); em.add_argument("--record", action="store_true"); em.add_argument("--reset", action="store_true"); em.set_defaults(fn=cmd_emulators)
     r = sub.add_parser("release");     r.add_argument("project"); r.add_argument("--worktree", required=True); r.add_argument("--task-spec", required=True)
     r.add_argument("--rc", choices=["yes", "no"], default=None,

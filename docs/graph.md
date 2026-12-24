@@ -1,0 +1,53 @@
+# The graph: one run where the author does not mark its own work
+
+Loaded by: `devteam graph` · `devteam tools`.
+On trial since 2026-12-24 (owner: *"the reviewers and the coding agent should be
+different because they are biased"*, *"Start with the graph"*). The nightlies do
+not use it yet; `docs/loop.md` is still the normal run.
+
+```bash
+devteam graph <project>                        # start, or continue where it stopped
+devteam graph <project> --stop-before release  # everything except shipping
+devteam graph <project> --task-spec <id>       # this task, no planning
+devteam graph <project> --status               # each step, its result, what is next
+devteam graph <project> --answer "<text>"      # answer its question ("stop" ends it)
+devteam graph --diagram                        # the picture, drawn from the code
+```
+
+## Who does what
+
+| step | done by | on failure |
+|---|---|---|
+| preflight | code asks every AI for one word | a dead one is skipped; all dead = nothing starts |
+| plan, pick, worktree | the existing verbs; one planner call | the previous queue stands |
+| acceptance | the reviewer's AI, from the task and the law, **before any code** | one correction, then another AI |
+| develop | the coding AI, a full session in the worktree | another AI takes over if it did nothing |
+| gates | `verify --skip-walks` | back to develop |
+| review | a fresh session that sees the diff and never the author's reasoning | `fix` goes back, `block` asks a person |
+| walk | `ux-flow`, judged by the reviewer's AI where it can see pictures | back to develop; a broken phone stops the run |
+| verify, release, record | the existing verbs, unchanged | back to develop, or `failed` |
+
+The release-candidate call is computed: independent `ship`, whole diff seen, no
+finding above low, walks passed. The author is not asked.
+
+## What code holds, so no prompt has to
+
+- The order is the `EDGES` table in `team/graph.py`. The limits are `max_tries` in
+  `config/graph.json`: two fixes per kind of failure, four in all.
+- After every coding session the walk fields and the journeys it is judged on are
+  put back as the acceptance step wrote them. A coder who thinks the test is wrong
+  may dispute it once; the second time a person is asked.
+- An unreadable verdict is a dead tool, never a `ship`.
+- State is saved after each step (`.pipeline/graph/`). A run that stops pushes its
+  work to `dt/<task-id>`, and the same command continues at the step that stopped.
+  A release that was already pushed is waited for, never pushed again.
+- Exit codes: 0 shipped (or stopped where asked) · 1 failed · 2 no work · 3 waiting
+  for a person · 4 blocked · 5 a tool is down, run it again.
+
+## Limits
+
+Phone tasks only: a task that also names a browser client is refused. The reviewer
+reads the diff with 20 lines around each change, not the whole project. Store
+screenshots and promotion still belong to the nightly's own steps.
+
+NEXT: `devteam graph <project> --stop-before release`
