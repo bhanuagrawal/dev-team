@@ -6,6 +6,7 @@
   "vision_backends": ["agy-sub", "claude-sub"],
   "review": "binding",
   "max_tries": {"gates": 2, "review": 2, "walk": 2, "verify": 2, "dispute": 1, "total": 4},
+  "plan_max_age_days": 7,
   "max_resumes": 3,
   "coder_timeout_s": 4800
 }

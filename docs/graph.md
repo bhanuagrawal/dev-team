@@ -27,19 +27,30 @@ devteam graph --diagram                        # the picture, drawn from the cod
 | walk | `ux-flow`, judged by the reviewer's AI where it can see pictures | back to develop; a broken phone stops the run |
 | verify, release, record | the existing verbs, unchanged | back to develop, or `failed` |
 
-The release-candidate call is computed: independent `ship`, whole diff seen, no
-finding above low, walks passed. The author is not asked.
+The release-candidate call belongs to the coder, who made the change (owner,
+2026-10-24). A yes is held back only by an objection from somebody else: no `ship`, a
+finding above low, a review by the coder's own vendor, or a change nobody saw on a phone.
 
 ## The yes/no decisions (code asks; the rule is recorded)
 
 | question | yes when | then |
 |---|---|---|
-| market: research the rivals? | the app competes and the research is over 30 days old | `competition`, then plan |
+| start: run today? | started by hand, or it is the app's run day (every 3 days) | no: only the production question; retired: nothing |
+| blockers: can we unblock ourselves? | `asks` lists items a machine can do | a 20-minute shell session; the rest is listed |
+| market: research the rivals? | the app competes and the research is over 30 days old | `competition` |
+| planning: plan at all? | the last run failed or noticed another problem, nothing ready is queued, somebody outside the team changed main, the research is new, or the plan is over 7 days old. Your own request at the head: no | plan; otherwise straight to pick |
+| screens: look at the app first? | planning, and a screen's look or behaviour changed | `ux-audit`, then plan |
 | pick: check-up first? | the core journeys never passed on a phone | `checkup`, once, then pick again |
-| pick: plan again? | only features are queued and the parity plan is owed | plan, once more |
-| assets: update the Play pictures? | a build shipped and a framed screen or word changed | `store-publish` |
+| pick: plan after all? | nothing can be built, or the parity plan is owed | plan, then pick again |
+| pick: a person needed? | only supervised work is left | asks you; unattended: no work |
+| look: design first? | a screen changes and its design is not answered | a design session, then the acceptance test |
+| moved: did main change meanwhile? | main gained commits since the task began | rebase, then the walk |
+| release: repair the delivery? | pushed, the build went red, and it is not a bill | plan again, at most twice |
+| assets: update the Play pictures? | a build shipped and `storefront-scenes --refresh` says due | `store-publish` |
 | production: promote? | a release candidate exists and production is over 7 days old, the fix is marked critical, or the app is armed | `autopromote --run --yes` |
 
+The 7-day plan age is `plan_max_age_days` in `config/graph.json`. The usage rule (too few
+weekly users: no new milestone, ask the owner) is held by the plan gate itself.
 The production question is asked after every run, shipped or not. A failure in these
 last steps is listed as "still open"; it never turns a shipped build into a failed one.
 The reviewer marks a bugfix critical; code only listens when the build is a candidate.
@@ -68,6 +79,7 @@ The reviewer marks a bugfix critical; code only listens when the build is a cand
 
 Phone tasks only: a task that also names a browser client is refused. The reviewer
 reads the diff with 20 lines around each change, not the whole project.
-Screen polish audits and browser chores (`asks`) still belong to the nightly.
+Browser chores from `asks`, a first set of store pictures and a listing below the standard
+are listed as still open, not done here. Owner mail and the digest stay with the nightly.
 
 NEXT: `devteam graph <project> --stop-before release`

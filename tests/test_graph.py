@@ -5,6 +5,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from team import agents, review
@@ -89,6 +90,8 @@ class Runs(unittest.TestCase):
         self.answers = {"acceptance": [ACC], "review": [SHIP]}
         self.owed: list = []
         self.market, self.says = False, {}
+        self.due, self.planning, self.stale = ("due", "by hand"), (True, "old"), []
+        self.designs, self.news, self.chores = [{"state": "answered"}], [], []
         self.rcs, self.health = {}, {"claude-sub": "", "agy-sub": ""}
         self.coder_does, self.pushed, self.parked = [], "", 0
         self.walk_data = {"outcome": "done", "goal_reached": True}
@@ -142,11 +145,32 @@ class Runs(unittest.TestCase):
                     task["walk"] = {"flows": [], "observables": ["easy"]}
                     t.spec.write_text(json.dumps(task))
                 sentinel.with_suffix(".json").write_text(json.dumps(
-                    {"summary": "s", "status": "done", **act}))
+                    {"summary": "s", "status": "done", "release_candidate": "yes", **act}))
                 return 0
 
             def law(self):
                 return [{"id": "P1", "text": "notes stay on the phone"}]
+
+            def chore(self, backend, cwd, name, prompt, minutes):
+                t.chores.append(name)
+
+            def run_due(self):
+                return t.due
+
+            def planning_due(self):
+                return t.planning
+
+            def screens_due(self):
+                return t.stale
+
+            def design(self, spec):
+                return t.designs.pop(0) if len(t.designs) > 1 else t.designs[0]
+
+            def moved(self, base, tree):
+                return t.news
+
+            def rebase(self, tree):
+                return t.base
 
             def market_due(self):
                 return t.market, "age"
@@ -192,7 +216,7 @@ class Runs(unittest.TestCase):
     def test_a_clean_run_ships_and_no_ai_marks_its_own_work(self):
         self.assertEqual(self.go(coder="claude-sub"), 0)
         self.assertEqual(self.verbs(), [
-            "adapt", "emulators", "plan", "plan", "pick", "worktree-start",
+            "adapt", "emulators", "doctor", "asks", "plan", "plan", "pick", "worktree-start",
             "verify --skip-walks", "ux-flow", "ux-flow", "verify", "release", "record",
                                         "storefront-scenes", "autopromote", "alarm", "emulators"])
         self.assertEqual({b for b, _ in self.coded}, {"claude-sub"})
@@ -348,12 +372,129 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.parked, 1)
 
     def test_the_candidate_call_needs_an_independent_ship(self):
-        s = {"verdict": SHIP, "independent": True, "acceptance": {"needs_device": True}}
+        s = {"candidate": {"answer": "yes"}, "verdict": SHIP, "independent": True, "acceptance": {"needs_device": True}}
         self.assertEqual(graph.release_candidate(s)[0], "yes")
         for bad in ({"independent": False}, {"verdict": FIX}, {"verdict": dict(SHIP, cut=True)},
                     {"verdict": dict(SHIP, findings=[{"severity": "medium"}])},
                     {"acceptance": {"needs_device": False}}):
             self.assertEqual(graph.release_candidate({**s, **bad})[0], "no", bad)
+
+    def test_the_planner_runs_only_when_needed(self):
+        self.planning = (False, "3 tasks ready")
+        self.assertEqual(self.go(), 0)
+        self.assertNotIn("plan", self.verbs())
+        self.calls.clear()
+        self.rcs = {"pick": [2, 0]}  # the queue looked fine and nothing could be built
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.verbs().count("pick"), 2)
+        self.assertIn("plan", self.verbs())
+        self.calls.clear()
+        self.rcs, self.market = {}, True  # new research always reaches the planner
+        self.assertEqual(self.go(), 0)
+        self.assertIn("plan", self.verbs())
+
+    def test_a_day_that_is_not_its_day_still_asks_about_production(self):
+        self.due = ("not_due", "next run Friday")
+        self.assertEqual(self.go(), 2)
+        self.assertEqual(self.verbs(), ["autopromote", "alarm", "emulators"])
+        self.calls.clear()
+        self.due = ("retired", "gone")
+        self.assertEqual(self.go(), 2)
+        self.assertNotIn("autopromote", self.verbs())
+
+    def test_side_jobs_run_only_when_there_is_something_to_do(self):
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.chores, [])
+        self.assertNotIn("ux-audit", self.verbs())
+        self.stale, self.news = ["Home"], [{"subject": "a fix by hand"}]
+        self.designs = [{"state": "pending", "blocked": True}] * 2 + [{"state": "answered"}]
+        self.rcs = {"asks": [1]}
+        self.says = {"asks": "summary: 2 open · 1 a machine can drive · 1 owner-only"}
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.chores, ["unblock", "design"])
+        self.assertIn("ux-audit", self.verbs())
+        self.assertIn("now on main", self.out)
+
+    def test_the_coder_calls_the_candidate_and_the_reviewer_can_only_say_no(self):
+        for answer, verdict, want in (("no", SHIP, "no"), ("yes", SHIP, "yes"), ("yes", dict(
+                SHIP, findings=[dict(FIX["findings"][0], severity="medium")]), "no")):
+            self.calls.clear()
+            self.coder_does = [{}] * len(self.coded) + [{"release_candidate": answer}] * 5
+            self.answers["review"] = [verdict]
+            self.go(coder="claude-sub")
+            sent = next((c[1] for c in self.calls if c[0] == "release"), None)
+            if sent:
+                self.assertEqual(sent[-1], want)
+            else:
+                self.assertEqual(want, "no")
+
+    def test_a_red_delivery_is_repaired_twice_at_most(self):
+        red = json.dumps({"delivered": False, "commit": "abc", "error": "CI red"})
+        self.says, self.rcs = {"release": red}, {"release": [1]}
+        self.assertEqual(self.go(), 1)
+        self.assertEqual(self.verbs().count("release"), 3)
+        self.calls.clear()
+        self.says = {"release": red.replace("CI red", "spending limit reached")}
+        self.assertEqual(self.go(), 1)
+        self.assertEqual(self.verbs().count("release"), 1)
+
+    def test_supervised_work_waits_for_a_person(self):
+        self.rcs = {"pick": [3, 0]}
+        self.assertEqual(self.go(), 3)
+        self.assertEqual(self.go(answer="yes"), 0)
+        self.assertIn("--supervised", [c[1] for c in self.calls if c[0] == "pick"][-1])
+        self.calls.clear()
+        self.rcs = {"pick": [3]}
+        self.assertEqual(self.go(unattended=True), 2)
+
+    def test_what_the_coder_noticed_reaches_the_planner(self):
+        self.coder_does = [{"noticed": ["the menu overlaps"]}]
+        self.assertEqual(self.go(), 0)
+        note = self.recorded()[self.recorded().index("--note") + 1]
+        self.assertTrue(note.startswith(graph.NOTICED + " the menu overlaps"))
+
+    def test_when_a_plan_still_stands(self):
+        now = datetime.now(timezone.utc)
+        sh(self.project, "git", "init", "-q")
+        job = {"type": "bugfix", "label": "x", "target": "a.kt"}
+
+        def ask(days=1, queue=(job,), runs=()):
+            (self.project / ".pipeline/state.json").write_text(json.dumps({
+                "queue": list(queue), "runs": list(runs), "plan_review": {
+                    "at": (now - timedelta(days=days)).isoformat(), "for_run": 1}}))
+            return graph.planning_due(self.project, 7)[0]
+        self.assertFalse(ask())
+        self.assertTrue(ask(days=9))
+        self.assertTrue(ask(queue=()))
+        self.assertTrue(ask(runs=[{"result": "failed"}]))
+        self.assertTrue(ask(runs=[{"result": "shipped", "note": "noticed: y"}]))
+        self.assertFalse(ask(days=9, queue=[{**job, "pinned": True}]))
+
+    def test_a_rebase_keeps_the_change_or_leaves_the_tree_alone(self):
+        def commit(tree, text, name="a.txt"):
+            (tree / name).write_text(text)
+            sh(tree, "git", "add", "-A")
+            sh(tree, "git", "commit", "-qm", text)
+        up, tree = self.tree.parent / "up", self.tree.parent / "wt"
+        up.mkdir()
+        sh(up, "git", "init", "-qb", "main")
+        for k, v in (("user.name", "t"), ("user.email", "t@t")):
+            sh(up, "git", "config", k, v)
+        commit(up, "one")
+        sh(up.parent, "git", "clone", "-q", str(up), str(tree))
+        for k, v in (("user.name", "t"), ("user.email", "t@t")):
+            sh(tree, "git", "config", k, v)
+        real = graph.Ops(self.project, "r")
+        (tree / "a.txt").write_text("mine")
+        commit(up, "other", "b.txt")
+        sh(tree, "git", "fetch", "-q")
+        self.assertTrue(real.rebase(tree))
+        self.assertEqual((tree / "a.txt").read_text(), "mine")
+        self.assertTrue((tree / "b.txt").exists())
+        commit(up, "theirs")
+        sh(tree, "git", "fetch", "-q")
+        self.assertEqual(real.rebase(tree), "")
+        self.assertEqual((tree / "a.txt").read_text(), "mine")
 
     def test_research_store_and_production_run_only_when_due(self):
         self.assertEqual(self.go(), 0)
