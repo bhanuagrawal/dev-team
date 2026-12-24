@@ -30,6 +30,20 @@ devteam graph --diagram                        # the picture, drawn from the cod
 The release-candidate call is computed: independent `ship`, whole diff seen, no
 finding above low, walks passed. The author is not asked.
 
+## The yes/no decisions (code asks; the rule is recorded)
+
+| question | yes when | then |
+|---|---|---|
+| market: research the rivals? | the app competes and the research is over 30 days old | `competition`, then plan |
+| pick: check-up first? | the core journeys never passed on a phone | `checkup`, once, then pick again |
+| pick: plan again? | only features are queued and the parity plan is owed | plan, once more |
+| assets: update the Play pictures? | a build shipped and a framed screen or word changed | `store-publish` |
+| production: promote? | a release candidate exists and production is over 7 days old, the fix is marked critical, or the app is armed | `autopromote --run --yes` |
+
+The production question is asked after every run, shipped or not. A failure in these
+last steps is listed as "still open"; it never turns a shipped build into a failed one.
+The reviewer marks a bugfix critical; code only listens when the build is a candidate.
+
 ## What code holds, so no prompt has to
 
 - The order is the `EDGES` table in `team/graph.py`. The limits are `max_tries` in
@@ -53,7 +67,7 @@ finding above low, walks passed. The author is not asked.
 ## Limits
 
 Phone tasks only: a task that also names a browser client is refused. The reviewer
-reads the diff with 20 lines around each change, not the whole project. Store
-screenshots and promotion still belong to the nightly's own steps.
+reads the diff with 20 lines around each change, not the whole project.
+Screen polish audits and browser chores (`asks`) still belong to the nightly.
 
 NEXT: `devteam graph <project> --stop-before release`

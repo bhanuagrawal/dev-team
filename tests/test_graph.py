@@ -88,6 +88,7 @@ class Runs(unittest.TestCase):
         self.calls, self.asked, self.coded = [], [], []
         self.answers = {"acceptance": [ACC], "review": [SHIP]}
         self.owed: list = []
+        self.market, self.says = False, {}
         self.rcs, self.health = {}, {"claude-sub": "", "agy-sub": ""}
         self.coder_does, self.pushed, self.parked = [], "", 0
         self.walk_data = {"outcome": "done", "goal_reached": True}
@@ -110,7 +111,7 @@ class Runs(unittest.TestCase):
                 out = {"pick": json.dumps({"pick": {"id": "t1"}, "spec": str(t.spec)}),
                        "worktree-start": f"WORKTREE_PATH={t.tree}\nWORKTREE_BASE={t.base}\n",
                        "release": json.dumps({"delivered": rc == 0, "version": "1.2",
-                                              "commit": "abc"})}.get(name, "text")
+                                              "commit": "abc"}), **t.says}.get(name, "text")
                 return rc, out, out
 
             def probe(self):
@@ -146,6 +147,9 @@ class Runs(unittest.TestCase):
 
             def law(self):
                 return [{"id": "P1", "text": "notes stay on the phone"}]
+
+            def market_due(self):
+                return t.market, "age"
 
             def owed(self, tree):
                 return t.owed
@@ -189,7 +193,8 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.go(coder="claude-sub"), 0)
         self.assertEqual(self.verbs(), [
             "adapt", "emulators", "plan", "plan", "pick", "worktree-start",
-            "verify --skip-walks", "ux-flow", "ux-flow", "verify", "release", "record", "emulators"])
+            "verify --skip-walks", "ux-flow", "ux-flow", "verify", "release", "record",
+                                        "storefront-scenes", "autopromote", "alarm", "emulators"])
         self.assertEqual({b for b, _ in self.coded}, {"claude-sub"})
         self.assertEqual({b for _, b, _ in self.asked}, {"agy-sub"})
         walks = [c for c in self.calls if c[0] == "ux-flow"]
@@ -349,6 +354,37 @@ class Runs(unittest.TestCase):
                     {"verdict": dict(SHIP, findings=[{"severity": "medium"}])},
                     {"acceptance": {"needs_device": False}}):
             self.assertEqual(graph.release_candidate({**s, **bad})[0], "no", bad)
+
+    def test_research_store_and_production_run_only_when_due(self):
+        self.assertEqual(self.go(), 0)
+        for verb in ("competition", "store-publish"):
+            self.assertNotIn(verb, self.verbs())
+        sent = [c[1] for c in self.calls if c[0] == "autopromote"]
+        self.assertTrue(sent and not any("--yes" in a for a in sent))
+
+    def test_research_store_and_production_when_due(self):
+        self.market = True
+        self.says = {"storefront-scenes": "  PLAY UPLOAD DUE: a new frame",
+                     "autopromote": "AUTOPROMOTE: dry run — v1.2 would go to production"}
+        self.assertEqual(self.go(), 0)
+        v = self.verbs()
+        self.assertLess(v.index("competition"), v.index("plan"))
+        self.assertLess(v.index("record"), v.index("store-publish"))
+        self.assertTrue(any("--yes" in c[1] for c in self.calls if c[0] == "autopromote"))
+
+    def test_a_failed_store_step_does_not_fail_the_release(self):
+        self.rcs = {"storefront-scenes": [1]}
+        self.assertEqual(self.go(), 0)
+        self.assertIn("still open", self.out)
+
+    def test_checkup_and_replan_happen_once(self):
+        self.rcs = {"pick": [6, 7, 0]}
+        self.assertEqual(self.go(), 0)
+        self.assertEqual((self.verbs().count("checkup"), self.verbs().count("pick")), (1, 3))
+        self.calls.clear()
+        self.rcs = {"pick": [6]}
+        self.assertEqual(self.go(), 2)
+        self.assertEqual(self.verbs().count("checkup"), 1)
 
     def test_what_counts_as_a_retired_test(self):
         for rel, want in (("web/tests/a.test.ts", True), ("app/src/test/java/ATest.kt", True),

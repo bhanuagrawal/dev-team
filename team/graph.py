@@ -17,6 +17,7 @@ import fcntl
 import json
 import operator
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -24,16 +25,19 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Callable, TypedDict
 
-from . import agents, design_direction, review as review_mod
+from . import agents, design_direction, rivals, strategy, review as review_mod
 from .agents import ToolDown
 from .code_tests import TEST_DIRS
 from .core import TEAM_ROOT, git, load_json, now_iso, pipeline_dir, save_json
 
 # step -> {result: next step}. The whole control flow, in one place.
 EDGES: dict[str, dict[str, str]] = {
-    "preflight":  {"ok": "plan", "given": "worktree", "stop": "finish"},
+    "preflight":  {"ok": "market", "given": "worktree", "stop": "finish"},
+    "market":     {"due": "research", "not_due": "plan"},
+    "research":   {"ok": "plan"},
     "plan":       {"ok": "pick"},
-    "pick":       {"ok": "worktree", "stop": "finish"},
+    "pick":       {"ok": "worktree", "checkup": "checkup", "replan": "plan", "stop": "finish"},
+    "checkup":    {"ok": "pick"},
     "worktree":   {"ok": "acceptance", "stop": "finish"},
     "acceptance": {"ok": "develop"},
     "develop":    {"ok": "gates", "dispute": "acceptance", "ask": "ask", "stop": "finish"},
@@ -43,8 +47,13 @@ EDGES: dict[str, dict[str, str]] = {
     "verify":     {"ok": "release", "fix": "develop", "stop": "finish"},
     "release":    {"ok": "finish", "verify": "verify", "stop": "finish"},
     "ask":        {"develop": "develop", "walk": "walk", "stop": "finish"},
+    "finish":     {"shipped": "assets", "other": "production"},
+    "assets":     {"due": "publish", "not_due": "production"},
+    "publish":    {"ok": "production"},
+    "production": {"due": "promote", "not_due": "wrapup"},
+    "promote":    {"ok": "wrapup"},
 }
-STEPS = [*EDGES, "finish"]
+STEPS = [*EDGES, "wrapup"]
 STOP_WORDS = ("stop", "no", "cancel", "block")
 
 
@@ -72,6 +81,7 @@ class RunState(TypedDict, total=False):
     note: str
     version: str
     commit: str
+    left: Annotated[list[str], operator.add]
     trail: Annotated[list[dict], operator.add]
 
 
@@ -137,6 +147,14 @@ class Ops:
                 "fonts the app ships; if it still collides, change the fewest colours that "
                 "clear it, then re-export the design system."
                 for c in design_direction.collisions(self.project, tree=tree)]
+
+    def market_due(self) -> tuple[bool, str]:
+        """Competitor research is for apps that compete, and only when it is old."""
+        if strategy.is_passion(self.project):
+            return False, "a passion project copies nobody"
+        age, limit = rivals.age_days(self.project), rivals.max_age_days()
+        return rivals.due(self.project), ("never researched" if age is None else
+                                          f"{age:.0f} days old, limit {limit}")
 
     def fingerprint(self, tree: Path) -> str:
         from .verify import tree_fingerprint
@@ -343,6 +361,17 @@ class Steps:
             return {**base, "go": "given", "spec": s["given_spec"], "task_id": task["id"]}
         return {**base, "go": "ok"}
 
+    def market(self, s: RunState) -> dict:
+        due, why = self.ops.market_due()
+        return {"go": "due" if due else "not_due", "note": why}
+
+    def research(self, s: RunState) -> dict:
+        rc, _, out = self.ops.cli("competition", self.ops.project.name)
+        if rc:  # an old picture of the market is still a plan; a missing one is said
+            note = "competitor research failed: " + out.strip()[-200:]
+            return {"go": "ok", "note": note, "left": [note]}
+        return {"go": "ok", "note": "rivals re-read from Google Play"}
+
     def plan(self, s: RunState) -> dict:
         """Collect in code, think once, let the plan gate judge the answer. A plan
         that fails leaves the previous queue standing, which is still a plan."""
@@ -364,14 +393,25 @@ class Steps:
     def pick(self, s: RunState) -> dict:
         name = self.ops.project.name
         rc, stdout, out = self.ops.cli("pick", name)
-        if rc == 6:  # the core journeys have never passed: walk them once, then ask again
-            self.ops.cli("checkup", name, backend=self._eyes(s), timeout=5400)
-            rc, stdout, out = self.ops.cli("pick", name)
+        tries = dict(s.get("tries") or {})
+        for code, way in ((6, "checkup"), (7, "replan")):  # each is tried once a run
+            if rc == code and not tries.get(way):
+                return {"go": way, "tries": {**tries, way: 1}, "note":
+                        "the core journeys never passed on a phone" if rc == 6 else
+                        "only new features are queued and the parity plan is still owed"}
+        if rc in (4, 5):  # `pick` has already mailed the owner the question
+            return {"go": "stop", "outcome": "blocked", "note": f"no goal or no product law: {out[:300]}"}
         if rc:
             return {"go": "stop", "outcome": "no_work", "note": f"pick rc={rc}: {out[:300]}"}
         got = agents.extract_json(stdout)
         task = got["pick"]
         return {"go": "ok", "task_id": task["id"], "spec": got["spec"], "note": task["id"]}
+
+    def checkup(self, s: RunState) -> dict:
+        rc, _, out = self.ops.cli("checkup", self.ops.project.name,
+                                  backend=self._eyes(s), timeout=5400)
+        return {"go": "ok", "note": "core journeys pass" if rc == 0 else
+                "core journeys fail; their fixes are queued first"}
 
     def worktree(self, s: RunState) -> dict:
         other = [p for p in self._task(s).get("platforms") or [] if p != "android"]
@@ -583,12 +623,55 @@ class Steps:
             rc, _, out = self.ops.cli(*argv)
             if rc:
                 raise ToolDown("record failed: " + out[-300:])
-        if outcome == "blocked" and self.ops.unattended:
+            urgent = str((s.get("verdict") or {}).get("critical") or "")
+            if outcome == "shipped" and urgent and release_candidate(s)[0] == "yes" \
+                    and self._task(s).get("type") == "bugfix":
+                self.ops.cli("rc", self.ops.project.name, "--version", s["version"],
+                             "--yes", "--critical", "--note", urgent[:300])
+        if outcome == "blocked" and self.ops.unattended and s.get("ask"):
             self.ops.cli("mail", "ask", self.ops.project.name, "--title",
                          f"{s.get('task_id')} is blocked", "--question", s.get("note") or "",
                          "--why", "the graph run stopped on a question only a person can answer")
+        return {"go": "shipped" if outcome == "shipped" else "other", "outcome": outcome,
+                "note": s.get("note") or ""}
+
+    # -- after the build: each question has a recorded rule, and code asks it.
+    # A failure here never turns a shipped build into a failed one; it is listed.
+
+    def assets(self, s: RunState) -> dict:
+        rc, _, out = self.ops.cli("storefront-scenes", self.ops.project.name, "--refresh")
+        said = re.search(r"PLAY UPLOAD (DUE|NOT DUE): (.*)", out)
+        if rc or not said:
+            note = "store pictures could not be checked: " + out.strip()[-200:]
+            return {"go": "not_due", "note": note, "left": [note]}
+        return {"go": "due" if said[1] == "DUE" else "not_due", "note": said[2][:200]}
+
+    def publish(self, s: RunState) -> dict:
+        rc, _, out = self.ops.cli("store-publish", self.ops.project.name, "--yes")
+        if rc:
+            note = "store pictures were not published: " + out.strip()[-300:]
+            return {"go": "ok", "note": note, "left": [note]}
+        return {"go": "ok", "note": "Play listing updated"}
+
+    def production(self, s: RunState) -> dict:
+        """The owner's recorded rules, asked without --yes: nothing is sent here."""
+        _, _, out = self.ops.cli("autopromote", self.ops.project.name, "--run")
+        said = [x for x in out.splitlines() if x.startswith("AUTOPROMOTE:")]
+        why = (said[-1][13:] if said else "Play did not answer; " + out.strip()[-150:]).strip()
+        return {"go": "due" if why.startswith("dry run") else "not_due", "note": why[:300]}
+
+    def promote(self, s: RunState) -> dict:
+        rc, _, out = self.ops.cli("autopromote", self.ops.project.name, "--run", "--yes")
+        said = [x for x in out.splitlines() if x.startswith("AUTOPROMOTE:")]
+        note = (said[-1] if said else out.strip()[-200:])[:300]
+        return {"go": "ok", "note": note, "left": [note] if rc else []}
+
+    def wrapup(self, s: RunState) -> dict:
+        self.ops.cli("alarm", self.ops.project.name)
         self.ops.cli("emulators", self.ops.project.name)
-        return {"outcome": outcome}
+        for x in s.get("left") or []:
+            self.ops.say(f"  still open: {x}")
+        return {}
 
 
 def release_candidate(s: RunState) -> tuple[str, str]:
@@ -687,7 +770,7 @@ def build(ops: Ops, saver=None, stop_before: str = ""):
     g.add_edge(START, "preflight")
     for name, routes in EDGES.items():
         g.add_conditional_edges(name, lambda s: s["go"], routes)
-    g.add_edge("finish", END)
+    g.add_edge("wrapup", END)
     return g.compile(checkpointer=saver, interrupt_before=[stop_before] if stop_before else None)
 
 
@@ -766,7 +849,7 @@ def run(project: Path, task_spec: str = "", answer: str = "", new: bool = False,
         ops = ops_factory(project, cur["run_id"], unattended, coder, reviewer)
         with SqliteSaver.from_conn_string(str(db)) as saver:
             app, cfg = build(ops, saver, stop_before), _cfg(cur["run_id"])
-            feed: Any = {"run_id": cur["run_id"], "given_spec": task_spec, "trail": []}
+            feed: Any = {"run_id": cur["run_id"], "given_spec": task_spec, "trail": [], "left": []}
             if resume:
                 snap = app.get_state(cfg)
                 if cur["status"] == "waiting":
@@ -807,5 +890,6 @@ def run(project: Path, task_spec: str = "", answer: str = "", new: bool = False,
                         + (f"\n  work so far: {where}" if where else ""))
                 return 3 if asks else 0
             save_json(current, {**cur, "status": "done", "outcome": s["outcome"], "question": ""})
-            ops.say(f"{s['outcome'].upper()}: {s.get('note', '')}")
+            ended = next((t["note"] for t in s["trail"] if t["step"] == "finish"), "")
+            ops.say(f"{s['outcome'].upper()}: {ended}")
             return RC.get(s["outcome"], 1)

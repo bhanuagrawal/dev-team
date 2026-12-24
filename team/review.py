@@ -172,8 +172,11 @@ Answer with STRICT JSON only:
 {{"verdict": "ship" | "fix" | "block",
   "findings": [{{"severity": "high|medium|low", "file": "<path>",
                 "what": "<what is wrong>", "why": "<what happens to the user>"}}],
+  "critical": "<empty, or why users must get this fix before the weekly release>",
   "note": "<the one reason for this verdict>"}}
 
+- critical: only for a fix of a crash, lost data, lost money or a main job that people
+  cannot do today. It sends the build to production early. Otherwise leave it empty.
 - ship: does the task, nothing that would harm a user. Low findings are allowed.
 - fix: something is wrong and can be fixed in this change. Be specific.
 - block: needs a person to decide (the task is wrong, or it breaks a product rule).
@@ -199,4 +202,5 @@ def parse_verdict(text: str) -> dict:
         raise ValueError("a 'fix' verdict needs at least one finding")
     if verdict == "ship" and any(str(f.get("severity")).lower() == "high" for f in found):
         verdict = "fix"  # its own finding contradicts it; the finding wins
-    return {"verdict": verdict, "findings": found, "note": str(data.get("note") or "")}
+    return {"verdict": verdict, "findings": found, "note": str(data.get("note") or ""),
+            "critical": str(data.get("critical") or "").strip()}
