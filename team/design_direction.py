@@ -19,11 +19,12 @@ What this module owns, all of it deterministic and project-generic:
 from __future__ import annotations
 
 import colorsys
+import os
 import re
 from pathlib import Path
 from typing import Any
 
-from .core import PROJECTS_BASES, profile_of
+from .core import DELIVERY_REF, PROJECTS_BASES, git, profile_of
 
 DIRECTION_FILE = "docs/DESIGN_DIRECTION.md"
 STATUSES = ("approved", "redo", "set")
@@ -60,10 +61,27 @@ def _sat_val(h: str) -> tuple[float, float, float]:
     return hh * 360, s, v
 
 
+def _read_doc(root: Path, rel: str) -> str:
+    """Read `rel` from `DELIVERY_REF` when `root` is a checkout with that ref, else disk."""
+    p = root / rel
+    if (root / ".git").is_dir():
+        r = git(["show", f"{DELIVERY_REF}:{rel}"], cwd=root, timeout=15)
+        if r.returncode == 0 and r.stdout:
+            return r.stdout
+    return p.read_text(errors="ignore") if p.is_file() else ""
+
+
 def fingerprint(project: Path) -> dict[str, Any]:
     """Palette + type identity read from the app's own design doc (no network)."""
     doc = design_doc(project)
-    text = doc.read_text(errors="ignore") if doc else ""
+    rel = doc.relative_to(project).as_posix() if doc else ""
+    if not rel:
+        for cand in ("docs/DESIGN.md", "docs/design.md"):
+            if (project / ".git").is_dir() and git(["cat-file", "-e", f"{DELIVERY_REF}:{cand}"], cwd=project, timeout=15).returncode == 0:
+                rel = cand
+                doc = project / cand
+                break
+    text = _read_doc(project, rel) if rel else ""
     colors: list[str] = []
     for m in _HEX.finditer(text):
         c = m.group(1).upper()
@@ -97,7 +115,7 @@ def _resembles(a: dict[str, Any], b: dict[str, Any]) -> list[str]:
 
 def other_projects(project: Path) -> list[Path]:
     out: list[Path] = []
-    seen = {project.resolve()}
+    seen = {os.path.normcase(str(project.resolve()))}
     for base in PROJECTS_BASES:
         try:
             entries = sorted(base.iterdir())
@@ -105,16 +123,17 @@ def other_projects(project: Path) -> list[Path]:
             continue
         for cand in entries:
             try:
-                if (cand / ".pipeline" / "profile.json").exists() and cand.resolve() not in seen:
-                    seen.add(cand.resolve())
+                key = os.path.normcase(str(cand.resolve()))
+                if (cand / ".pipeline" / "profile.json").exists() and key not in seen:
+                    seen.add(key)
                     out.append(cand)
             except OSError:
                 continue
     return out
 
 
-def collisions(project: Path) -> list[dict[str, Any]]:
-    mine = fingerprint(project)
+def collisions(project: Path, tree: Path | None = None) -> list[dict[str, Any]]:
+    mine = fingerprint(tree or project)
     if not mine["colors"]:
         return []
     found = []
@@ -149,9 +168,9 @@ def status(project: Path) -> dict[str, Any]:
     return d if isinstance(d, dict) else {}
 
 
-def brief_text(project: Path) -> str:
-    p = project / DIRECTION_FILE
-    return p.read_text(errors="ignore").strip() if p.is_file() else ""
+def brief_text(project: Path, tree: Path | None = None) -> str:
+    root = tree or project
+    return _read_doc(root, DIRECTION_FILE).strip()
 
 
 def avoid_list(project: Path) -> str:
@@ -196,8 +215,8 @@ def brief_skeleton(project: Path) -> str:
 """
 
 
-def brief_complete(project: Path) -> tuple[bool, str]:
-    t = brief_text(project)
+def brief_complete(project: Path, tree: Path | None = None) -> tuple[bool, str]:
+    t = brief_text(project, tree=tree)
     if not t:
         return False, f"{DIRECTION_FILE} is missing"
     if "TODO" in t:
@@ -205,7 +224,8 @@ def brief_complete(project: Path) -> tuple[bool, str]:
     return True, ""
 
 
-def gate(project: Path, ui_changed: bool, spec: dict | None) -> tuple[bool, str]:
+def gate(project: Path, ui_changed: bool, spec: dict | None,
+         worktree: Path | None = None) -> tuple[bool, str]:
     """`verify` gate. Only a UI diff is judged; an `approved` app is never refused."""
     if not ui_changed:
         return True, "no UI change"
@@ -219,12 +239,12 @@ def gate(project: Path, ui_changed: bool, spec: dict | None) -> tuple[bool, str]
     is_redesign = bool(sp.get("design_direction")) or str(sp.get("type") or "") == "revamp" \
         or any(n.removeprefix("dt-").startswith("revamp-") for n in _names)
     if st.get("status") == "redo" and not is_redesign:
-        ok, why = brief_complete(project)
+        ok, why = brief_complete(project, tree=worktree)
         if not ok:
             return False, ("this app's look was judged bad by the owner and has no art direction yet "
                            f"({why}). Run `devteam design-direction {project.name}` — UI work waits for it, "
                            "or carry `\"design_direction\": true` on the redesign task itself")
-    col = collisions(project)
+    col = collisions(project, tree=worktree)
     if col and not is_redesign:
         c = col[0]
         return False, (f"this app's palette/type looks like {c['project']} ({'; '.join(c['why'])}) — "

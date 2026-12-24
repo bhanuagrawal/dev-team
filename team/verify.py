@@ -1646,7 +1646,7 @@ def verify_all(project: Path, worktree: Path, base: str, log, gradle: bool = Tru
         log("design-system: FAIL — " + _st)
         failures.append(_st)
         return False, failures
-    ok, msg = _dd.gate(project, _ui, spec)
+    ok, msg = _dd.gate(project, _ui, spec, worktree=worktree)
     log("direction: ok — " + msg if ok else "direction: FAIL — " + msg)
     if not ok:
         failures.append(msg)
