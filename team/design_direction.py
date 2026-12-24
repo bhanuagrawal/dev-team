@@ -89,8 +89,18 @@ def fingerprint(project: Path) -> dict[str, Any]:
     # Saturated colours are the accents; they carry the app's identity.
     accents = [c for c in colors if _sat_val(c)[1] > 0.45 and _sat_val(c)[2] > 0.45]
     dark = [c for c in colors if _sat_val(c)[2] < 0.25]
+    # Determine whether the app's default canvas is dark: prefer an explicit
+    # `canvas` declaration in the design doc, else judge the leading color so
+    # a light-mode app with dark ink is never misclassified as dark-canvas.
+    canvas_m = re.search(r"(?im)^.*?\bcanvas\b[^\n]*?#([0-9A-Fa-f]{6})\b", text)
+    if canvas_m:
+        dark_canvas = _sat_val(canvas_m.group(1).upper())[2] < 0.25
+    elif colors and _sat_val(colors[0])[2] > 0.75 and _sat_val(colors[0])[1] < 0.25:
+        dark_canvas = False
+    else:
+        dark_canvas = bool(dark)
     return {"doc": doc_name, "colors": colors, "accents": accents,
-            "dark_canvas": bool(dark), "fonts": fonts}
+            "dark_canvas": dark_canvas, "fonts": fonts}
 
 
 def _near(a: str, b: str, tol: int = 40) -> bool:
