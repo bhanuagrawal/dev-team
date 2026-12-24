@@ -190,6 +190,33 @@ def _camera_args(log=None) -> list[str]:
     return ["-camera-back", "virtualscene", "-virtualscene-poster", f"wall={poster}"]
 
 
+POSTER_MACRO_S = 15  # the walk plays in real time and reports no end
+
+
+def _aim_at_poster(serial: str, log=None) -> None:
+    """Walk the virtual-scene camera to where the wall poster can be seen.
+
+    It boots facing the living room with the poster out of frame, so a shelf
+    walk photographed furniture and the app looked broken (2026-12-24). The
+    SDK's own `Walk_to_image_room` macro moves it; the pose then survives app
+    restarts. Played only on a boot of ours: the moves are relative.
+    """
+    if not camera_poster():
+        return
+    macro = (Path(emulator_bin()).resolve().parent
+             / "resources" / "macros" / "Walk_to_image_room")
+    r = (_adb(["-s", serial, "emu", "automation", "play", str(macro)])
+         if macro.is_file() else None)
+    if r is None or r.returncode != 0 or "KO" in (r.stdout or ""):
+        if log:
+            log(f"~ emulator: camera NOT moved to the poster ({macro}) — "
+                f"a photo walk will not see it")
+        return
+    time.sleep(POSTER_MACRO_S)
+    if log:
+        log("~ emulator: camera moved to the wall poster")
+
+
 def _boot(name: str, log=None, wipe: bool = False, timeout: int = 240) -> str:
     """Start `name` headless and return its serial once boot completes."""
     if not adb_available():
@@ -214,6 +241,7 @@ def _boot(name: str, log=None, wipe: bool = False, timeout: int = 240) -> str:
             if booted(serial, timeout=max(10, int(deadline - time.monotonic()))):
                 if log:
                     log(f"~ emulator: {name} booted as {serial}")
+                _aim_at_poster(serial, log)
                 return serial
             break
         time.sleep(2.0)
@@ -255,6 +283,9 @@ def ensure_device(avd: str | None = None, log=None, timeout: int = 240) -> tuple
     """
     live = running()
     if live:
+        if camera_poster() and log:
+            log("~ emulator: already running — the camera poster applies only at "
+                "boot, so a photo walk may not see it")
         entry = live[0]
         state = trust_state(entry["serial"])
         if state == "offline":
