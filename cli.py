@@ -220,7 +220,7 @@ def cmd_onboard(args: argparse.Namespace) -> None:
         "whatsnew_curated": False,
         "ci_workflow": ci_workflow,
         "ci_trigger": ci_trigger,
-        "java_home": "/Applications/Android Studio.app/Contents/jbr/Contents/Home",
+        "java_home": _verify_env.JAVA_HOME,
         "verify": {"compile": f":{module}:compileDebugKotlin",
                    "test": f":{module}:testDebugUnitTest"},
         "frozen_paths": frozen,

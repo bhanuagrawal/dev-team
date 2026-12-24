@@ -110,6 +110,10 @@ def agent_requirements(profile: dict, project: Path) -> dict[str, list[tuple[str
     dev = rt.get("developer", {})
     dev_argv = agent_argv(dev, "x") or []
     dev_bin = dev_argv[0] if dev_argv else ""
+    from .verify import JAVA_HOME as _VERIFIED_JAVA_HOME, _java_major
+    java_ok = _has(profile.get("java_home")) or (
+        _has(_VERIFIED_JAVA_HOME) and 17 <= _java_major(_VERIFIED_JAVA_HOME) <= 23
+    )
     dev_checks = [
         ("developer model configured", bool(resolve_model(dev)),
          _model_fix("developer", dev)),
@@ -117,7 +121,7 @@ def agent_requirements(profile: dict, project: Path) -> dict[str, list[tuple[str
          else "headless agent command not set — native subagents are the primary path",
          bool(shutil.which(dev_bin)) if dev_bin else True,
          f"install '{dev_bin}' on PATH, or drop the command and use native subagents"),
-        ("java_home exists", _has(profile.get("java_home")), "set profile.java_home"),
+        ("java_home exists", java_ok, "set profile.java_home"),
     ]
 
     ship_checks = [
