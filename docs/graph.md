@@ -104,7 +104,9 @@ it. A step already finished is not done twice.
 | gates | `work.gates`: every gate but the walks, and the server's own check | back to develop |
 | review | a fresh session that sees the diff and never the author's reasoning | `fix` goes back, `block` asks the orchestrator |
 | walk | `work.walk`: the phone, judged by the reviewer's AI where it can see pictures, and the website in a browser | back to develop; a broken phone or browser stops the run |
-| verify, release, record | the existing verbs, unchanged | back to develop, or `failed` |
+| verify | `work.gates` with the walks: the full check, recorded with the exact tree | back to develop |
+| release | `team/release.py`: refuse, then version, main, wait for GitHub | verify once more, or `failed` |
+| finish | `team/ledger.py`: the run's row, what shipped, the handover | the run stops |
 
 The release-candidate call belongs to the coder, who made the change (owner,
 2026-10-24). A yes is held back only by an objection from somebody else: no `ship`, a

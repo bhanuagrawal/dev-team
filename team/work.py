@@ -10,7 +10,7 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .core import RunLog, load_json, now_iso, pipeline_dir, profile_of, save_json, save_state, state_of
+from .core import RunLog, load_json, now_iso, pipeline_dir, profile_of, save_json, save_state, state_of, today
 
 
 def _log(project: Path, name: str) -> RunLog:
@@ -134,6 +134,37 @@ def walk(project: Path, tree: str, flow_id: str, client: str = "") -> dict:
             "failed" if why else "passed", "why": person or why or str(got.get("reason") or ""),
             "steps": [{k: s.get(k) for k in ("n", "step", "did", "then", "action", "error") if s.get(k)}
                       | ({"saw": s["texts"][:25]} if s.get("texts") else {}) for s in got.get("steps") or []]}
+
+
+# -- deliver
+
+def release(project: Path, tree: str, spec: str, candidate: str, why: str) -> dict:
+    from .release import release as go
+    got = go(project, Path(tree), json.loads(Path(spec).read_text()), candidate, why)
+    return {k: got.get(k) for k in ("delivered", "version", "commit", "error", "ci_blocked_by_billing")}
+
+
+def record(project: Path, result: str, spec: str, note: str, version: str = "", commit: str = "",
+           critical: str = "") -> str:
+    """What the run did, in the ledger. `critical`: why this fix must not wait for the weekly
+    release. Returns the handover, the text a person reads before trusting the build."""
+    from . import ledger
+    task = json.loads(Path(spec).read_text())
+    ledger.record(project, result, task, note, version, commit, Path(spec).stem)
+    if critical:
+        ledger.call_candidate(project, True, version, critical, critical=True)
+    page = pipeline_dir(project) / "runs" / f"{today()}-handover-v{version}.md"
+    return page.read_text() if version and page.is_file() else ""
+
+
+def ask_owner(project: Path, title: str, question: str, why: str) -> str:
+    """Put one question in the owner's inbox and send it. Returns what happened."""
+    from . import mail
+    got = mail.add_proposal(project, title=title, question=question, why=why)
+    if not got["ok"]:
+        return str(got["why"])
+    sent = mail_waiting(project)
+    return f"{sent['status']} {sent.get('why') or ''}".strip()
 
 
 # -- the owner

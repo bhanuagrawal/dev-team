@@ -122,6 +122,7 @@ class RunState(TypedDict, total=False):
     spec: str
     worktree: str
     base: str
+    handover: str  # what a person reads before trusting the build
     server: dict  # the app's server as this task sees it (team/server.py)
     owed: list[str]
     supervised: bool
@@ -1133,25 +1134,18 @@ class Steps:
                     "outcome": "shipped" if good else "failed", "undelivered": not good,
                     "note": f"v{version} was already pushed; CI {ci}"}
         rc_call, why = release_candidate(s)
-        rc, stdout, out = self.ops.cli("release", self.ops.project.name, "--worktree", str(tree),
-                                       "--task-spec", s["spec"], "--rc", rc_call, timeout=9000)
-        try:
-            res = agents.extract_json(stdout)
-        except ValueError:
-            res = {}
-        if rc == 0 and res.get("delivered"):
+        res = self.ops.do("release", str(tree), s["spec"], rc_call, why, limit=9000)
+        if res.get("delivered"):
             return {"go": "ok", "outcome": "shipped", "version": str(res.get("version") or ""),
                     "commit": str(res.get("commit") or ""),
                     "note": f"v{res.get('version')} on internal testing; "
                             f"release candidate: {rc_call} ({why})"}
-        error = str(res.get("error") or res.get("reason") or out[-400:])
-        tries = dict(s.get("tries") or {})
+        error, tries = str(res.get("error") or "no reason given"), dict(s.get("tries") or {})
         if error.startswith("verify gate") and not tries.get("reverify"):
             return {"go": "verify", "tries": {**tries, "reverify": 1}, "note": error[:200]}
         # Pushed but red, and not a bill: the next loop queues and builds the repair.
-        bill = re.search(r"billing|spending limit|payments? (have )?failed", error + out, re.I)
         return {"go": "stop", "outcome": "failed", "note": "release: " + error[:300],
-                "undelivered": bool(res.get("commit")) and not bill,
+                "undelivered": bool(res.get("commit")) and not res.get("ci_blocked_by_billing"),
                 "version": str(res.get("version") or ""), "commit": str(res.get("commit") or "")}
 
     def ask(self, s: RunState) -> dict:
@@ -1183,26 +1177,18 @@ class Steps:
 
     def finish(self, s: RunState) -> dict:
         outcome = s.get("outcome") or "failed"
+        handover = ""
         kept = self.ops.close_server(s.get("server"))  # before `record` removes the app's tree
         if s.get("worktree") and outcome in ("shipped", "failed", "blocked"):
-            argv = ["record", self.ops.project.name, "--result", outcome,
-                    "--task-spec", s["spec"], "--note", (
-                        (f"{NOTICED} {'; '.join(s['noticed'])[:240]} | " if s.get("noticed")
-                         else "") + f"graph: {s.get('note', '')}")[:500]]
-            if s.get("version") and outcome == "shipped":
-                argv += ["--version", s["version"], "--commit", s.get("commit") or ""]
-            rc, _, out = self.ops.cli(*argv)
-            if rc:
-                raise ToolDown("record failed: " + out[-300:])
-            urgent = str((s.get("verdict") or {}).get("critical") or "")
-            if outcome == "shipped" and urgent and release_candidate(s)[0] == "yes" \
-                    and self._task(s).get("type") == "bugfix":
-                self.ops.cli("rc", self.ops.project.name, "--version", s["version"],
-                             "--yes", "--critical", "--note", urgent[:300])
+            note = ((f"{NOTICED} {'; '.join(s['noticed'])[:240]} | " if s.get("noticed") else "")
+                    + f"graph: {s.get('note', '')}")[:500]
+            new = (s["version"], s.get("commit") or "") if s.get("version") and outcome == "shipped" else ("", "")
+            urgent = str((s.get("verdict") or {}).get("critical") or "") if new[0] and \
+                release_candidate(s)[0] == "yes" and self._task(s).get("type") == "bugfix" else ""
+            handover = self.ops.do("record", outcome, s["spec"], note, *new, urgent[:300])
         if outcome == "blocked" and self.ops.unattended and s.get("ask"):
-            self.ops.cli("mail", "ask", self.ops.project.name, "--title",
-                         f"{s.get('task_id')} is blocked", "--question", s.get("note") or "",
-                         "--why", "the graph run stopped on a question only a person can answer")
+            self.ops.do("ask_owner", f"{s.get('task_id')} is blocked", s.get("note") or "",
+                        "the graph run stopped on a question only a person can answer")
         loops = (s.get("tries") or {}).get("again", 0)
         if outcome == "failed" and s.get("undelivered") and not s.get("given_spec") and loops < 2:
             # Self-healing delivery (owner, 2026-10-16): plan, pick and build the repair.
@@ -1212,6 +1198,7 @@ class Steps:
                     "acceptance": {}, "verdict": {}, "findings": [], "feedback": [],
                     "noticed": [], "candidate": {}, "dispute": "", "server": {}}
         return {"go": "shipped" if outcome == "shipped" else "other", "outcome": outcome, "server": {},
+                "handover": handover,
                 "left": [f"unfinished server work is on {kept}"] if kept else [],
                 "note": s.get("note") or ""}
 
@@ -1484,11 +1471,6 @@ def is_unit_test(rel: str) -> bool:
     return (f"/{rel}".endswith(("Test.kt", "Tests.kt", "Test.java"))
             and any(f"/{d}/" in f"/{rel}" for d in TEST_DIRS)
             and Path(rel).name != "StorefrontScreenshotsTest.kt")
-
-
-def _tail(out: str, marker: str) -> str:
-    """The refusals a gate printed, without its whole log."""
-    return (out.split(marker, 1)[1] if marker in out else out[-3000:]).strip(": \n")[:4000]
 
 
 # ------------------------------------------------------------------ the runner --

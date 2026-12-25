@@ -150,7 +150,7 @@
     "release",
     "finish"
    ],
-   "today": "its own graph; the wait for GitHub is still one step",
+   "today": "its own graph; every step runs its own code",
    "inner": [
     [
      "version and note",
@@ -1394,9 +1394,7 @@
     "verify": "the check is out of date: check again, once",
     "stop": "not delivered"
    },
-   "verbs": [
-    "release"
-   ]
+   "verbs": []
   },
   "ask": {
    "does": "Pauses this graph. The question rises to the orchestrator; the answer comes back to the step that asked.",
@@ -1459,11 +1457,7 @@
     "again": "pushed but red: plan the repair",
     "other": "nothing shipped"
    },
-   "verbs": [
-    "record",
-    "rc",
-    "mail"
-   ]
+   "verbs": []
   },
   "assets": {
    "does": "Do the Play pictures still match the app?",

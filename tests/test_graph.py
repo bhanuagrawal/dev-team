@@ -112,7 +112,8 @@ class Runs(unittest.TestCase):
         well = {"ill": [], "text": "", "shell": [], "browser": []}
         self.does = {"health": [well], "admit": {"ok": True}, "order": "saved it",
                      "worktree": {"tree": str(self.tree), "base": self.base, "server": {}},
-                     "gates": [[]], "verify": [[]], "deploy": {"live": "rev-2 is live"},
+                     "gates": [[]], "verify": [[]], "deploy": {"live": "rev-2 is live"}, "record": "HANDOVER", "ask_owner": "sent",
+                     "release": [{"delivered": True, "version": "1.2", "commit": "abc"}],
                      "walk": [walked("passed")],
                      "pick": PICKED, "checkup": {"passed": False, "failed": ["core-one: no ink"], "why": ""}}
         self.due, self.planning, self.stale = ("due", "by hand"), (True, "old"), []
@@ -136,8 +137,7 @@ class Runs(unittest.TestCase):
                 rc = queue.pop(0) if len(queue) > 1 else queue[0]
                 if isinstance(rc, Exception):
                     raise rc
-                out = {"release": json.dumps({"delivered": rc == 0, "version": "1.2",
-                                              "commit": "abc"}), **t.says}.get(name, "text")
+                out = t.says.get(name, "text")
                 return rc, out, out
 
             def probe(self):
@@ -311,7 +311,7 @@ class Runs(unittest.TestCase):
         self.assertEqual([c[1][1:] for c in walks], [("core-one", ""), ("open-notes", "")])
         self.assertEqual({c[2] for c in walks}, {"agy-sub"})
         release = next(c[1] for c in self.calls if c[0] == "release")
-        self.assertEqual(release[-2:], ("--rc", "yes"))
+        self.assertEqual(release[2], "yes")
         self.assertIn("shipped", self.recorded())
 
     ASKED = {"kind": "feature", "advances": "m1", "why": "w", "verdict": "aligned",
@@ -531,7 +531,7 @@ class Runs(unittest.TestCase):
     def test_nobody_to_ask_ends_blocked_and_is_mailed(self):
         self.coder_does = [{"status": "blocked", "summary": "which colour?"}]
         self.assertEqual(self.go(unattended=True), 4)
-        self.assertIn("mail", self.verbs())
+        self.assertIn("ask_owner", self.verbs())
 
     def test_a_wrong_exam_can_be_disputed_once(self):
         self.coder_does = [{"status": "dispute", "summary": "no such screen"}, {}]
@@ -540,7 +540,7 @@ class Runs(unittest.TestCase):
         self.assertIn("no such screen", self.asked[1][2])
 
     def test_a_pushed_release_is_never_pushed_twice(self):
-        self.rcs = {"release": [ToolDown("killed while waiting for CI"), 0]}
+        self.does["release"] = [ToolDown("killed while waiting for CI")]
         self.assertEqual(self.go(), 5)
         self.pushed = "abc"
         self.assertEqual(self.go(), 0)
@@ -697,17 +697,17 @@ class Runs(unittest.TestCase):
             self.go(coder="claude-sub")
             sent = next((c[1] for c in self.calls if c[0] == "release"), None)
             if sent:
-                self.assertEqual(sent[-1], want)
+                self.assertEqual(sent[2], want)
             else:
                 self.assertEqual(want, "no")
 
     def test_a_red_delivery_is_repaired_twice_at_most(self):
-        red = json.dumps({"delivered": False, "commit": "abc", "error": "CI red"})
-        self.says, self.rcs = {"release": red}, {"release": [1]}
+        red = {"delivered": False, "commit": "abc", "error": "CI red"}
+        self.does["release"] = [red]
         self.assertEqual(self.go(), 1)
         self.assertEqual(self.verbs().count("release"), 3)
         self.calls.clear()
-        self.says = {"release": red.replace("CI red", "spending limit reached")}
+        self.does["release"] = [{**red, "ci_blocked_by_billing": True}]
         self.assertEqual(self.go(), 1)
         self.assertEqual(self.verbs().count("release"), 1)
 
@@ -723,7 +723,7 @@ class Runs(unittest.TestCase):
     def test_what_the_coder_noticed_reaches_the_planner(self):
         self.coder_does = [{"noticed": ["the menu overlaps"]}]
         self.assertEqual(self.go(), 0)
-        note = self.recorded()[self.recorded().index("--note") + 1]
+        note = self.recorded()[2]
         self.assertTrue(note.startswith(graph.NOTICED + " the menu overlaps"))
 
     def test_when_a_plan_still_stands(self):
