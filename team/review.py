@@ -57,7 +57,7 @@ def _rules(task: dict, law: list[dict]) -> str:
 
 
 def acceptance_prompt(task: dict, law: list[dict], flows: list[dict],
-                      problem: str = "") -> str:
+                      problem: str = "", phone: bool = True, sites: list[str] | tuple = ()) -> str:
     clauses = _rules(task, law)
     known = "\n".join(f"- {f['id']}: {str(f.get('goal'))[:400]}" for f in flows) or "(none)"
     n = 1 + len(task.get("closes") or [])
@@ -65,6 +65,11 @@ def acceptance_prompt(task: dict, law: list[dict], flows: list[dict],
 - This change carries {n} tasks (`also_part_of_this_change`). Test every one: each needs its own
   checks and at least one of the observables, and the one journey must go through all of them,
   so write a new journey unless a declared one really does.""") if n > 1 else ""
+    if sites:
+        more += (f"""
+- The task is for the app's website{' too' if phone else ' only, not the phone app'}. The same journey is {'also ' if phone else ''}done in a
+  browser, so write the goal and pick the words so that both hold there.""")
+    walker = "on a real Android phone" if phone else "in a web browser"
     redo = f"\nYOUR PREVIOUS ANSWER WAS SENT BACK\n{problem}\n" if problem else ""
     return f"""You write the acceptance test for one app change BEFORE anybody writes the code.
 You will not write the code, and the person who does cannot change your test.
@@ -76,7 +81,7 @@ THE TASK
 PRODUCT RULES THAT MUST STAY TRUE
 {clauses}
 
-JOURNEYS ALREADY DECLARED (an AI walks one on a real Android phone)
+JOURNEYS ALREADY DECLARED (one is walked {walker})
 {known}
 {redo}
 Answer with STRICT JSON only:
@@ -98,7 +103,7 @@ RULES
   "flow": {{"new": {{"id": "<kebab-case>", "surface": "<screen>", "max_steps": {min(16 * n, 40)},
   "fresh": <true if it must start from a new install, else false>, "goal": "<what the walker does step by step from the home screen, and exactly what
   must be visible when it is complete>"}}}}
-- needs_device is false ONLY when nothing a phone runs will change (store images,
+- needs_device is false ONLY when nothing a user opens will change (store images,
   documents). Then observables is [] and flow is {{}}.{more}"""
 
 

@@ -30,7 +30,7 @@ from typing import Annotated, Any, Callable, NamedTuple, TypedDict
 from . import agents, design_direction, picker, planner, rivals, server, strategy, review as review_mod, tools, work
 from .agents import ToolDown
 from .code_tests import TEST_DIRS
-from .core import TEAM_ROOT, git, load_json, now_iso, pipeline_dir, save_json
+from .core import TEAM_ROOT, git, load_json, now_iso, pipeline_dir, profile_of, save_json
 
 # step -> {result: next step}. The whole control flow, in one place.
 EDGES: dict[str, dict[str, str]] = {
@@ -456,21 +456,44 @@ class Ops:
         from . import ux_flow
         return ux_flow.declared(self.project, root=tree)
 
-    def walk_result(self, flow_id: str) -> dict:
-        from . import ux_flow
-        return load_json(ux_flow.run_dir(self.project) / ux_flow._slug(flow_id)
-                         / "result.json", {}) or {}
+    def unwalkable(self, task: dict) -> list[str]:
+        """Clients this task names that neither a phone nor a browser here can open."""
+        from . import platforms
+        have = platforms.clients(profile_of(self.project))
+        return [p for p in task.get("platforms") or []
+                if p != "android" and not platforms.driver_for(have.get(p) or {})]
 
-    def core_unproven(self, tree: Path) -> list[str]:
-        """Core journeys with no passing walk on this build."""
-        from . import core_walk
-        flows, keep = core_walk.phone_scope(
-            self.project, core_walk.core_flows(self.project, root=tree))
+    def clients(self, s: RunState, tree: Path) -> tuple[bool, list[str]]:
+        """(is a phone walked, the websites walked): what the task names, and what it changed."""
+        from . import platforms
+        from .verify import _changed_code, _phone_files, changed_files
+        profile, named = profile_of(self.project), json.loads(Path(s["spec"]).read_text()).get("platforms") or []
+        files, web, sites = changed_files(tree, s["base"]), [], {
+            n for n, p in platforms.clients(profile).items() if platforms.driver_for(p) == "browser"}
+        for n in sorted(sites):
+            if n in named or _changed_code(self.project, tree, [
+                    f for f in files if platforms.owned_by(profile, n, f)])[1]:
+                web.append(n)
+        phone = not named or bool(set(named) - sites) or bool(
+            _changed_code(self.project, tree, _phone_files(self.project, files))[1])
+        return phone, web
+
+    def core_unproven(self, tree: Path, client: str = "") -> list[str]:
+        """Core journeys with no passing walk on this build, on the phone or on a website."""
+        from . import core_walk, platforms, web_walk
+        flows = core_walk.core_flows(self.project, root=tree)
+        if client:
+            profile = profile_of(self.project)
+            flows = [f for f in flows if client in (f.get("platforms") or [])]
+            keep: Any = lambda p: platforms.owned_by(profile, client, p)
+        else:
+            flows, keep = core_walk.phone_scope(self.project, flows)
         now = core_walk.work_tree_hash(tree)
         out = []
         for f in flows:
-            data = core_walk._result(self.project, str(f["id"]))
-            ok, _ = core_walk.walk_ok(data)
+            data = web_walk.read_result(self.project, str(f["id"]), client) if client else \
+                core_walk._result(self.project, str(f["id"]))
+            ok = not web_walk.walk_problem(self.project, f, client) if client else core_walk.walk_ok(data)[0]
             if ok:
                 ok, _ = core_walk.same_build(self.project, str(data.get("commit") or ""),
                                              now, str(data.get("tree") or ""), keep=keep)
@@ -592,6 +615,9 @@ class Steps:
             flows = [f for f in data.get("flows") or [] if isinstance(f, dict)]
             for entry in acc["frozen"]:
                 at = next((i for i, f in enumerate(flows) if f.get("id") == entry["id"]), None)
+                if entry["id"] == acc["flow_id"] and (web := self.ops.clients(s, tree)[1]):
+                    entry = on_web(entry, web, acc["observables"], self._task(s),
+                                   (flows[at].get("web") or {}) if at is not None else {})
                 if at is None:
                     flows.append(entry)
                 elif flows[at] != entry:
@@ -871,11 +897,9 @@ class Steps:
                 f"not passed, fixes go first: {'; '.join(got['failed']) or got['why']}"[:300]}
 
     def worktree(self, s: RunState) -> dict:
-        other = [p for p in self._task(s).get("platforms") or [] if p != "android"]
-        if other:
+        if other := self.ops.unwalkable(self._task(s)):
             return {"go": "stop", "outcome": "no_work",
-                    "note": f"task also needs {', '.join(other)}; the graph walks phones only "
-                            "for now, use the normal run"}
+                    "note": f"the task needs {', '.join(other)}, and nothing here can open that"}
         made = self.ops.do("worktree", s["task_id"], s["spec"])
         return {"go": "ok", "worktree": made["tree"], "base": made["base"], "server": made["server"],
                 "note": made["tree"] + (" and its server" if made["server"] else ""),
@@ -918,7 +942,7 @@ class Steps:
             return acc
 
         acc, who = self._judge(
-            s, review_mod.acceptance_prompt(task, self.ops.law(), flows, problem), parse)
+            s, review_mod.acceptance_prompt(task, self.ops.law(), flows, problem, *self.ops.clients(s, tree)), parse)
         keep = {acc["flow_id"]} | {str(f["id"]) for f in flows if f.get("core")}
         acc["frozen"] = [f for f in flows if str(f["id"]) in keep] + (
             [acc["new_flow"]] if acc["new_flow"] else [])
@@ -987,8 +1011,13 @@ class Steps:
     def gates(self, s: RunState) -> dict:
         tree = self.ops.ensure_tree(s)
         refused = self.ops.do("gates", str(tree), s["base"], s["spec"], False, s.get("server") or {}, limit=5400)
+        for site in self.ops.clients(s, tree)[1] if s["acceptance"]["needs_device"] else []:
+            exam = next((f for f in self.ops.flows(tree) if f["id"] == s["acceptance"]["flow_id"]), {})
+            if not (exam.get("web") or {}).get("steps"):
+                refused = [*refused, f"The website '{site}' is part of this change, and nothing says how to walk "
+                           f"it. {web_steps(s['acceptance'])}"]
         if not refused:
-            return {"go": "ok", "note": "all gates before the device pass"}
+            return {"go": "ok", "note": "all gates before the walks pass"}
         return self._fix(s, "gates", ["\n".join(refused)[:4000]])
 
     def review(self, s: RunState) -> dict:
@@ -1064,30 +1093,28 @@ class Steps:
         acc = s["acceptance"]
         tree, eyes = self.ops.ensure_tree(s), self._eyes(s)
         if not acc["needs_device"]:
-            return {"go": "ok", "note": "nothing a phone runs"}
-        # The change's own journey goes LAST: the flow gate reads the newest walk.
-        ids = [f for f in self.ops.core_unproven(tree) if f != acc["flow_id"]] + [acc["flow_id"]]
-        for fid in ids:
-            for attempt in (1, 2):
-                rc, _, out = self.ops.cli("ux-flow", self.ops.project.name, "--worktree",
-                                          str(tree), "--flow", fid, backend=eyes, timeout=2400)
-                data = self.ops.walk_result(fid)
-                # A device that broke is not an app that broke.
-                broken = "✗ failed" in out or data.get("outcome") == "error" or not data
-                if rc in (0, 2) or not broken:
-                    break
-                if attempt == 2:
-                    raise ToolDown(f"the phone could not walk '{fid}': {out[-300:]}")
-            if rc == 2:
-                return {"go": "ask", "note": f"'{fid}' needs a person", "ask": {
-                    "question": f"The walk '{fid}' needs you: {data.get('unblock') or out[-300:]}",
-                    "back": "walk"}}
-            if rc:
-                why = str(data.get("reason") or data.get("verdict") or out[-400:])
-                return {"note": f"'{fid}' failed", **self._fix(s, "walk", [
-                    f"On a real device the journey '{fid}' did not finish: {why}\n"
-                    f"Steps: {json.dumps(data.get('steps') or [], ensure_ascii=False)[:1500]}"])}
-        return {"go": "ok", "note": f"walked {', '.join(ids)} (judge {eyes})"}
+            return {"go": "ok", "note": "nothing a user opens"}
+        phone, sites = self.ops.clients(s, tree)
+        exam, done = acc["flow_id"], []
+        # The change's own journey goes LAST on each: the final check reads the newest walk.
+        for client in [*([""] if phone else []), *sites]:
+            for fid in [f for f in self.ops.core_unproven(tree, client) if f != exam] + [exam]:
+                where = f"on the website '{client}'" if client else "on a real device"
+                for attempt in (1, 2):  # a phone that broke is not an app that broke
+                    got = self.ops.do("walk", str(tree), fid, client, backend=eyes, limit=2400)
+                    if got["state"] != "broken":
+                        break
+                    if attempt == 2:
+                        raise ToolDown(f"'{fid}' could not be walked {where}: {got['why'][:300]}")
+                if got["state"] == "person":
+                    return {"go": "ask", "note": f"'{fid}' needs a person", "ask": {
+                        "question": f"The walk '{fid}' needs you: {got['why']}", "back": "walk"}}
+                if got["state"] == "failed":
+                    return {"note": f"'{fid}' failed {where}", **self._fix(s, "walk", [
+                        f"The journey '{fid}' did not finish {where}: {got['why']}\n"
+                        f"The last steps: {json.dumps(got['steps'][-6:], ensure_ascii=False)[-2500:]}"])}
+                done.append(f"{fid} ({client or 'phone'})")
+        return {"go": "ok", "note": f"walked {', '.join(done)} (judge {eyes})"}
 
     def verify(self, s: RunState) -> dict:
         tree = self.ops.ensure_tree(s)
@@ -1368,6 +1395,26 @@ def release_candidate(s: RunState) -> tuple[str, str]:
     return "yes", f"the coder says yes ({mine.get('why') or 'no reason'}); review and walks agree"
 
 
+WEB_STEPS = """{"signin": true}, {"goto": "/#/path"}, {"click": "visible words"}, {"fill": {"label": "Name",
+"value": "x"}}, {"press": "Enter"}, {"wait": "visible words"}"""
+
+
+def web_steps(acc: dict) -> str:
+    return (f"In docs/ux-flows.json give the journey '{acc['flow_id']}' a `web.steps` list that goes through it in "
+            f"a browser as a user would, from these steps: {' '.join(WEB_STEPS.split())}. The words it has to "
+            "show there are set already.")
+
+
+def on_web(entry: dict, sites: list[str], words: list[str], task: dict, written: dict) -> dict:
+    """The exam's journey for a website too. The coder writes how to get there; the words
+    that must appear stay the exam's."""
+    old = entry.get("web") or {}
+    named = task.get("platforms") or ["android"]
+    return {**entry, "platforms": sorted({*(entry.get("platforms") or named), *sites}),
+            "web": {**old, **{k: written[k] for k in ("steps", "path", "geolocation", "timeout_ms") if k in written},
+                    "done_when": list(dict.fromkeys([*(old.get("done_when") or []), *words]))}}
+
+
 def design_prompt(s: RunState, tree: Path) -> str:
     return f"""You are the designer for one task. Work only inside {tree}.
 Task spec: {s['spec']}
@@ -1416,7 +1463,8 @@ These exact words must be on screen during the journey '{acc['flow_id']}': {json
 
 You have a shell, the files and the `devteam` tools. This replaces the "Done" and "Stuck" sections
 of develop.md, and every `devteam ...` command it names: use the tools, never those commands.
-- Do NOT edit walk.* in the task spec or that journey in docs/ux-flows.json.
+- Do NOT edit walk.* in the task spec or that journey in docs/ux-flows.json, with one exception: when
+  this change touches a website of the app. {web_steps(acc)}
 - If the spec's context.design is blocked, answer the design first: `design_question`, then `design_answer`.
 - Unit tests are retired: do NOT write, edit or run any. New ones and edits are undone. If
   a signature you changed stops an old one compiling, delete that file and say so; leave one

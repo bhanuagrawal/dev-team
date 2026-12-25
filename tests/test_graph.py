@@ -39,6 +39,10 @@ def sh(cwd, *argv):
 PICKED = {"go": "ok", "why": "", "notes": [], "id": "t1", "title": "Dash"}
 
 
+def walked(state, why=""):
+    return {"state": state, "why": why, "steps": []}
+
+
 def held(go):
     return {"go": go, "why": f"because {go}", "notes": []}
 
@@ -109,12 +113,13 @@ class Runs(unittest.TestCase):
         self.does = {"health": [well], "admit": {"ok": True}, "order": "saved it",
                      "worktree": {"tree": str(self.tree), "base": self.base, "server": {}},
                      "gates": [[]], "verify": [[]], "deploy": {"live": "rev-2 is live"},
+                     "walk": [walked("passed")],
                      "pick": PICKED, "checkup": {"passed": False, "failed": ["core-one: no ink"], "why": ""}}
         self.due, self.planning, self.stale = ("due", "by hand"), (True, "old"), []
         self.designs, self.news, self.chores = [{"state": "answered"}], [], []
         self.rcs, self.health = {}, {"claude-sub": "", "agy-sub": ""}
         self.coder_does, self.pushed, self.parked = [], "", 0
-        self.walk_data = {"outcome": "done", "goal_reached": True}
+        self.opens = (True, [])  # the phone, and no website
 
     def ops(self):
         t = self
@@ -259,11 +264,14 @@ class Runs(unittest.TestCase):
             def flows(self, tree):
                 return json.loads((tree / "docs/ux-flows.json").read_text())["flows"]
 
-            def walk_result(self, flow_id):
-                return t.walk_data
+            def clients(self, s, tree):
+                return t.opens
 
-            def core_unproven(self, tree):
-                return ["core-one"]
+            def unwalkable(self, task):
+                return [p for p in task.get("platforms") or [] if p == "ios"]
+
+            def core_unproven(self, tree, client=""):
+                return [] if client else ["core-one"]
 
             def ensure_tree(self, s):
                 return t.tree
@@ -295,12 +303,12 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.go(coder="claude-sub"), 0)
         self.assertEqual(self.verbs(), [
             "adapt", "phones_before", "health", "collect", "judge", "save-plan", "pick", "worktree",
-            "gates", "ux-flow", "ux-flow", "verify", "release", "record",
+            "gates", "walk", "walk", "verify", "release", "record",
                                         "storefront-scenes", "autopromote", "alarm", "phones_after"])
         self.assertEqual({b for b, _ in self.coded}, {"claude-sub"})
         self.assertEqual({b for _, b, _ in self.asked}, {"agy-sub"})
-        walks = [c for c in self.calls if c[0] == "ux-flow"]
-        self.assertEqual([c[1][-1] for c in walks], ["core-one", "open-notes"])
+        walks = [c for c in self.calls if c[0] == "walk"]
+        self.assertEqual([c[1][1:] for c in walks], [("core-one", ""), ("open-notes", "")])
         self.assertEqual({c[2] for c in walks}, {"agy-sub"})
         release = next(c[1] for c in self.calls if c[0] == "release")
         self.assertEqual(release[-2:], ("--rc", "yes"))
@@ -395,12 +403,11 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.go(), 1)
         self.assertEqual(len(self.coded), 3)
         self.assertNotIn("release", self.verbs())
-        self.assertNotIn("ux-flow", self.verbs())
+        self.assertNotIn("walk", self.verbs())
         self.assertIn("failed", self.recorded())
 
     def test_all_failures_together_share_one_total(self):
-        self.does["gates"], self.rcs = [["no string"], []], {"ux-flow": [1]}
-        self.walk_data = {"outcome": "stuck", "goal_reached": False, "reason": "no button"}
+        self.does.update(gates=[["no string"], []], walk=[walked("failed", "no button")])
         self.answers["review"] = [FIX, FIX, SHIP]
         self.assertEqual(self.go(), 1)
         self.assertLessEqual(len(self.coded), 5)
@@ -494,16 +501,14 @@ class Runs(unittest.TestCase):
         self.assertIn("keep it on the phone", self.coded[-1][1])
 
     def test_a_question_rises_from_an_inner_graph_and_the_answer_goes_back_down(self):
-        self.walk_data = {"outcome": "needs", "unblock": "tap allow"}
-        self.rcs = {"ux-flow": [2, 0]}
+        self.does["walk"] = [walked("person", "tap allow"), walked("passed")]
         self.assertEqual(self.go(), 3)
         self.assertIn("QUESTION FOR THE ORCHESTRATOR: The walk", self.out)
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertIn("next step: ask", graph.status(self.project))
-        self.walk_data = {"outcome": "done", "goal_reached": True}
         before = self.verbs()
         self.assertEqual(self.go(answer="allowed"), 0)
-        self.assertEqual(self.verbs()[len(before)], "ux-flow", "it went on at the walk")
+        self.assertEqual(self.verbs()[len(before)], "walk", "it went on at the walk")
         self.assertEqual((len(self.coded), self.verbs().count("pick")), (1, 1))
         steps = [x.split()[0] for x in graph.status(self.project).splitlines()[1:]]
         self.assertEqual(steps.count("develop"), 1, "no row is written twice")
@@ -550,8 +555,7 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.verbs().count("release"), 1)
 
     def test_a_broken_phone_is_not_a_broken_app(self):
-        self.rcs = {"ux-flow": [1]}
-        self.walk_data = {"outcome": "error"}
+        self.does["walk"] = [walked("broken", "no device")]
         self.assertEqual(self.go(), 5)
         self.assertEqual(len(self.coded), 1)
 
@@ -836,7 +840,7 @@ class Runs(unittest.TestCase):
         self.does["deploy"] = [{"failed": "no image"}, {"live": "rev-2"}]
         self.assertEqual(self.go(coder="claude-sub"), 0)
         v = self.verbs()
-        self.assertEqual((v.count("deploy"), v.index("deploy") < v.index("ux-flow")), (2, True))
+        self.assertEqual((v.count("deploy"), v.index("deploy") < v.index("walk")), (2, True))
         self.assertIn("no image", self.coded[1][1])
         self.assertIn("THE APP'S SERVER", self.coded[0][1])
         self.assertIn("PART OF THIS CHANGE IS THE APP'S SERVER", self.asked[-1][2])
@@ -849,6 +853,35 @@ class Runs(unittest.TestCase):
         self.assertIn("the column exists", self.coded[1][1])
         self.assertEqual(self.go(answer="applied"), 0)
         self.assertEqual(self.verbs().count("deploy"), 1)
+
+    def test_a_website_is_walked_too_and_its_words_are_not_the_coders(self):
+        self.opens = (True, ["web"])
+        self.spec.write_text(json.dumps({"id": "t1", "platforms": ["android", "web"]}))
+        steps, t = [{"signin": True}, {"wait": "Notes"}], self
+        base = self.ops()
+
+        class Two(base):
+            def code(self, backend, tree, prompt, result, resume):
+                if t.coded:  # the first try forgot to say how to walk it
+                    page = tree / "docs/ux-flows.json"
+                    flows = json.loads(page.read_text())
+                    flows["flows"][0]["web"] = {"steps": steps, "done_when": ["anything"]}
+                    page.write_text(json.dumps(flows))
+                return super().code(backend, tree, prompt, result, resume)
+        self.ops = lambda: Two
+        self.assertEqual(self.go(coder="claude-sub"), 0)
+        self.assertEqual(len(self.coded), 2)
+        self.assertIn("`web.steps`", self.coded[1][1])
+        self.assertIn("website too", next(p for k, _, p in self.asked if k == "acceptance"))
+        self.assertEqual(json.loads((self.tree / "docs/ux-flows.json").read_text())["flows"][0], {
+            **self.flow, "platforms": ["android", "web"], "web": {"steps": steps, "done_when": ["Saved notes"]}})
+        self.assertEqual([c[1][1:] for c in self.calls if c[0] == "walk"],
+                         [("core-one", ""), ("open-notes", ""), ("open-notes", "web")])
+
+    def test_a_client_nothing_here_can_open_is_refused_before_any_work(self):
+        self.spec.write_text(json.dumps({"id": "t1", "platforms": ["ios"]}))
+        self.assertEqual(self.go(), 2)
+        self.assertNotIn("worktree", self.verbs())
 
 if __name__ == "__main__":
     unittest.main()

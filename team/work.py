@@ -111,6 +111,31 @@ def deploy(project: Path, srv: dict, title: str) -> dict:
     return server.deploy(project, srv, title)
 
 
+# -- prove
+
+def walk(project: Path, tree: str, flow_id: str, client: str = "") -> dict:
+    """Do one journey on this build: on a phone, or in a browser when `client` names a website.
+    {state: passed | failed | person | broken, why, steps}. `failed` is about the app, `broken`
+    about the phone or browser, and `person` is something only a hand can clear."""
+    from . import ux_flow, web_walk
+    if client:
+        got = web_walk.walk(project, flow_id, worktree=Path(tree), platform=client)
+        print(web_walk.format_result(got))
+        broken, person = str(got.get("reason")).startswith("the browser failed"), ""
+    else:
+        ran = ux_flow.run(project, only=flow_id, worktree=Path(tree), log=_log(project, "ux-flow"))
+        if not ran["run"]:
+            return {"state": "broken", "why": str((ran["failed"] or [{}])[0].get("reason") or "no walk"), "steps": []}
+        got = ran["run"][0]
+        broken, person = got.get("outcome") == "error", str(got.get("unblock") or "")
+    flow = next(f for f in ux_flow.load_spec(Path(tree))["flows"] if str(f.get("id")) == flow_id)
+    why = "" if broken or person else web_walk.walk_problem(project, flow, client or "android") or ""
+    return {"state": "person" if person and not got.get("goal_reached") else "broken" if broken else
+            "failed" if why else "passed", "why": person or why or str(got.get("reason") or ""),
+            "steps": [{k: s.get(k) for k in ("n", "step", "did", "then", "action", "error") if s.get(k)}
+                      | ({"saw": s["texts"][:25]} if s.get("texts") else {}) for s in got.get("steps") or []]}
+
+
 # -- the owner
 
 def order(project: Path, words: str, wanted: dict) -> str:

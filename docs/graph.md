@@ -103,7 +103,7 @@ it. A step already finished is not done twice.
 | develop | the coding AI, a full session in the worktree | another AI takes over if it did nothing |
 | gates | `work.gates`: every gate but the walks, and the server's own check | back to develop |
 | review | a fresh session that sees the diff and never the author's reasoning | `fix` goes back, `block` asks the orchestrator |
-| walk | `ux-flow`, judged by the reviewer's AI where it can see pictures | back to develop; a broken phone stops the run |
+| walk | `work.walk`: the phone, judged by the reviewer's AI where it can see pictures, and the website in a browser | back to develop; a broken phone or browser stops the run |
 | verify, release, record | the existing verbs, unchanged | back to develop, or `failed` |
 
 The release-candidate call belongs to the coder, who made the change (owner,
@@ -151,6 +151,9 @@ The reviewer marks a bugfix critical; code only listens when the build is a cand
   names `repo`, `deploy`, `check` and `cloud_project`. A deploy runs from a clean copy of the
   server's main (`.pipeline/server-main`), never from the owner's checkout. Its `check` refuses
   only failures main does not have. Unfinished work stays pushed on `dt/<task>` there.
+- **A website of the app** is walked when the task names it or the change touched it. The coder
+  writes the way there (`web.steps` on the exam's journey); the words that must appear are the
+  exam's. A client neither a phone nor a browser here can open is refused before any work.
 - A joined task is carried whole (`closes` on the spec): its problem, rules, clients, libraries and
   `done_when` reach the exam, the coder and the reviewer, and the exam must show each one on
   screen. One without a rule, not buildable now, or for other clients is left in the queue.

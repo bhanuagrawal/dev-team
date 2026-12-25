@@ -81,7 +81,7 @@
   },
   {
    "id": "prove",
-   "title": "Prove on a phone",
+   "title": "Prove on a phone and in a browser",
    "kind": "graph",
    "why": "Each journey is a loop of look, tap, judge. It breaks most often, so it must continue at the journey that stopped, not at the first.",
    "steps": [
@@ -91,7 +91,7 @@
     "verify",
     "ask"
    ],
-   "today": "its own graph; the loop over journeys is still one step",
+   "today": "its own graph; every step runs its own code; the loop over journeys is still one step",
    "inner": [
     [
      "phone ready",
@@ -905,7 +905,7 @@
    "parts": [
     {
      "who": "code",
-     "what": "phone-only task?"
+     "what": "can a phone or a browser here open what the task is for?"
     },
     {
      "who": "code",
@@ -929,7 +929,7 @@
    ],
    "goes": {
     "ok": "ready",
-    "stop": "it needs a website too, or the copy failed"
+    "stop": "it needs a client nothing here can open, or the copy failed"
    },
    "verbs": []
   },
@@ -990,6 +990,10 @@
     {
      "who": "reviewer AI",
      "what": "2 to 6 checks, exact words that must appear, the journey to walk"
+    },
+    {
+     "who": "code",
+     "what": "tell it when the task is for the website too"
     },
     {
      "who": "code",
@@ -1077,6 +1081,10 @@
     {
      "who": "code",
      "what": "did the server change? its own tests; only a failure its main does not have counts"
+    },
+    {
+     "who": "code",
+     "what": "the website is part of it? the coder must have written how to walk it"
     }
    ],
    "reads": [
@@ -1255,6 +1263,10 @@
    "does": "Uses the changed app on a real screen, like a person.",
    "parts": [
     {
+     "who": "code",
+     "what": "where: the phone, the website, or both? what the task names and what the change touched"
+    },
+    {
      "who": "phone",
      "what": "start it, build, install, sign in to the real server"
     },
@@ -1277,6 +1289,14 @@
     {
      "who": "code",
      "what": "core journeys first, this change's journey last"
+    },
+    {
+     "who": "browser",
+     "what": "the website: sign in, follow the written steps, note the words on every page"
+    },
+    {
+     "who": "code",
+     "what": "the exam's words must appear there; a page that throws an error fails"
     }
    ],
    "reads": [
@@ -1293,9 +1313,7 @@
     "ask": "a wall only a person can pass",
     "stop": "out of tries"
    },
-   "verbs": [
-    "ux-flow"
-   ]
+   "verbs": []
   },
   "verify": {
    "does": "The complete check, on exactly what will ship.",
@@ -1954,13 +1972,6 @@
    "what": "Steps still call the old commands",
    "proof": "85 commands exist; the graph itself still runs 24 of them and reads what they print. The planner runs none.",
    "build": "Move each command's work into its step, graph by graph, then delete the command."
-  },
-  {
-   "id": "web",
-   "in": "prove",
-   "what": "Website tasks are refused",
-   "proof": "BookSwap also ships a website. The graph stops on a task that names it, and the final check fails when a change touches the web folder, because no step opens a browser.",
-   "build": "Add the browser walk beside the phone walk; the command exists (`web-walk`)."
   },
   {
    "id": "play-answer",
