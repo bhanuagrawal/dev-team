@@ -9,5 +9,6 @@
   "plan_max_age_days": 7,
   "package_prefix": "agrawal.bhanu.",
   "max_resumes": 3,
+  "night_minutes": 90,
   "coder_timeout_s": 4800
 }

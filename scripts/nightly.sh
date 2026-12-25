@@ -1,7 +1,9 @@
 #!/bin/bash
-# nightly.sh — launchd entry point. Runs the AGENTIC orchestrator via
-# `opencode run --auto` (a new OpenCode session each night), operating on
-# the given project.
+# nightly.sh — launchd entry point, one app. An app whose "runner" in
+# config/schedule.json is "graph" gets one command: `devteam graph <app>
+# --unattended`, which holds the whole night (its run day, the run, production,
+# phones, alarm, mail, digest). Any other app still gets an AGENTIC orchestrator
+# session and the separate daily steps below it.
 #
 # usage: nightly.sh <ProjectName>
 set -u
@@ -48,6 +50,15 @@ DUE_RC=$?
 # not the daily steps (the weekly promotion rule would otherwise still fire).
 if [ "$DUE_RC" = "4" ]; then
   echo "=== nightly stopped: $PROJECT is retired ===" >> "$TEAM/logs/launchd.log"
+  exit 0
+fi
+# The graph asks itself whether today is the app's day, and a run that stopped
+# half way is continued on any day. Nothing here may mark the day before it.
+RUNNER="$(cd "$TEAM" && python3 -c 'import sys; from team import scheduler; print(scheduler.runner(sys.argv[1]))' "$PROJECT")"
+if [ "$RUNNER" = "graph" ]; then
+  python3 "$TEAM/cli.py" graph "$PROJECT" --unattended >> "$TEAM/logs/launchd.log" 2>&1
+  RC=$?
+  echo "=== nightly done $(date '+%F %T') graph rc=$RC ===" >> "$TEAM/logs/launchd.log"
   exit 0
 fi
 if [ "${DEVTEAM_FORCE_RUN:-0}" = "1" ] || [ "$DUE_RC" = "0" ]; then

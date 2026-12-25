@@ -2,8 +2,9 @@
 
 Loaded by: `devteam graph` · `devteam tools`.
 On trial since 2026-12-24 (owner: *"the reviewers and the coding agent should be
-different because they are biased"*, *"Start with the graph"*). The nightlies do
-not use it yet; `docs/loop.md` is still the normal run.
+different because they are biased"*, *"Start with the graph"*). An app's nightly uses it when
+`config/schedule.json` says `"runner": "graph"` for that app; the others still follow
+`docs/loop.md`.
 
 ```bash
 devteam graph <project>                        # start, or continue where it stopped
@@ -68,6 +69,13 @@ orchestrator. Its job:
 
 It never skips, repeats or reorders a step, edits code beside a run, or calls `release` or
 `promote` itself. If a step is wrong, the step is fixed in `team/graph.py`.
+
+**At night** `scripts/nightly.sh` runs one command, `devteam graph <app> --unattended`, for an
+app with `"runner": "graph"`. The run asks whether today is the app's day, and on any other day
+only the production question, the alarm and the mail are left of it. A run that stopped half way
+goes on the next night, whatever the day. After `night_minutes` (`config/graph.json`) no long
+step is started, so the next app gets its turn; a release already begun is followed to its end.
+To go back to the old night, delete that app's `runner`.
 
 With `--unattended` nobody drives. An AI that is not the coder then stands in for questions
 about the work, twice a run at most; what needs the owner ends the run as blocked.
@@ -190,9 +198,7 @@ The reviewer marks a bugfix critical; code only listens when the build is a cand
 
 ## Limits
 
-Phone tasks only: a task that also names a browser client is refused. The reviewer
-reads the diff with 20 lines around each change, not the whole project.
-Browser chores from `asks`, a first set of store pictures and a listing below the standard
-are listed as still open, not done here. Owner mail and the digest stay with the nightly.
+The reviewer reads the diff with 20 lines around each change, not the whole project. An iOS
+task is refused. Browser chores from `asks` are listed as still open, not done here.
 
 NEXT: `devteam graph <project> --stop-before release`

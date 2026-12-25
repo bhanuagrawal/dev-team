@@ -118,7 +118,7 @@ class Runs(unittest.TestCase):
                      "look_at_pictures": [[]], "publish_page": {"ok": True, "why": "published"},
                      "to_users": [{"due": False, "sent": False, "hand": False, "why": "too early"}],
                      "after_launch": [{"state": "nothing", "version": "", "note": "nothing was sent to users"}],
-                     "tidy": {"checkout": "checkout: current", "alarms": []}, "report": "report: x",
+                     "tidy": {"checkout": "checkout: current", "alarms": []}, "night_mail": "mail: none", "report": "report: x",
                      "release": [{"delivered": True, "version": "1.2", "commit": "abc"}],
                      "walk": [walked("passed")],
                      "pick": PICKED, "checkup": {"passed": False, "failed": ["core-one: no ink"], "why": ""}}
@@ -126,6 +126,7 @@ class Runs(unittest.TestCase):
         self.designs, self.news, self.chores = [{"state": "answered"}], [], []
         self.rcs, self.health = {}, {"claude-sub": "", "agy-sub": ""}
         self.coder_does, self.pushed, self.parked = [], "", 0
+        self.days, self.clock = 0, 0
         self.opens = (True, [])  # the phone, and no website
 
     def ops(self):
@@ -194,7 +195,11 @@ class Runs(unittest.TestCase):
                 return t.gone
 
             def run_due(self):
+                t.days += 1
                 return t.due
+
+            def minutes(self):
+                return t.clock
 
             def planning_due(self):
                 return t.planning
@@ -309,7 +314,7 @@ class Runs(unittest.TestCase):
     def test_a_clean_run_ships_and_no_ai_marks_its_own_work(self):
         self.assertEqual(self.go(coder="claude-sub"), 0)
         self.assertEqual(self.verbs(), [
-            "adapt", "phones_before", "health", "collect", "judge", "save-plan", "pick", "worktree",
+            "phones_before", "adapt", "health", "collect", "judge", "save-plan", "pick", "worktree",
             "gates", "walk", "walk", "verify", "release", "record",
                                         "page_gaps", "pictures", "to_users", "after_launch", "tidy", "phones_after", "report"])
         self.assertEqual({b for b, _ in self.coded}, {"claude-sub"})
@@ -360,7 +365,7 @@ class Runs(unittest.TestCase):
     def test_an_order_is_saved_and_nothing_is_built(self):
         self.answers["request"] = [{"order": {"do": "rule_add", "text": "no accounts"}}]
         self.assertEqual(self.go(request="add a rule: no accounts"), 0)
-        self.assertEqual(self.verbs(), ["adapt", "phones_before", "order", "tidy", "phones_after", "report"])
+        self.assertEqual(self.verbs(), ["phones_before", "adapt", "order", "tidy", "phones_after", "report"])
         self.assertIn("SAVED: saved it", self.out)
         self.does["order"] = graph.StepFailed("order: P9 is not a clause")
         self.assertEqual(self.go(request="change rule 9"), 4)
@@ -486,7 +491,7 @@ class Runs(unittest.TestCase):
     def test_every_ai_down_builds_nothing(self):
         self.health = {"claude-sub": "quota", "agy-sub": "quota"}
         self.assertEqual(self.go(), 5)
-        self.assertEqual((self.calls, self.coded), ([], []))
+        self.assertEqual((self.verbs(), self.coded), (["phones_before", "phones_after"], []))
 
     def test_a_block_waits_for_a_person_then_uses_the_answer(self):
         self.answers["review"] = [{"rules": SHIP["rules"], "verdict": "block", "findings": [], "note": "breaks P1"}, SHIP]
@@ -515,7 +520,7 @@ class Runs(unittest.TestCase):
             self.assertIn("next step: ask", graph.status(self.project))
         before = self.verbs()
         self.assertEqual(self.go(answer="allowed"), 0)
-        self.assertEqual(self.verbs()[len(before)], "walk", "it went on at the walk")
+        self.assertEqual(self.verbs()[len(before):][:2], ["phones_before", "walk"], "it went on at the walk")
         self.assertEqual((len(self.coded), self.verbs().count("pick")), (1, 1))
         steps = [x.split()[0] for x in graph.status(self.project).splitlines()[1:]]
         self.assertEqual(steps.count("develop"), 1, "no row is written twice")
@@ -676,7 +681,7 @@ class Runs(unittest.TestCase):
     def test_a_day_that_is_not_its_day_still_asks_about_production(self):
         self.due = ("not_due", "next run Friday")
         self.assertEqual(self.go(), 2)
-        self.assertEqual(self.verbs(), ["to_users", "after_launch", "tidy", "phones_after"])
+        self.assertEqual(self.verbs(), ["phones_before", "to_users", "after_launch", "tidy", "phones_after"])
         self.calls.clear()
         self.due = ("retired", "gone")
         self.assertEqual(self.go(), 2)
@@ -845,6 +850,40 @@ class Runs(unittest.TestCase):
         self.due = ("not_due", "its day is Friday")
         self.go(unattended=True)
         self.assertNotIn("report", self.verbs())
+
+    def test_a_quiet_night_still_mails_what_waits_for_the_owner(self):
+        self.due = ("not_due", "its day is Friday")
+        self.assertEqual(self.go(unattended=True), 2)
+        self.assertEqual(self.verbs(), ["phones_before", "to_users", "after_launch", "tidy", "phones_after",
+                                        "night_mail"])
+        self.calls.clear()
+        self.due = ("due", "by hand")
+        self.assertEqual(self.go(coder="claude-sub"), 0)
+        self.assertNotIn("night_mail", self.verbs())        # somebody drives: they read it
+
+    def test_a_night_out_of_time_starts_nothing_long_and_goes_on_the_next_night(self):
+        t = self
+
+        class Fake(self.ops()):
+            def do(self, name, *args, **kw):                # time runs out while the walk runs
+                got = super().do(name, *args, **kw)
+                if name == "walk":
+                    t.clock = 91
+                return got
+        self.ops = lambda: Fake
+        self.assertEqual(self.go(unattended=True), 5)
+        self.assertIn("tonight's time is used up before 'verify'", self.out)
+        self.assertEqual(self.verbs()[-3:], ["phones_after", "tidy", "night_mail"])
+        self.assertEqual(self.parked, 1)
+        self.calls.clear()
+        self.clock, self.days = 0, 0
+        self.assertEqual(self.go(unattended=True), 0)
+        self.assertEqual(self.verbs()[:3], ["phones_before", "verify", "release"])
+        self.assertEqual(self.days, 1)                      # finishing it counts as the app's day
+
+    def test_a_release_is_followed_to_its_end_whatever_the_time(self):
+        self.assertFalse(graph.LONG & {"release", "finish", "assets", "production", "wrapup"})
+        self.assertTrue({"think", "develop", "walk"} <= graph.LONG)
 
     def test_checkup_and_replan_happen_once(self):
         self.does["pick"] = [held("checkup"), held("rebuild"), PICKED]

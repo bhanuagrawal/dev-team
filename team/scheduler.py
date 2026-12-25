@@ -66,6 +66,14 @@ def every_days(project_name: str) -> int:
         return DEFAULT_EVERY_DAYS
 
 
+def runner(project_name: str) -> str:
+    """What the nightly starts for this app: "graph" (`devteam graph --unattended`, the whole
+    night in one command) or "session" (one AI session that follows the written procedure)."""
+    cfg = load_json(SCHEDULE_CONFIG, {}) or {}
+    own = ((cfg.get("projects") or {}).get(project_name) or {}).get("runner")
+    return "graph" if (own or cfg.get("runner")) == "graph" else "session"
+
+
 def last_run(project_name: str) -> date | None:
     raw = (load_json(LAST_RUN_PATH, {}) or {}).get(project_name)
     try:

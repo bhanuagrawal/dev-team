@@ -106,6 +106,9 @@ GROUPS: dict[str, list[str]] = {
     "launch":  ["production", "promote", "launched", "ask"],
     "close":   ["wrapup"],
 }
+# A night starts none of these once its time is used up, so the next app gets its turn. What
+# was already started is finished, and a release is always followed to its end.
+LONG = {n for group in ("new", "planner", "picker", "build", "prove") for n in GROUPS[group]} - {"ask"}
 STOP_WORDS = newapp.STOP_WORDS
 
 
@@ -178,6 +181,10 @@ class Ops(newapp.NewOps):
         self.dir.mkdir(parents=True, exist_ok=True)
         self.log_path = self.dir / "run.log"
         self.used: list[dict] = []
+        self.born = time.time()
+
+    def minutes(self) -> float:
+        return (time.time() - self.born) / 60
 
     def say(self, msg: str) -> None:
         line = f"[{datetime.now():%H:%M:%S}] {msg}"
@@ -672,7 +679,6 @@ class Steps(newapp.NewSteps):
             self.ops.do("adapt")
         except StepFailed as exc:
             return {"go": "stop", "outcome": "failed", "note": str(exc)[:300]}
-        self.ops.do("phones_before")
         note = f"coder {who['coder']}, reviewer {who['reviewer']}" + (
             "" if who["independent"] else " (same vendor: nobody else answers)")
         base = {**who, "note": note, "down": [b for b, w in health.items() if w]}
@@ -1278,6 +1284,12 @@ class Steps(newapp.NewSteps):
         return {"go": "ok", "note": note, "tries": tries,
                 "left": [note] if state in ("late", "rejected", "crash") else []}
 
+    def night_over(self) -> None:
+        """A night that stopped half way still says so: it never reaches `wrapup`."""
+        for what, name in (("not tidied up", "tidy"), ("waiting mail was not sent", "night_mail")):
+            got, bad = self._beside(what, name)
+            self.ops.say(f"  {bad or got}")
+
     def wrapup(self, s: RunState) -> dict:
         if s.get("idea") and not s.get("path"):  # no app came of it: nothing to tidy or report
             return {}
@@ -1286,6 +1298,10 @@ class Steps(newapp.NewSteps):
         left = [*(s.get("left") or []), *(got or {}).get("alarms", []), *filter(None, (bad, stuck))]
         if "NOT updated" in (got or {}).get("checkout", ""):
             left.append(got["checkout"])
+        if self.ops.unattended:
+            told, bad = self._beside("waiting mail was not sent", "night_mail")
+            self.ops.say(f"  {bad or told}")
+            left += filter(None, [bad])
         left = list(dict.fromkeys(left))
         for x in left:
             self.ops.say(f"  still open: {x}")
@@ -1586,6 +1602,8 @@ def build(ops: Ops, saver=None, stop_before: tuple[str, ...] = ()):
         fn = getattr(steps, name)
 
         def node(s: RunState) -> dict:
+            if ops.unattended and name in LONG and ops.minutes() > int(ops.cfg.get("night_minutes") or 90):
+                raise NotYet(f"tonight's time is used up before '{name}'")
             ops.say(f"▶ {name}")
             t0 = time.time()
             ops.used = []
@@ -1757,6 +1775,12 @@ def _run(project: Path, task_spec: str = "", answer: str = "", new: bool = False
             feed: Any = {"run_id": cur["run_id"], "given_spec": task_spec, "request": request,
                          "idea": idea, "at": "idea" if idea else "start", "trail": [], "left": [],
                          "decided": []}
+
+            def pause() -> None:
+                """Not the end: stop the phone this run started, and close the night."""
+                Steps(ops)._beside("emulators were not stopped", "phones_after")
+                if unattended and not cur.get("new_app"):
+                    Steps(ops).night_over()
             if resume:
                 had, ahead = inside(app, cfg)
                 if ahead == "start" and cur.get("new_app"):  # it died just before it moved in
@@ -1773,13 +1797,17 @@ def _run(project: Path, task_spec: str = "", answer: str = "", new: bool = False
                     print(f"graph: already stopped before '{stop_before}'")
                     return 0
                 ops.say(f"continuing {cur['run_id']} at {ahead or 'start'}")
+                if unattended and ahead != "start" and not cur.get("new_app"):
+                    ops.run_due()  # finishing it counts as the app's day
             save_json(current, {**cur, "status": "running", "question": ""})
             try:
+                ops.do("phones_before")  # what is on now is somebody else's and stays on
                 app.invoke(feed, cfg, durability="sync")
             except ToolDown as exc:
                 s, _ = inside(app, cfg)
                 where = ops.park(s) if s.get("worktree") else ""
                 save_json(current, {**cur, "status": "tool_down", "question": ""})
+                pause()
                 ops.say(("STOPPED: " if isinstance(exc, NotYet) else "STOPPED, a tool is down: ") + str(exc)
                         + (f"\n  work so far: {where}" if where else "")
                         + f"\n  continue from this step: devteam graph {project.name}")
@@ -1795,6 +1823,7 @@ def _run(project: Path, task_spec: str = "", answer: str = "", new: bool = False
                 question = asks[0]["question"] if asks else ""
                 save_json(current, {**cur, "status": "waiting" if asks else "stopped",
                                     "question": question})
+                pause()
                 ops.say((f"QUESTION FOR THE ORCHESTRATOR: {question}\n  devteam graph {project.name} "
                          "--answer \"<answer, or stop>\"" if asks else
                          f"stopped before '{ahead}' as asked; the next "

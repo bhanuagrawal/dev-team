@@ -235,6 +235,10 @@ they fill, never as a value.
 
 ## Watching a nightly run — one session per app, and the way back to OpenCode
 
+An app with `"runner": "graph"` in `config/schedule.json` has no session to watch: its night is
+`devteam graph <App> --unattended`, and `devteam graph <App> --status` shows every step
+(`docs/graph.md`). The rest of this section is for the other apps.
+
 The six nightly runs (launchd `com.devteam.nightly.<app>` → `scripts/nightly.sh
 <App>`) pick their host from **one** variable, `LLM_BACKEND`, published by
 agentconfig (`~/agentconfig/select.json` → `python3 ~/agentconfig/llmctl.py render`):

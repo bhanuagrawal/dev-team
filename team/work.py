@@ -299,6 +299,15 @@ def report(project: Path, run_id: str, title: str, text: str, mailed: bool) -> s
         return f"report: {page} (not mailed: {str(exc)[:160]})"
 
 
+def night_mail(project: Path) -> str:
+    """The night's last word: decisions still waiting for the owner, and once a week the page
+    about every app (whichever app's night comes first sends it)."""
+    from . import digest
+    from .report import projects
+    waiting, week = mail_waiting(project), digest.send(projects())
+    return f"mail: {waiting.get('status')}; weekly page: {week.get('status')}"
+
+
 def ask_owner(project: Path, title: str, question: str, why: str) -> str:
     """Put one question in the owner's inbox and send it. Returns what happened."""
     from . import mail

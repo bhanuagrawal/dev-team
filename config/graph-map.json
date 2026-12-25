@@ -619,6 +619,10 @@
    "parts": [
     {
      "who": "code",
+     "what": "note which emulators are already open; they stay open"
+    },
+    {
+     "who": "code",
      "what": "is the app retired?"
     },
     {
@@ -654,10 +658,6 @@
     {
      "who": "code",
      "what": "repair old settings and dead links in the plan"
-    },
-    {
-     "who": "code",
-     "what": "note which emulators are already open"
     }
    ],
    "reads": [
@@ -1901,6 +1901,10 @@
     },
     {
      "who": "code",
+     "what": "at night: mail the decisions that wait for you, and once a week the page about every app"
+    },
+    {
+     "who": "code",
      "what": "write the report: handover, open points, decisions, the way; mail it"
     }
    ],
@@ -2026,9 +2030,9 @@
   {
    "id": "night",
    "in": "begin",
-   "what": "The nightly run does not use the graph",
-   "proof": "scripts/nightly.sh still starts one AI session that follows a long written page. Coder and reviewer are the same AI there.",
-   "build": "Start `devteam graph <app> --unattended` from the nightly script, one app first."
+   "what": "The nights of the other apps do not use the graph yet",
+   "proof": "ZenListKMP's night is `devteam graph <app> --unattended`. The others still start one AI session that follows a long written page; coder and reviewer are the same AI there.",
+   "build": "After a few good ZenList nights give each app `\"runner\": \"graph\"` in config/schedule.json, then delete the session half of scripts/nightly.sh."
   },
   {
    "id": "commands",
