@@ -202,13 +202,15 @@
   {
    "id": "store",
    "title": "Store page",
-   "kind": "chain",
-   "why": "Draw, compare, check, upload, read back. No choices inside.",
+   "kind": "graph",
+   "why": "Written once, then only redrawn. The first pictures are looked at before they go up.",
    "steps": [
     "assets",
+    "page",
+    "look_over",
     "publish"
    ],
-   "today": "its own small graph"
+   "today": "its own graph; every step runs its own code"
   },
   {
    "id": "launch",
@@ -217,9 +219,11 @@
    "why": "It lasts days, not minutes: send, wait for Google, watch the first users. It must wake by itself every day.",
    "steps": [
     "production",
-    "promote"
+    "promote",
+    "launched",
+    "ask"
    ],
-   "today": "its own graph, but only the sending is built",
+   "today": "its own graph; every step runs its own code. It wakes on every run of the app",
    "inner": [
     [
      "may it go?",
@@ -264,7 +268,7 @@
    "steps": [
     "wrapup"
    ],
-   "today": "its own small graph"
+   "today": "its own small graph; it runs its own code"
   },
   {
    "id": "new",
@@ -1421,7 +1425,8 @@
     "pick": "somebody is here: take the task",
     "stop": "stop",
     "market": "the browser work was done, or left for later",
-    "deploy": "the database change was applied, or what went wrong"
+    "deploy": "the database change was applied, or what went wrong",
+    "launched": "back to the launch"
    },
    "verbs": []
   },
@@ -1460,11 +1465,15 @@
    "verbs": []
   },
   "assets": {
-   "does": "Do the Play pictures still match the app?",
+   "does": "Is the Play page written, and do its pictures still match the app?",
    "parts": [
     {
      "who": "code",
-     "what": "draw the framed screens again"
+     "what": "is the page written? words, screens, order"
+    },
+    {
+     "who": "code",
+     "what": "draw the framed screens again from what testers have"
     },
     {
      "who": "code",
@@ -1480,11 +1489,11 @@
    ],
    "goes": {
     "due": "yes",
-    "not_due": "no, or a first set is needed: listed"
+    "unwritten": "no page yet: write it",
+    "first": "first pictures ever: look at them",
+    "not_due": "no"
    },
-   "verbs": [
-    "storefront-scenes"
-   ]
+   "verbs": []
   },
   "publish": {
    "does": "Updates the Play page.",
@@ -1508,9 +1517,7 @@
    "goes": {
     "ok": "always goes on; a refusal is listed"
    },
-   "verbs": [
-    "store-publish"
-   ]
+   "verbs": []
   },
   "production": {
    "does": "Should users get a new version?",
@@ -1538,9 +1545,7 @@
     "due": "yes",
     "not_due": "no candidate, too early, or not proven"
    },
-   "verbs": [
-    "autopromote"
-   ]
+   "verbs": []
   },
   "promote": {
    "does": "Sends it to users.",
@@ -1564,20 +1569,18 @@
    "goes": {
     "ok": "always goes on"
    },
-   "verbs": [
-    "autopromote"
-   ]
+   "verbs": []
   },
   "wrapup": {
    "does": "Leaves everything tidy.",
    "parts": [
     {
      "who": "code",
-     "what": "is the app silent, starved or failing again and again? open an issue"
+     "what": "bring your copy of the code up to date"
     },
     {
      "who": "code",
-     "what": "bring your copy of the code up to date"
+     "what": "is the app silent, starved or failing again and again? open an issue"
     },
     {
      "who": "code",
@@ -1585,7 +1588,7 @@
     },
     {
      "who": "code",
-     "what": "list what is still open"
+     "what": "write the report: handover, open points, decisions, the way; mail it"
     }
    ],
    "reads": [
@@ -1593,13 +1596,96 @@
     "run"
    ],
    "writes": [
-    "code"
+    "code",
+    "outside"
    ],
    "goes": {},
-   "verbs": [
-    "alarm",
-    "emulators"
-   ]
+   "verbs": []
+  },
+  "page": {
+   "does": "Writes the first Play page.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "choose 4 to 6 screens, write the words"
+    },
+    {
+     "who": "code",
+     "what": "render every screen; refuse missing, equal or unreadable ones, up to 3 times"
+    },
+    {
+     "who": "reviewer AI",
+     "what": "choose the order, leave weak ones out"
+    },
+    {
+     "who": "code",
+     "what": "only the page's three files go to main"
+    }
+   ],
+   "reads": [
+    "code",
+    "rules"
+   ],
+   "writes": [
+    "store"
+   ],
+   "goes": {
+    "ok": "written: draw the pictures",
+    "stop": "not right yet: kept on a branch and listed"
+   },
+   "verbs": []
+  },
+  "look_over": {
+   "does": "Looks at the first pictures before anybody else does.",
+   "parts": [
+    {
+     "who": "AI that can see",
+     "what": "one look per picture: cut text, broken screen, price, false promise"
+    }
+   ],
+   "reads": [
+    "store"
+   ],
+   "writes": [],
+   "goes": {
+    "ok": "all may go up",
+    "stop": "refused: listed"
+   },
+   "verbs": []
+  },
+  "launched": {
+   "does": "What became of the last build sent to users?",
+   "parts": [
+    {
+     "who": "code",
+     "what": "read the live version from the public Play page"
+    },
+    {
+     "who": "code",
+     "what": "not there after 3 days? ask the orchestrator to look in Play Console"
+    },
+    {
+     "who": "code",
+     "what": "live: watch crashes and freezes for 3 days"
+    },
+    {
+     "who": "code",
+     "what": "write the answer down, never ask twice"
+    }
+   ],
+   "reads": [
+    "plan",
+    "outside"
+   ],
+   "writes": [
+    "plan"
+   ],
+   "goes": {
+    "ok": "live and well, still waiting, or nothing to follow",
+    "ask": "late: somebody with a browser looks",
+    "again": "rejected or crashing, and no plan knows it: one more run now"
+   },
+   "verbs": []
   }
  },
  "new_steps": {
@@ -1966,34 +2052,6 @@
    "what": "Steps still call the old commands",
    "proof": "85 commands exist; the graph itself still runs 24 of them and reads what they print. The planner runs none.",
    "build": "Move each command's work into its step, graph by graph, then delete the command."
-  },
-  {
-   "id": "play-answer",
-   "in": "launch",
-   "what": "Nobody reads Google's answer",
-   "proof": "No step asks Play whether it accepted a build. BookSwap's note still says 'in review' after 34 days.",
-   "build": "A daily read of Play Console by the orchestrator's browser."
-  },
-  {
-   "id": "watch",
-   "in": "launch",
-   "what": "Nobody watches after a launch",
-   "proof": "Once users have a version, its crashes are only seen at the next plan.",
-   "build": "Compare crash rate for 3 days; a rise becomes the first task."
-  },
-  {
-   "id": "store-first",
-   "in": "store",
-   "what": "A new app gets no store page",
-   "proof": "Icon, pictures, text and Play's questionnaires are not a step anywhere. A first set of pictures is only listed.",
-   "build": "A first-listing chain at the end of the new-app graph."
-  },
-  {
-   "id": "report",
-   "in": "close",
-   "what": "The report stays in a log file",
-   "proof": "What to test, the links and the open questions are printed into run.log. Mail to you is sent only by the nightly script.",
-   "build": "Print the handover at the end and send the mail from the graph."
   }
  ],
  "commands": {

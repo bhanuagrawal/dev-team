@@ -28,7 +28,7 @@ from typing import Any
 
 from .pngcmp import decode_png
 
-TEMPLATE_VERSION = 1
+TEMPLATE_VERSION = 2
 W, H = 1080, 1920
 COMPOSITION = "template"
 HEADLINE_MAX_WORDS, HEADLINE_MAX_CHARS, SUB_MAX_CHARS = 6, 34, 70
@@ -189,9 +189,11 @@ def render_html(scene: dict[str, Any], rank: int, img_uri: str,
             f'style="width:{int(sw * k)}px;margin:{-int(fy * sh * k)}px 0 0 '
             f'{-int(fx * sw * k)}px"></div>')
     elif layout == "hero":
-        body = device(860, 640)
+        top = 640
+        body = device(860, top)
     else:
-        body = device(800, 600)
+        top = 600
+        body = device(800, top)
     return f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
 {face}
@@ -212,6 +214,13 @@ p{{font-size:44px;line-height:1.3;font-weight:500;margin-top:30px;opacity:.86;te
 </style></head><body>
 <header><h1>{_headline(head, str(scene.get('highlight') or ''))}</h1><p>{escape(str(scene.get('sub') or ''))}</p></header>
 {body}
+<script>/* a long title gets smaller until the words end above the phone */
+const h = document.querySelector('h1'), box = document.querySelector('header');
+let size = {size};
+const fit = () => {{ while (box.getBoundingClientRect().bottom > {min(top, 700) - 28} && size > 64)
+  h.style.fontSize = (size -= 4) + 'px'; }};
+fit(); document.fonts.ready.then(fit);
+</script>
 </body></html>"""
 
 
@@ -244,8 +253,8 @@ def publish_due(registry: dict[str, Any], now: datetime | None = None) -> tuple[
     if not block.get("screens"):
         return False, "no template frames drawn"
     if not published:
-        # A new look is the owner's to approve; every refresh after it is routine.
-        return False, "first set from this template: show the owner, then publish"
+        # Somebody has to look at a new look; every refresh after it is routine.
+        return False, "first set from this template: it is looked at before it goes up"
     if published.get("art_sha") == block.get("art_sha") and all(
             changed_share((published.get("screens") or {}).get(k, ""), v) < CHANGED_SHARE
             for k, v in block["screens"].items()):

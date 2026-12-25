@@ -157,6 +157,92 @@ def record(project: Path, result: str, spec: str, note: str, version: str = "", 
     return page.read_text() if version and page.is_file() else ""
 
 
+# -- the store page and the launch
+
+def page_gaps(project: Path) -> list[str]:
+    from . import store_page
+    return store_page.gaps(project)
+
+
+def page_start(project: Path) -> str:
+    from . import store_page
+    return str(store_page.start(project, RunLog(project, "store-page-" + today())))
+
+
+def page_check(project: Path, tree: str) -> list[str]:
+    from . import store_page
+    return store_page.check(project, Path(tree), RunLog(project, "store-page-" + today()))
+
+
+def page_land(project: Path, tree: str, order: dict | None) -> str:
+    from . import store_page
+    return store_page.land(project, Path(tree), order, RunLog(project, "store-page-" + today()))
+
+
+def pictures(project: Path) -> dict:
+    from . import store_page
+    return store_page.refresh(project, RunLog(project, "store-page-" + today()))
+
+
+def look_at_pictures(project: Path) -> list[str]:
+    from . import store_page
+    return store_page.look(project)
+
+
+def publish_page(project: Path) -> dict:
+    from . import store_page
+    return store_page.publish(project, RunLog(project, "store-page-" + today()))
+
+
+def to_users(project: Path, send: bool = False) -> dict:
+    """The owner's recorded rules for production. Without `send` it only says what they decide."""
+    from . import autopromote
+    got = autopromote.run(project, yes=send, log=RunLog(project, "launch-" + today()))
+    due = got.get("status") == "DRY-RUN"
+    sent = send and got.get("status") not in ("not-provisioned", "nothing-to-promote", "already-promoted",
+                                              "held", "refused", "ERROR", "DRY-RUN")
+    why = got.get("error") or f"v{got.get('version')} {'sent to users' if sent else 'may go to users'}"
+    if got.get("status") == "not-provisioned":  # the weekly rule is what decides then
+        why = str(why).split("weekly rule: ", 1)[-1].split("; critical fix: ")[0]
+    if sent and got.get("review_pending"):
+        why += "; Play holds the review: send it in Play Console, Publishing overview"
+    elif sent and got.get("managed_publishing"):
+        why += "; managed publishing is on: press Publish in Play Console"
+    return {"due": due, "sent": sent, "why": str(why), "status": str(got.get("status") or ""),
+            "hand": bool(sent and (got.get("review_pending") or got.get("managed_publishing")))}
+
+
+def after_launch(project: Path, told: str = "") -> dict:
+    from . import launch
+    return launch.told(project, told) if told else launch.check(project)
+
+
+# -- close
+
+def tidy(project: Path) -> dict:
+    """The owner's checkout catches up; a silent, starved or failing app opens an issue."""
+    from . import alarm, checkout
+    said: list[str] = []
+    moved = checkout.sync(project)
+    bad = alarm.check(project, said.append)
+    return {"checkout": moved, "alarms": [x.split("ALARM:", 1)[1].strip() for x in said if "ALARM:" in x] if bad else []}
+
+
+def report(project: Path, run_id: str, title: str, text: str, mailed: bool) -> str:
+    """Keep the run's report beside its log and mail it to the owner. Returns what happened."""
+    from . import mail
+    page = pipeline_dir(project) / "runs" / f"{today()}-report-{run_id}.md"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text(text + "\n")
+    if not mailed:
+        return f"report: {page}"
+    try:
+        got = mail.send(mail.load_config(), title, text)
+        return f"report: {page} (mail: {got.get('status')})"
+    except Exception as exc:  # a report that could not be mailed is still written
+        return f"report: {page} (not mailed: {str(exc)[:160]})"
+
+
 def ask_owner(project: Path, title: str, question: str, why: str) -> str:
     """Put one question in the owner's inbox and send it. Returns what happened."""
     from . import mail

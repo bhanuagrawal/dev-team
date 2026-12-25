@@ -112,6 +112,10 @@ The release-candidate call belongs to the coder, who made the change (owner,
 2026-10-24). A yes is held back only by an objection from somebody else: no `ship`, a
 finding above low, a review by the coder's own vendor, or a change nobody saw on a phone.
 
+After the build, `team/store_page.py` and `team/launch.py` do the work, and `wrapup` leaves the
+report in `.pipeline/runs/<date>-report-<run>.md` and mails it: the handover, what is still open,
+what was decided for the owner, and the way the run went.
+
 ## The yes/no decisions (code asks; the rule is recorded)
 
 | question | yes when | then |
@@ -134,8 +138,11 @@ finding above low, a review by the coder's own vendor, or a change nobody saw on
 | obeys: does the change keep every rule? | the reviewer judged each clause by name and none is broken | go on; no: back to the coder with the rule |
 | moved: did main change meanwhile? | main gained commits since the task began | rebase, then the walk |
 | release: repair the delivery? | pushed, the build went red, and it is not a bill | plan again, at most twice |
-| assets: update the Play pictures? | a build shipped and `storefront-scenes --refresh` says due | `store-publish` |
-| production: promote? | a release candidate exists and production is over 7 days old, the fix is marked critical, or the app is armed | `autopromote --run --yes` |
+| assets: update the Play pictures? | a build shipped and a drawn picture visibly changed, at most every 30 days | upload, then read back |
+| assets: was the page ever written? | main lacks the scenes, the direction or the order. Yes: go on | no: the coder writes it, code renders every screen, the reviewer orders them; once per run |
+| look over: may the first pictures go up? | an AI that can see refuses none | upload; no: listed, with the reason |
+| production: promote? | a release candidate exists and production is over 7 days old, the fix is marked critical, or the app is armed | `team/autopromote.py` sends it |
+| launched: is it live, and well? | the public Play page shows the version; then 3 days without a crash alarm | written down once. Not live after 3 days: asks the orchestrator to look in Play Console. Rejected or crashing, and no plan knows it: one more run at once |
 
 The 7-day plan age is `plan_max_age_days` in `config/graph.json`. The usage rule (too few
 weekly users: no new milestone, ask the owner) is held by the plan gate itself.

@@ -260,6 +260,15 @@ def design_gaps(app: Path) -> list[str]:
 # ----------------------------------------------------------------- the steps --
 
 class NewSteps(Steps):
+
+    def _side(self, *argv: str, **kw) -> tuple[int, str]:
+        """A verb beside the task: if it breaks, the run says so and goes on."""
+        try:
+            rc, _, out = self.ops.cli(*argv, **kw)
+            return rc, out
+        except ToolDown as exc:
+            return 1, str(exc)
+
     ops: NewOps
 
     def _until(self, s: RunState, name: str, cwd: Path, prompt: str, minutes: int, gaps) -> None:

@@ -113,6 +113,12 @@ class Runs(unittest.TestCase):
         self.does = {"health": [well], "admit": {"ok": True}, "order": "saved it",
                      "worktree": {"tree": str(self.tree), "base": self.base, "server": {}},
                      "gates": [[]], "verify": [[]], "deploy": {"live": "rev-2 is live"}, "record": "HANDOVER", "ask_owner": "sent",
+                     "page_gaps": [[]], "page_start": str(self.tree), "page_check": [[]], "page_land": "main @ abc",
+                     "pictures": [{"due": False, "first": False, "why": "Play already shows these frames"}],
+                     "look_at_pictures": [[]], "publish_page": {"ok": True, "why": "published"},
+                     "to_users": [{"due": False, "sent": False, "hand": False, "why": "too early"}],
+                     "after_launch": [{"state": "nothing", "version": "", "note": "nothing was sent to users"}],
+                     "tidy": {"checkout": "checkout: current", "alarms": []}, "report": "report: x",
                      "release": [{"delivered": True, "version": "1.2", "commit": "abc"}],
                      "walk": [walked("passed")],
                      "pick": PICKED, "checkup": {"passed": False, "failed": ["core-one: no ink"], "why": ""}}
@@ -148,7 +154,8 @@ class Runs(unittest.TestCase):
                     return "{}"
                 kind = "review" if "You are reviewing" in prompt else \
                     "request" if "The owner of an app asked" in prompt else \
-                    "decide" if "You run an app team" in prompt else "acceptance"
+                    "decide" if "You run an app team" in prompt else \
+                    "order" if "marketing lead" in prompt else "acceptance"
                 t.asked.append((kind, backend, prompt))
                 queue = t.answers[kind]
                 a = queue.pop(0) if len(queue) > 1 else queue[0]
@@ -304,7 +311,7 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.verbs(), [
             "adapt", "phones_before", "health", "collect", "judge", "save-plan", "pick", "worktree",
             "gates", "walk", "walk", "verify", "release", "record",
-                                        "storefront-scenes", "autopromote", "alarm", "phones_after"])
+                                        "page_gaps", "pictures", "to_users", "after_launch", "tidy", "phones_after", "report"])
         self.assertEqual({b for b, _ in self.coded}, {"claude-sub"})
         self.assertEqual({b for _, b, _ in self.asked}, {"agy-sub"})
         walks = [c for c in self.calls if c[0] == "walk"]
@@ -353,7 +360,7 @@ class Runs(unittest.TestCase):
     def test_an_order_is_saved_and_nothing_is_built(self):
         self.answers["request"] = [{"order": {"do": "rule_add", "text": "no accounts"}}]
         self.assertEqual(self.go(request="add a rule: no accounts"), 0)
-        self.assertEqual(self.verbs(), ["adapt", "phones_before", "order", "alarm", "phones_after"])
+        self.assertEqual(self.verbs(), ["adapt", "phones_before", "order", "tidy", "phones_after", "report"])
         self.assertIn("SAVED: saved it", self.out)
         self.does["order"] = graph.StepFailed("order: P9 is not a clause")
         self.assertEqual(self.go(request="change rule 9"), 4)
@@ -669,11 +676,11 @@ class Runs(unittest.TestCase):
     def test_a_day_that_is_not_its_day_still_asks_about_production(self):
         self.due = ("not_due", "next run Friday")
         self.assertEqual(self.go(), 2)
-        self.assertEqual(self.verbs(), ["autopromote", "alarm", "phones_after"])
+        self.assertEqual(self.verbs(), ["to_users", "after_launch", "tidy", "phones_after"])
         self.calls.clear()
         self.due = ("retired", "gone")
         self.assertEqual(self.go(), 2)
-        self.assertNotIn("autopromote", self.verbs())
+        self.assertNotIn("to_users", self.verbs())
 
     def test_side_jobs_run_only_when_there_is_something_to_do(self):
         self.assertEqual(self.go(), 0)
@@ -771,25 +778,73 @@ class Runs(unittest.TestCase):
 
     def test_research_store_and_production_run_only_when_due(self):
         self.assertEqual(self.go(), 0)
-        for verb in ("competition", "store-publish"):
+        for verb in ("competition", "publish_page"):
             self.assertNotIn(verb, self.verbs())
-        sent = [c[1] for c in self.calls if c[0] == "autopromote"]
-        self.assertTrue(sent and not any("--yes" in a for a in sent))
+        self.assertEqual([c[1] for c in self.calls if c[0] == "to_users"], [()])
 
     def test_research_store_and_production_when_due(self):
         self.market = True
-        self.says = {"storefront-scenes": "  PLAY UPLOAD DUE: a new frame",
-                     "autopromote": "AUTOPROMOTE: dry run — v1.2 would go to production"}
+        self.does["pictures"] = [{"due": True, "first": False, "why": "a new frame"}]
+        self.does["to_users"] = [{"due": True, "sent": False, "hand": False, "why": "v1.2 may go"},
+                                 {"due": False, "sent": True, "hand": False, "why": "v1.2 sent to users"}]
         self.assertEqual(self.go(), 0)
         v = self.verbs()
         self.assertLess(v.index("competition"), v.index("collect"))
-        self.assertLess(v.index("record"), v.index("store-publish"))
-        self.assertTrue(any("--yes" in c[1] for c in self.calls if c[0] == "autopromote"))
+        self.assertLess(v.index("record"), v.index("publish_page"))
+        self.assertEqual([c[1] for c in self.calls if c[0] == "to_users"], [(), (True,)])
 
     def test_a_failed_store_step_does_not_fail_the_release(self):
-        self.rcs = {"storefront-scenes": [1]}
+        self.does["pictures"] = [graph.StepFailed("no Gradle")]
         self.assertEqual(self.go(), 0)
         self.assertIn("still open", self.out)
+
+    def test_the_first_store_page_is_written_ordered_and_looked_at(self):
+        scenes = [{"id": f"s{i}", "headline": f"H{i}", "composable": "A()"} for i in range(4)]
+        (self.tree / "docs/storefront.json").write_text(json.dumps({"scenes": scenes}))
+        (self.project / ".pipeline/profile.json").write_text("{}")
+        self.answers["order"] = [{"order": ["s2", "s0", "s1", "s3"], "rejected": []}]
+        self.does |= {"page_gaps": [["no docs/storefront.json"], []], "page_check": [["s1: no headline"], []],
+                      "pictures": [{"due": False, "first": True, "why": "first set"}]}
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.chores.count("page"), 2)  # corrected once
+        order = next(c[1][1] for c in self.calls if c[0] == "page_land")
+        self.assertEqual(order["order"], ["s2", "s0", "s1", "s3"])
+        self.assertLess(self.verbs().index("look_at_pictures"), self.verbs().index("publish_page"))
+        self.calls.clear()
+        self.does |= {"page_gaps": [[]], "look_at_pictures": [["01.png: text cut off"]]}
+        self.assertEqual(self.go(), 0)
+        self.assertNotIn("publish_page", self.verbs())
+        self.assertIn("text cut off", self.out)
+
+    def test_a_crash_after_launch_starts_one_more_run(self):
+        self.does["after_launch"] = [{"state": "crash", "version": "1.1", "note": "v1.1 crashes"}]
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.verbs().count("release"), 2)
+        self.assertEqual(self.verbs().count("after_launch"), 2)
+
+    def test_a_late_launch_asks_whoever_has_a_browser(self):
+        late = {"state": "late", "version": "1.1", "note": "v1.1 was sent 4 days ago"}
+        self.does["after_launch"] = [late, {**late, "state": "waiting"}]
+        self.assertEqual(self.go(), 3)
+        self.assertEqual(self.go(answer="stop"), 0)  # the release stands, nothing is recorded again
+        self.assertEqual(self.verbs().count("record"), 1)
+        self.assertEqual([c[1] for c in self.calls if c[0] == "after_launch"], [("",), ("stop",)])
+        self.calls.clear()
+        self.does["after_launch"] = [late]
+        self.assertEqual(self.go(unattended=True), 0)
+        self.assertIn("still open: v1.1 was sent", self.out)
+
+    def test_the_run_ends_with_one_report(self):
+        self.assertEqual(self.go(), 0)
+        sent = [c[1] for c in self.calls if c[0] == "report"]
+        self.assertEqual(len(sent), 1)
+        for words in ("shipped v1.2", "HANDOVER", "THE WAY", "release: v1.2"):
+            self.assertIn(words, sent[0][2])
+        self.assertTrue(sent[0][3])
+        self.calls.clear()
+        self.due = ("not_due", "its day is Friday")
+        self.go(unattended=True)
+        self.assertNotIn("report", self.verbs())
 
     def test_checkup_and_replan_happen_once(self):
         self.does["pick"] = [held("checkup"), held("rebuild"), PICKED]

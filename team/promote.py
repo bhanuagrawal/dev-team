@@ -146,6 +146,17 @@ def release_version(name: str) -> str:
     return (m.group(1) if m else s).strip().lstrip("v")
 
 
+def store_page(package: str, project: Path) -> tuple[str, str]:
+    """(the public store page as a visitor gets it now, why not). Never cached."""
+    if not package:
+        return "", "no package declared"
+    r = run(["curl", "-s", "-L", "-A", _STORE_UA,
+             f"{STORE_URL}?id={package}&hl=en&gl=US"], project, timeout=60)
+    if r.returncode != 0 or not r.stdout:
+        return "", f"store page unreachable (curl rc={r.returncode})"
+    return r.stdout, ""
+
+
 def store_updated_on(package: str, project: Path) -> tuple[str, str]:
     """When the STORE last changed, read live from the public listing.
 
@@ -154,13 +165,9 @@ def store_updated_on(package: str, project: Path) -> tuple[str, str]:
     the listing's own 'Updated on' line. It is fetched on every call: no ledger,
     no snapshot, no cache — the same page a user sees decides.
     """
-    if not package:
-        return "", "no package declared"
-    r = run(["curl", "-s", "-L", "-A", _STORE_UA,
-             f"{STORE_URL}?id={package}&hl=en&gl=US"], project, timeout=60)
-    body = r.stdout or ""
-    if r.returncode != 0 or not body:
-        return "", f"store page unreachable (curl rc={r.returncode})"
+    body, why = store_page(package, project)
+    if not body:
+        return "", why
     m = re.search(r"Updated on</div>\s*<div[^>]*>\s*"
                   r"([A-Z][a-z]{2,8} \d{1,2}, \d{4})", body)
     if not m:

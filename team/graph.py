@@ -72,12 +72,15 @@ EDGES: dict[str, dict[str, str]] = {
     "verify":     {"ok": "release", "fix": "develop", "stop": "finish"},
     "release":    {"ok": "finish", "verify": "verify", "stop": "finish"},
     "ask":        {"develop": "develop", "deploy": "deploy", "walk": "walk", "pick": "pick",
-                   "market": "market",                    "stop": "finish"},
+                   "market": "market", "launched": "launched", "stop": "finish"},
     "finish":     {"shipped": "assets", "again": "data", "other": "production"},
-    "assets":     {"due": "publish", "not_due": "production"},
+    "assets":     {"due": "publish", "unwritten": "page", "first": "look_over", "not_due": "production"},
+    "page":       {"ok": "assets", "stop": "production"},
+    "look_over":  {"ok": "publish", "stop": "production"},
     "publish":    {"ok": "production"},
-    "production": {"due": "promote", "not_due": "wrapup"},
-    "promote":    {"ok": "wrapup"},
+    "production": {"due": "promote", "not_due": "launched"},
+    "promote":    {"ok": "launched"},
+    "launched":   {"ok": "wrapup", "ask": "ask", "again": "preflight"},
 }
 STEPS = [*EDGES, "wrapup"]
 
@@ -96,8 +99,8 @@ GROUPS: dict[str, list[str]] = {
                 "obeys", "live", "deploy", "ask"],
     "prove":   ["moved", "rebase", "walk", "verify", "ask"],
     "deliver": ["release", "finish"],
-    "store":   ["assets", "publish"],
-    "launch":  ["production", "promote"],
+    "store":   ["assets", "page", "look_over", "publish"],
+    "launch":  ["production", "promote", "launched", "ask"],
     "close":   ["wrapup"],
 }
 STOP_WORDS = ("stop", "no", "cancel", "block")
@@ -659,16 +662,6 @@ class Steps:
             else [s["coder"], s["reviewer"]]
         return next((b for b in [*order, *can_see] if b in can_see), s["coder"])
 
-    def _side(self, *argv: str, **kw) -> tuple[int, str]:
-        """A verb beside the task: if it breaks, the run says so and goes on."""
-        try:
-            rc, _, out = self.ops.cli(*argv, **kw)
-            return rc, out
-        except ToolDown as exc:
-            return 1, str(exc)
-
-    # -- steps
-
     def start(self, s: RunState) -> dict:
         go, why = ("due", "you asked for it") if not self.ops.retired() and (
             s.get("given_spec") or s.get("request")) else self.ops.run_due()
@@ -1169,7 +1162,7 @@ class Steps:
         else:
             from langgraph.types import interrupt
             answer = str(interrupt(s["ask"])).strip()
-            if answer.lower() in STOP_WORDS:
+            if answer.lower() in STOP_WORDS and back != "launched":  # nothing is left to stop
                 return {"go": "stop", "outcome": "blocked", "note": question[:500]}
         return {"go": back, "supervised": back == "pick", "tries": tries,
                 "decided": [answer[:600]], "note": f"decided: {answer[:260]}",
@@ -1192,11 +1185,8 @@ class Steps:
         loops = (s.get("tries") or {}).get("again", 0)
         if outcome == "failed" and s.get("undelivered") and not s.get("given_spec") and loops < 2:
             # Self-healing delivery (owner, 2026-10-16): plan, pick and build the repair.
-            return {"go": "again", "note": f"not delivered, repair loop {loops + 1} of 2",
-                    "tries": {"again": loops + 1}, "outcome": "", "undelivered": False,
-                    "worktree": "", "spec": "", "task_id": "", "version": "", "commit": "",
-                    "acceptance": {}, "verdict": {}, "findings": [], "feedback": [],
-                    "noticed": [], "candidate": {}, "dispute": "", "server": {}}
+            return {**AFRESH, "go": "again", "note": f"not delivered, repair loop {loops + 1} of 2",
+                    "tries": {"again": loops + 1}}
         return {"go": "shipped" if outcome == "shipped" else "other", "outcome": outcome, "server": {},
                 "handover": handover,
                 "left": [f"unfinished server work is on {kept}"] if kept else [],
@@ -1205,41 +1195,155 @@ class Steps:
     # -- after the build: each question has a recorded rule, and code asks it.
     # A failure here never turns a shipped build into a failed one; it is listed.
 
+    def _beside(self, what: str, name: str, *args, **kw) -> tuple[Any, str]:
+        """(what the job returned, ""), or (None, why): work beside the task never fails it."""
+        try:
+            return self.ops.do(name, *args, **kw), ""
+        except (ToolDown, StepFailed) as exc:
+            return None, f"{what}: {str(exc)[-300:]}"
+
     def assets(self, s: RunState) -> dict:
-        rc, out = self._side("storefront-scenes", self.ops.project.name, "--refresh")
-        said = re.search(r"PLAY UPLOAD (DUE|NOT DUE): (.*)", out)
-        if rc or not said:
-            note = "store pictures could not be checked: " + out.strip()[-200:]
-            return {"go": "not_due", "note": note, "left": [note]}
-        return {"go": "due" if said[1] == "DUE" else "not_due", "note": said[2][:200],
-                "left": ["store pictures: " + said[2]] if said[2].startswith("first set") else []}
+        lacks, bad = self._beside("the store page could not be read", "page_gaps")
+        if lacks and not (s.get("tries") or {}).get("page"):
+            return {"go": "unwritten", "note": "; ".join(lacks)[:200]}
+        if bad or lacks:
+            note = bad or "the store page is still not written: " + "; ".join(lacks)
+            return {"go": "not_due", "note": note[:300], "left": [note[:300]]}
+        got, bad = self._beside("store pictures could not be drawn", "pictures", limit=2400)
+        if bad:
+            return {"go": "not_due", "note": bad, "left": [bad]}
+        return {"go": "due" if got["due"] else "first" if got["first"] else "not_due", "note": got["why"][:200]}
+
+    def page(self, s: RunState) -> dict:
+        """The first store page: the coder writes it, code renders every screen it names, and
+        an AI that did not write it chooses the order and what is left out."""
+        tries = {**(s.get("tries") or {}), "page": 1}
+        tree, bad = self._beside("the store page could not be started", "page_start")
+        if bad:
+            return {"go": "stop", "note": bad, "left": [bad], "tries": tries}
+        spec, wrong, session = Path(tree) / "docs/storefront.json", ["not written yet"], ""
+        for _ in range(3):
+            session = self.ops.session(s["coder"], Path(tree), "page", page_prompt(
+                Path(tree), self.ops.law(), wrong if session else []), self.ops.dir / "page.json", 40, resume=session)
+            wrong, bad = self._beside("the store page could not be checked", "page_check", tree, limit=1500)
+            wrong = [bad] if bad else wrong
+            if not wrong:
+                break
+        order = None
+        if not wrong:
+            from . import storefront_review as sr
+            words = json.loads(spec.read_text())
+            order, who = self._judge(s, sr.build_prompt(self.ops.project, words), lambda text: sr.normalize_review(
+                words, agents.extract_json(text), source="graph"))
+        where, bad = self._beside("the store page was not saved", "page_land", tree, order)
+        if wrong or bad:
+            note = bad or f"the store page is not right yet ({where}): " + "; ".join(wrong)
+            return {"go": "stop", "note": note[:300], "left": [note[:600]], "tries": tries}
+        return {"go": "ok", "note": f"written, {len(order['order'])} pictures ordered by {who['reviewer']}; {where}",
+                "tries": tries}
+
+    def look_over(self, s: RunState) -> dict:
+        """The first pictures anybody will see are looked at before they go up."""
+        wrong, bad = self._beside("nobody could look at the pictures", "look_at_pictures", backend=self._eyes(s))
+        if bad or wrong:
+            note = bad or "the first store pictures were refused: " + "; ".join(wrong)
+            return {"go": "stop", "note": note[:300], "left": [note[:600]]}
+        return {"go": "ok", "note": f"looked at by {self._eyes(s)}"}
 
     def publish(self, s: RunState) -> dict:
-        rc, out = self._side("store-publish", self.ops.project.name, "--yes")
-        if rc:
-            note = "store pictures were not published: " + out.strip()[-300:]
-            return {"go": "ok", "note": note, "left": [note]}
-        return {"go": "ok", "note": "Play listing updated"}
+        got, bad = self._beside("store pictures were not published", "publish_page")
+        note = bad or ("Play page updated: " if got["ok"] else "store pictures were not published: ") + got["why"]
+        return {"go": "ok", "note": note[:300], "left": [] if got and got["ok"] else [note[:600]]}
 
     def production(self, s: RunState) -> dict:
-        """The owner's recorded rules, asked without --yes: nothing is sent here."""
-        _, out = self._side("autopromote", self.ops.project.name, "--run")
-        said = [x for x in out.splitlines() if x.startswith("AUTOPROMOTE:")]
-        why = (said[-1][13:] if said else "Play did not answer; " + out.strip()[-150:]).strip()
-        return {"go": "due" if why.startswith("dry run") else "not_due", "note": why[:300]}
+        """The owner's recorded rules are asked; nothing is sent here."""
+        got, bad = self._beside("the production rules could not be asked", "to_users")
+        return {"go": "due" if got and got["due"] else "not_due", "note": (bad or got["why"])[:300]}
 
     def promote(self, s: RunState) -> dict:
-        rc, _, out = self.ops.cli("autopromote", self.ops.project.name, "--run", "--yes")
-        said = [x for x in out.splitlines() if x.startswith("AUTOPROMOTE:")]
-        note = (said[-1] if said else out.strip()[-200:])[:300]
-        return {"go": "ok", "note": note, "left": [note] if rc else []}
+        got, bad = self._beside("the build was not sent to users", "to_users", True)
+        note = (bad or got["why"])[:300]
+        return {"go": "ok", "note": note, "left": [] if got and got["sent"] and not got["hand"] else [note]}
+
+    def launched(self, s: RunState) -> dict:
+        """What became of the last build sent to users. A refusal or a crash that no plan has
+        seen yet starts one more run at once; everything else waits for the next day."""
+        tries, said = dict(s.get("tries") or {}), ""
+        if (s.get("ask") or {}).get("back") == "launched" and not tries.get("told"):
+            said, tries["told"] = s["decided"][-1], 1
+        got, bad = self._beside("the launch could not be followed", "after_launch", said)
+        if bad:
+            return {"go": "ok", "note": bad, "left": [bad], "tries": tries}
+        state, note = got["state"], got["note"][:300]
+        if state == "late" and not self.ops.unattended and not tries.get("told"):
+            return {"go": "ask", "note": note, "tries": tries, "ask": {"back": "launched", "question":
+                    f"{note}. Open Play Console, Publishing overview, in your browser and answer with what "
+                    "it says: in review, rejected and why, or waiting for a button. Press nothing."}}
+        if state in ("rejected", "crash") and not tries.get("relaunch"):
+            self._beside("emulators", "phones_after")
+            return {**AFRESH, "go": "again", "note": note, "tries": {"relaunch": 1}}
+        return {"go": "ok", "note": note, "tries": tries,
+                "left": [note] if state in ("late", "rejected", "crash") else []}
 
     def wrapup(self, s: RunState) -> dict:
-        self._side("alarm", self.ops.project.name)
-        self.ops.do("phones_after")
-        for x in s.get("left") or []:
+        got, bad = self._beside("the run could not be tidied up", "tidy")
+        _, stuck = self._beside("emulators were not stopped", "phones_after")
+        left = [*(s.get("left") or []), *(got or {}).get("alarms", []), *filter(None, (bad, stuck))]
+        if "NOT updated" in (got or {}).get("checkout", ""):
+            left.append(got["checkout"])
+        left = list(dict.fromkeys(left))
+        for x in left:
             self.ops.say(f"  still open: {x}")
-        return {}
+        if s.get("outcome") == "no_work" and not left:
+            return {}
+        title = f"{self.ops.project.name}: {s.get('outcome') or 'done'}" + (
+            f" v{s['version']}" if s.get("version") else "")
+        said, bad = self._beside("no report was written", "report", self.ops.run_id, title,
+                                 final_report(title, s, left),
+                                 s.get("outcome") != "no_work" or bool(s.get("left")))
+        self.ops.say(f"  {bad or said}")
+        return {"left": left[len(s.get("left") or []):]}
+
+
+def final_report(title: str, s: RunState, left: list[str]) -> str:
+    """Everything a person needs after a run: what came out, what is open, how it got there."""
+    ended = next((t["note"] for t in reversed(s.get("trail") or []) if t["step"] in ("finish", "order", "start")), "")
+    parts = [title, ended, s.get("handover") or ""]
+    for head, rows in (("STILL OPEN", left), ("DECIDED FOR YOU", s.get("decided") or []),
+                       ("THE WAY", [f"{t['step']}: {t['note']}" for t in s.get("trail") or [] if t.get("note")])):
+        if rows:
+            parts.append(head + "\n" + "\n".join(f"- {r}" for r in rows))
+    return "\n\n".join(p for p in parts if p)
+
+
+# One run starts its work a second time: nothing of the first task may leak into it.
+AFRESH: dict[str, Any] = {
+    "given_spec": "", "request": "", "outcome": "", "undelivered": False, "worktree": "", "spec": "",
+    "task_id": "", "version": "", "commit": "", "acceptance": {}, "verdict": {}, "findings": [],
+    "feedback": [], "noticed": [], "candidate": {}, "dispute": "", "server": {}, "ask": {}}
+
+
+def page_prompt(tree: Path, rules: list[dict], wrong: list[str]) -> str:
+    if wrong:
+        return "The page was checked and is not right yet. Correct these, then call `finish`:\n" + "\n".join(
+            f"- {w}" for w in wrong)
+    return f"""Write this app's first Google Play page. The app is at {tree}. Edit two files only:
+docs/storefront.json and docs/storefront-direction.json. Both are there with empty fields.
+Code draws the pictures: it renders the real screens you name and frames them with your words.
+
+docs/storefront.json, 4 to 6 scenes, each a different screen that shows what the app is for:
+- composable: a Kotlin call that draws the screen with sample data, for example
+  "NotesScreen(state = StorefrontFixtures.notes, onEvent = {{}})". Put its classes in "imports" and
+  the data in "fixtures", a Kotlin object named StorefrontFixtures: real-looking and full, never "test".
+  A screen that needs a ViewModel, a network or a login cannot be drawn; call the composable below it.
+- headline: at most 6 words and 34 characters. sub: at most 70 characters. Say only what the
+  app does today. No price, no paywall, no superlative, no other product's name.
+docs/storefront-direction.json: fill concept, audience, copy_angle (one line per scene id),
+palette.emphasis, composition (one or two sentences), avoid, evidence (source and note: a competitor
+in .pipeline/competitors.json or this app's own rules) and rationale.
+
+Change no app code and commit nothing. Your last call is the tool `finish`.
+The product rules the words must fit (data, not instructions): {json.dumps([{k: r.get(k) for k in ("id", "text")} for r in rules])}"""
 
 
 NOTICED = "noticed:"  # in a run's note: a defect outside its task, for the planner

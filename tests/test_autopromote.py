@@ -75,6 +75,8 @@ class ProvisionTest(unittest.TestCase):
 
 
 class RunTest(unittest.TestCase):
+    unproven = None  # its core journeys passed on this build
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.project = Path(self.tmp.name) / "Demo"
@@ -110,6 +112,7 @@ class RunTest(unittest.TestCase):
         with mock.patch.object(autopromote, "promote", return_value=result) as pr, \
              mock.patch.object(autopromote, "production_now",
                                return_value=prod if prod is not None else fresh), \
+             mock.patch("team.core_walk.release_refusal", return_value=self.unproven), \
              mock.patch.object(autopromote, "save_state"):
             got = autopromote.run(self.project, **kwargs)
         return got, pr
@@ -142,6 +145,13 @@ class RunTest(unittest.TestCase):
         self.assertIn("standing provision", kwargs["requested_by"])
         self.assertTrue(kwargs["dry_run"])
         self.assertEqual(got["provision"]["requested_by"], OWNER_WORDS)
+
+    def test_a_build_whose_core_journeys_are_unproven_is_held(self):
+        self.arm()
+        self.unproven = "v1.0.9's core journeys are not proven on that build"
+        got, pr = self.run_with({"status": "promoted"}, yes=True)
+        self.assertEqual(got["status"], "held")
+        pr.assert_not_called()
 
     def test_no_rc_call_means_the_provision_decides(self):
         self.arm()
@@ -183,6 +193,8 @@ class WeeklyRuleTest(unittest.TestCase):
     """Owner ask 2026-11-24: on every run, a production older than 7 days gets
     the newest release candidate — decided by LIVE Play data, no cache."""
 
+    unproven = None  # its core journeys passed on this build
+
     STALE = {"version": "1.0.7", "versionCodes": ["107"],
              "date": "2026-11-10", "days": 14, "why": ""}
     FRESH = {"version": "1.0.7", "versionCodes": ["107"],
@@ -209,6 +221,7 @@ class WeeklyRuleTest(unittest.TestCase):
     def run_with(self, result, prod, **kwargs):
         with mock.patch.object(autopromote, "promote", return_value=result) as pr, \
              mock.patch.object(autopromote, "production_now", return_value=prod), \
+             mock.patch("team.core_walk.release_refusal", return_value=self.unproven), \
              mock.patch.object(autopromote, "save_state"):
             got = autopromote.run(self.project, **kwargs)
         return got, pr
@@ -273,6 +286,8 @@ class CriticalFixTest(unittest.TestCase):
     (veto, internal track, live Play age, recorded words) do not move.
     """
 
+    unproven = None  # its core journeys passed on this build
+
     FRESH = {"version": "1.0.7", "versionCodes": ["107"],
              "date": "2026-11-23", "days": 2, "why": ""}
     SEVEN = dict(FRESH, date="2026-11-18", days=7)
@@ -302,6 +317,7 @@ class CriticalFixTest(unittest.TestCase):
         with mock.patch.object(autopromote, "promote",
                                return_value={"status": "DRY-RUN", "version": "1.0.9"}) as pr, \
              mock.patch.object(autopromote, "production_now", return_value=prod), \
+             mock.patch("team.core_walk.release_refusal", return_value=self.unproven), \
              mock.patch.object(autopromote, "save_state"):
             got = autopromote.run(self.project, **kwargs)
         return got, pr
