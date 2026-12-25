@@ -33,64 +33,84 @@ from .agents import NotYet, ToolDown
 from .code_tests import TEST_DIRS
 from .core import TEAM_ROOT, git, load_json, now_iso, pipeline_dir, profile_of, save_json
 
-# step -> {result: next step}. The whole control flow, in one place.
+# The control flow is two tables. EDGES is inside a component: step -> {result: next step},
+# where ">name" leaves the component with that outcome. EXITS is the main graph:
+# component -> {outcome: the step to open next}. So a component never knows what comes after
+# it, and it is entered only at the steps EXITS names.
 EDGES: dict[str, dict[str, str]] = {
     **newapp.EDGES,  # an app that does not exist yet enters at "idea", any other at "start"
-    "start":      {"due": "preflight", "not_due": "production", "retired": "wrapup"},
-    "preflight":  {"ok": "blockers", "given": "rules", "request": "intake",
-                   "stop": "finish"},
-    "intake":     {"ok": "pick", "order": "order", "stop": "finish"},
-    "order":      {"ok": "wrapup", "stop": "finish"},
-    "blockers":   {"due": "unblock", "ask": "ask", "not_due": "market"},
-    "unblock":    {"ok": "market", "ask": "ask"},
+    "start":      {"due": "preflight", "not_due": ">quiet", "retired": ">over"},
+    "preflight":  {"ok": ">ok", "given": ">given", "request": "intake", "stop": ">stop"},
+    "intake":     {"ok": ">task", "order": "order", "stop": ">stop"},
+    "order":      {"ok": ">over", "stop": ">stop"},
+    "blockers":   {"due": "unblock", "ask": "ask", "not_due": ">ok"},
+    "unblock":    {"ok": ">ok", "ask": "ask"},
     "market":     {"due": "research", "not_due": "milestone"},
     "research":   {"ok": "milestone"},
     "milestone":  {"open": "trouble", "finished": "screens"},
     "trouble":    {"due": "screens", "not_due": "planning"},
-    "planning":   {"due": "screens", "not_due": "pick"},
+    "planning":   {"due": "screens", "not_due": ">ok"},
     "screens":    {"due": "audit", "not_due": "data"},
     "audit":      {"ok": "data"},
     "data":       {"ok": "think"},
-    "think":      {"ok": "judge", "stop": "pick"},
-    "judge":      {"ok": "save", "again": "think", "stop": "pick"},
-    "save":       {"ok": "pick"},
-    "pick":       {"ok": "rules", "checkup": "checkup", "replan": "data", "ask": "ask",
-                   "stop": "finish"},
+    "think":      {"ok": "judge", "stop": ">ok"},
+    "judge":      {"ok": "save", "again": "think", "stop": ">ok"},
+    "save":       {"ok": ">ok"},
+    "pick":       {"ok": "rules", "checkup": "checkup", "replan": ">replan", "ask": "ask",
+                   "stop": ">stop"},
     "checkup":    {"ok": "pick"},
-    "rules":      {"ok": "worktree", "stop": "finish"},
-    "worktree":   {"ok": "look", "stop": "finish"},
+    "rules":      {"ok": ">ok", "stop": ">stop"},
+    "worktree":   {"ok": "look", "stop": ">stop"},
     "look":       {"due": "design", "not_due": "acceptance"},
     "design":     {"ok": "acceptance"},
     "acceptance": {"ok": "develop"},
-    "develop":    {"ok": "gates", "dispute": "acceptance", "ask": "ask", "stop": "finish"},
-    "gates":      {"ok": "review", "fix": "develop", "stop": "finish"},
-    "review":     {"ok": "obeys", "fix": "develop", "ask": "ask", "stop": "finish"},
-    "obeys":      {"ok": "live", "fix": "develop", "stop": "finish"},
-    "live":       {"due": "deploy", "not_due": "moved"},
-    "deploy":     {"ok": "moved", "fix": "develop", "ask": "ask", "stop": "finish"},
+    "develop":    {"ok": "gates", "dispute": "acceptance", "ask": "ask", "stop": ">stop"},
+    "gates":      {"ok": "review", "fix": "develop", "stop": ">stop"},
+    "review":     {"ok": "obeys", "fix": "develop", "ask": "ask", "stop": ">stop"},
+    "obeys":      {"ok": "live", "fix": "develop", "stop": ">stop"},
+    "live":       {"due": "deploy", "not_due": ">ok"},
+    "deploy":     {"ok": ">ok", "fix": "develop", "ask": "ask", "stop": ">stop"},
     "moved":      {"due": "rebase", "not_due": "walk"},
     "rebase":     {"ok": "walk"},
-    "walk":       {"ok": "verify", "fix": "develop", "ask": "ask", "stop": "finish"},
-    "verify":     {"ok": "release", "fix": "develop", "stop": "finish"},
-    "release":    {"ok": "finish", "verify": "verify", "stop": "finish"},
-    "ask":        {"develop": "develop", "deploy": "deploy", "walk": "walk", "pick": "pick",
-                   "market": "market", "launched": "launched", "stop": "finish"},
-    "finish":     {"shipped": "assets", "again": "data", "other": "production"},
-    "assets":     {"due": "publish", "unwritten": "page", "first": "look_over", "not_due": "production"},
-    "page":       {"ok": "assets", "stop": "production"},
-    "look_over":  {"ok": "publish", "stop": "production"},
-    "publish":    {"ok": "production"},
+    "walk":       {"ok": "verify", "fix": ">fix", "ask": "ask", "stop": ">stop"},
+    "verify":     {"ok": ">ok", "fix": ">fix", "stop": ">stop"},
+    "release":    {"ok": "finish", "verify": ">recheck", "stop": "finish"},
+    "finish":     {"shipped": ">shipped", "again": ">again", "other": ">ok"},
+    "assets":     {"due": "publish", "unwritten": "page", "first": "look_over", "not_due": ">ok"},
+    "page":       {"ok": "assets", "stop": ">ok"},
+    "look_over":  {"ok": "publish", "stop": ">ok"},
+    "publish":    {"ok": ">ok"},
     "production": {"due": "promote", "not_due": "launched"},
     "promote":    {"ok": "launched"},
-    "launched":   {"ok": "wrapup", "ask": "ask", "again": "preflight"},
+    "launched":   {"ok": ">ok", "ask": "ask", "again": ">again"},
+    "wrapup":     {},
 }
-STEPS = [*EDGES, "wrapup"]
+# `ask` sits in every component that can ask. Its question pauses the component, rises to
+# whoever runs the main graph, and the answer goes back down to the step that asked.
+ASKS: dict[str, dict[str, str]] = {
+    "health": {"market": ">ok", "stop": ">stop"},
+    "picker": {"pick": "pick", "stop": ">stop"},
+    "build":  {"develop": "develop", "deploy": "deploy", "stop": ">stop"},
+    "prove":  {"walk": "walk", "stop": ">stop"},
+    "launch": {"launched": "launched", "stop": ">stop"},
+}
+EXITS: dict[str, dict[str, str]] = {
+    "new":     {"ok": "start", "stop": "wrapup"},
+    "begin":   {"ok": "blockers", "given": "rules", "task": "pick", "quiet": "production",
+                "over": "wrapup", "stop": "finish"},
+    "health":  {"ok": "market", "stop": "finish"},
+    "planner": {"ok": "pick"},
+    "picker":  {"ok": "worktree", "replan": "data", "stop": "finish"},
+    "build":   {"ok": "moved", "stop": "finish"},
+    "prove":   {"ok": "release", "fix": "develop", "stop": "finish"},
+    "deliver": {"shipped": "assets", "recheck": "verify", "again": "data", "ok": "production"},
+    "store":   {"ok": "production"},
+    "launch":  {"ok": "wrapup", "again": "preflight", "stop": "finish"},
+    "close":   {},
+}
 
-# The main graph has one node per group, and every group is a graph of its own. A step
-# whose next step lives in another group ends its graph; the main graph then opens the
-# group that holds the next step, at that step. `ask` sits in every group that can ask:
-# its question pauses the inner graph, rises to whoever runs the main graph, and the
-# answer goes back down to the step that asked.
+# Every component is a graph of its own, and one node of the main graph; a component with a
+# single step is just that step.
 GROUPS: dict[str, list[str]] = {
     "new":     [*newapp.EDGES],
     "begin":   ["start", "preflight", "intake", "order"],
@@ -110,6 +130,21 @@ GROUPS: dict[str, list[str]] = {
 # was already started is finished, and a release is always followed to its end.
 LONG = {n for group in ("new", "planner", "picker", "build", "prove") for n in GROUPS[group]} - {"ask"}
 STOP_WORDS = newapp.STOP_WORDS
+STEPS = list(dict.fromkeys(n for names in GROUPS.values() for n in names))
+HOME = {n: group for group, names in GROUPS.items() for n in names if n != "ask"}
+DOORS = {group: [n for n in names if n in {"idea", "start"} | {t for x in EXITS.values() for t in x.values()}]
+         for group, names in GROUPS.items()}
+
+
+def routes(group: str, name: str) -> dict[str, str]:
+    """What each result of this step leads to: a step of its component, or ">outcome"."""
+    return ASKS[group] if name == "ask" else EDGES[name]
+
+
+def leads(group: str, name: str) -> dict[str, str]:
+    """The same with every outcome followed to the step the main graph opens for it."""
+    return {go: EXITS[group][to[1:]] if to.startswith(">") else to
+            for go, to in routes(group, name).items()}
 
 
 def grow(old: list, new: list) -> list:
@@ -120,7 +155,7 @@ def grow(old: list, new: list) -> list:
 
 class RunState(TypedDict, total=False):
     run_id: str
-    at: str  # the step to go to next; the main graph reads its group from it
+    at: str  # the next step, or "component>outcome" once a component is left
     given_spec: str
     request: str
     coder: str
@@ -1598,8 +1633,8 @@ def build(ops: Ops, saver=None, stop_before: tuple[str, ...] = ()):
     from langgraph.graph import END, START, StateGraph
     steps, g = Steps(ops), StateGraph(RunState)
 
-    def timed(name: str):
-        fn = getattr(steps, name)
+    def timed(group: str, name: str):
+        fn, to = getattr(steps, name), routes(group, name)
 
         def node(s: RunState) -> dict:
             if ops.unattended and name in LONG and ops.minutes() > int(ops.cfg.get("night_minutes") or 90):
@@ -1610,42 +1645,42 @@ def build(ops: Ops, saver=None, stop_before: tuple[str, ...] = ()):
             out = fn(s)
             row = {"step": name, "tokens": ops.used, "go": out.get("go") or "end", "at": now_iso(),
                    "s": round(time.time() - t0), "note": str(out.get("note") or "")[:300]}
-            ops.say(f"  {name} → {EDGES.get(name, {}).get(row['go'], 'end')} "
+            ops.say(f"  {name} → {leads(group, name).get(row['go'], 'end')} "
                     f"({row['s']}s) {row['note'][:160]}")
             for u in ops.used:
                 ops.say("    tokens: " + ", ".join(f"{k} {v:,}" if isinstance(v, int) else str(v)
                                                    for k, v in u.items()))
-            return {**out, "trail": [row],
-                    "at": EDGES.get(name, {}).get(row["go"], "")}
+            at = to.get(row["go"], "")
+            return {**out, "trail": [row], "at": group + at if at.startswith(">") else at}
         return node
 
-    def wire(g, names: list[str]) -> list[str]:
-        """Put these steps in graph `g`; a route to a step outside it ends `g`."""
-        for name in names:
-            g.add_node(name, timed(name))
-            ends = {t: t if t in names else END for t in EDGES.get(name, {}).values()}
-            if ends:
-                g.add_conditional_edges(name, lambda s: s["at"], ends)
-            else:
-                g.add_edge(name, END)
-        return [n for n in stop_before if n in names]
+    def door(s: RunState) -> str:
+        """The step this component was opened at."""
+        came, _, outcome = (s.get("at") or "start").partition(">")
+        return EXITS[came][outcome] if outcome else came
 
-    home = {n: group for group, names in GROUPS.items() for n in names if n != "ask"}
-    for group, names in GROUPS.items():
+    def wire(names: list[str], group: str):
+        """One component as a graph: its doors, its steps, its outcomes."""
         inner = StateGraph(RunState)
-        stop = wire(inner, names)
-        doors = [n for n in names if n != "ask"]
-        inner.add_conditional_edges(START, lambda s, a=doors[0]: s.get("at") or a,
-                                    {n: n for n in doors})
-        g.add_node(group, inner.compile(interrupt_before=stop or None))
-        after = {home[t] for n in names for t in EDGES.get(n, {}).values() if t not in names}
-        if after:
-            g.add_conditional_edges(group, lambda s: home[s["at"]], {x: x for x in sorted(after)})
+        inner.add_conditional_edges(START, door, DOORS[group])
+        for name in names:
+            inner.add_node(name, timed(group, name))
+            inner.add_conditional_edges(name, lambda s: s["at"], {
+                group + to if to.startswith(">") else to: END if to.startswith(">") else to
+                for to in routes(group, name).values()})
+        return inner.compile(interrupt_before=[n for n in stop_before if n in names] or None)
+
+    node = {group: names[0] if len(names) == 1 else group for group, names in GROUPS.items()}
+    for group, names in GROUPS.items():
+        g.add_node(node[group], timed(group, names[0]) if len(names) == 1 else wire(names, group))
+        if EXITS[group]:
+            g.add_conditional_edges(node[group], lambda s: s["at"].partition(">")[2],
+                                    {out: node[HOME[to]] for out, to in EXITS[group].items()})
         else:
-            g.add_edge(group, END)
-    g.add_conditional_edges(START, lambda s: home[s.get("at") or "start"],
-                            {x: x for x in GROUPS})
-    return g.compile(checkpointer=saver)
+            g.add_edge(node[group], END)
+    g.add_conditional_edges(START, lambda s: HOME[door(s)], ["new", "begin"])
+    alone = [n for n in stop_before if n in node.values()]
+    return g.compile(checkpointer=saver, interrupt_before=alone or None)
 
 
 def inside(app, cfg: dict) -> tuple[dict, str]:

@@ -1,6 +1,6 @@
 """The map of `devteam graph`: every step, its parts, the data it reads and writes.
 
-`config/graph-map.json` is the text; the order comes from the code (`EDGES`). `problems`
+`config/graph-map.json` is the text; the order comes from the code (`EDGES`, `ASKS`, `EXITS`). `problems`
 compares the two, so a step added, removed or re-routed without its map fails a test: an
 agent that reads the map in the middle of a run must be able to trust it.
 """
@@ -21,7 +21,7 @@ def problems(m: dict | None = None) -> list[str]:
     from . import graph, toolbox
     m = m or load()
     out = []
-    want, steps = {**graph.EDGES, "wrapup": {}}, m["steps"]
+    want, steps = {n: graph_routes(n) for n in graph.STEPS}, m["steps"]
     out += [f"{n}: in the code, not on the map" for n in want if n not in steps]
     for n, step in steps.items():
         if n not in want:
@@ -53,9 +53,11 @@ def problems(m: dict | None = None) -> list[str]:
     return out
 
 
-def edges_of(name: str) -> dict[str, str]:
+def graph_routes(name: str) -> dict[str, str]:
+    """Every result of a step and the step it leads to; `ask` is the sum of all its places."""
     from . import graph
-    return graph.EDGES.get(name) or {}
+    return {go: to for group, names in graph.GROUPS.items() if name in names
+            for go, to in graph.leads(group, name).items()}
 
 
 def text(name: str = "") -> str:
@@ -67,7 +69,7 @@ def text(name: str = "") -> str:
         lines = [f"{name} (part of {homes}): {s['does']}"]
         lines += [f"  {i}. {p['who']}: {p['what']}" for i, p in enumerate(s["parts"], 1)]
         lines += [f"  reads {', '.join(s['reads']) or 'nothing'}; writes {', '.join(s['writes']) or 'nothing'}"]
-        lines += [f"  {r} -> {edges_of(name).get(r)}: {why}" for r, why in s["goes"].items()]
+        lines += [f"  {r} -> {graph_routes(name).get(r)}: {why}" for r, why in s["goes"].items()]
         taking = [v for v, to in m["commands"].items() if to == name and v not in s["verbs"]]
         if taking:
             lines.append("  will take over: " + ", ".join(taking))
@@ -89,7 +91,9 @@ def text(name: str = "") -> str:
 def page() -> str:
     """The same map as one web page: `python3 -m team.graph_map > page.html`."""
     m = load()
-    m["edges"] = {n: edges_of(n) for n in m["steps"]}
+    from . import graph
+    m["edges"] = {g: {n: graph.leads(g, n) for n in names} for g, names in graph.GROUPS.items()}
+    m["exits"], m["doors"] = graph.EXITS, graph.DOORS
     data = json.dumps(m, ensure_ascii=False).replace("</", "<\\/")
     return (TEAM_ROOT / "team/templates/graph-map.html").read_text().replace("/*MAP*/null", data)
 

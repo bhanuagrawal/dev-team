@@ -29,10 +29,18 @@ delete its row. `python3 -m team.graph_map > page.html` draws the whole map.
 
 ## One main graph, graphs inside it
 
-The main graph has eleven nodes (`GROUPS` in `team/graph.py`), and each node is a graph of its
-own: new, begin, health, planner, picker, build, prove, deliver, store, launch, close. All share
-one state and one saved position, so a run that stops continues at the step it was on, however
-deep. A step whose next step lives elsewhere ends its graph; the main graph opens the other.
+The main graph has eleven components (`GROUPS` in `team/graph.py`): new, begin, health, planner,
+picker, build, prove, deliver, store, launch, close. Each is a graph of its own, except close,
+which is one step. All share one state and one saved position, so a run that stops continues at
+the step it was on, however deep.
+
+**A component does not know what comes after it** (owner, 2026-12-25). It is entered only at its
+one or two doors and left only with a named outcome: `ok`, `fix`, `stop` and a few more. Inside a
+component, `EDGES` says where each result goes, and `">fix"` leaves it with `fix`. The main graph
+decides what an outcome opens: `EXITS`. The doors are worked out from `EXITS`, never listed. Each
+component's question has only its own ways back (`ASKS`). `tests/test_graph.py` fails on an
+outcome, a door or a route nothing uses. A run waits by step name, so never rename or remove a
+step while a run is stopped at it.
 
 **A question inside an inner graph.** The step pauses there. LangGraph carries the question
 up to whoever started the main graph; no inner graph talks to the owner. `--answer` goes back
@@ -158,7 +166,7 @@ The reviewer marks a bugfix critical; code only listens when the build is a cand
 
 ## What code holds, so no prompt has to
 
-- The order is the `EDGES` table in `team/graph.py`. The limits are `max_tries` in
+- The order is the tables `EDGES`, `ASKS` and `EXITS` in `team/graph.py`. The limits are `max_tries` in
   `config/graph.json`: two fixes per kind of failure, four in all.
 - **The server** (`team/server.py`) is a second tree at `<worktree>/.server`, on the same branch
   name in its own repository. It goes live before the phone is walked, because the walk uses the

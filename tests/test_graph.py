@@ -526,13 +526,22 @@ class Runs(unittest.TestCase):
         self.assertEqual(steps.count("develop"), 1, "no row is written twice")
         self.assertEqual(steps.count("walk"), 2)
 
-    def test_every_step_lives_in_one_graph_and_questions_stay_where_they_arise(self):
-        inside = [n for g in graph.GROUPS.values() for n in g if n != "ask"]
-        self.assertEqual(sorted(inside + ["ask"]), sorted(graph.STEPS))
-        for name, routes in graph.EDGES.items():
-            if "ask" in routes.values():
-                home = next(g for g in graph.GROUPS.values() if name in g)
-                self.assertIn("ask", home, name)
+    def test_a_component_is_entered_and_left_only_as_the_tables_say(self):
+        """No spare way in, no spare way out: what is drawn is what can happen."""
+        self.assertEqual(sorted(n for g in graph.GROUPS.values() for n in g if n != "ask"),
+                         sorted(set(graph.EDGES)))
+        app = graph.build(self.ops()(self.project, "x"))
+        for group, names in graph.GROUPS.items():
+            left = {to[1:] for n in names for to in graph.routes(group, n).values() if to.startswith(">")}
+            self.assertEqual(left, set(graph.EXITS[group]), f"{group}: outcomes")
+            inside = {to for n in names for to in graph.routes(group, n).values() if not to.startswith(">")}
+            self.assertTrue(inside <= set(names), f"{group}: {inside - set(names)} is in another component")
+            self.assertEqual("ask" in names, group in graph.ASKS, group)
+            self.assertTrue(1 <= len(graph.DOORS[group]) <= 2, f"{group}: doors {graph.DOORS[group]}")
+            if len(names) > 1:
+                branches = app.builder.nodes[group].runnable.builder.branches
+                self.assertEqual({d for b in branches["__start__"].values() for d in b.ends},
+                                 set(graph.DOORS[group]), group)
 
     def test_stop_ends_a_waiting_run_as_blocked(self):
         self.coder_does = [{"status": "blocked", "summary": "which colour?"}]
@@ -901,8 +910,9 @@ class Runs(unittest.TestCase):
             self.assertIs(graph.is_unit_test(rel), want, rel)
 
     def test_every_route_names_a_real_step(self):
-        for name, routes in graph.EDGES.items():
-            self.assertTrue(set(routes.values()) <= set(graph.STEPS), name)
+        for group, names in graph.GROUPS.items():
+            for name in names:
+                self.assertTrue(set(graph.leads(group, name).values()) <= set(graph.STEPS), name)
 
     def with_server(self, *changes, sql=()):
         """The coder's change also touches the server; `changes` is what git says each time."""

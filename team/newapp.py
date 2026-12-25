@@ -46,10 +46,10 @@ RIVALS_SHOWN = 6
 MIN_RULES = 3
 
 EDGES: dict[str, dict[str, str]] = {
-    "idea":       {"ok": "rivals", "stop": "wrapup"},
-    "rivals":     {"ok": "concept", "again": "idea", "stop": "wrapup"},
+    "idea":       {"ok": "rivals", "stop": ">stop"},
+    "rivals":     {"ok": "concept", "again": "idea", "stop": ">stop"},
     "concept":    {"ok": "confirm"},
-    "confirm":    {"yes": "scaffold", "change": "idea", "stop": "wrapup"},
+    "confirm":    {"yes": "scaffold", "change": "idea", "stop": ">stop"},
     "scaffold":   {"ok": "designs"},
     "designs":    {"ok": "repo"},
     "repo":       {"ok": "sign"},
@@ -59,7 +59,7 @@ EDGES: dict[str, dict[str, str]] = {
     "backend":    {"ok": "firstbuild"},
     "firstbuild": {"ok": "connect"},
     "connect":    {"ok": "ready"},
-    "ready":      {"ok": "start"},
+    "ready":      {"ok": ">ok"},
 }
 
 

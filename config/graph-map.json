@@ -291,7 +291,7 @@
    "steps": [
     "wrapup"
    ],
-   "today": "its own small graph; it runs its own code"
+   "today": "one step of the main graph; it runs its own code"
   }
  ],
  "steps": {
