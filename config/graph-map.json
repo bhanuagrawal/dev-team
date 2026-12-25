@@ -850,9 +850,7 @@
     "ask": "only work that needs a person is left",
     "stop": "no goal, no rules, or no work"
    },
-   "verbs": [
-    "pick"
-   ]
+   "verbs": []
   },
   "checkup": {
    "does": "Walks the core journeys on the released app.",
@@ -881,9 +879,7 @@
    "goes": {
     "ok": "always back to pick"
    },
-   "verbs": [
-    "checkup"
-   ]
+   "verbs": []
   },
   "rules": {
    "does": "No work without a product rule behind it.",
@@ -984,9 +980,7 @@
    "goes": {
     "ok": "always goes on; if still open the coder answers it first"
    },
-   "verbs": [
-    "design-consult"
-   ]
+   "verbs": []
   },
   "acceptance": {
    "does": "The exam is written before the code, by another AI.",
@@ -2049,9 +2043,9 @@
   {
    "id": "commands",
    "in": "begin",
-   "what": "Steps still call the old commands",
-   "proof": "85 commands exist; the graph itself still runs 24 of them and reads what they print. The planner runs none.",
-   "build": "Move each command's work into its step, graph by graph, then delete the command."
+   "what": "The old commands are still there",
+   "proof": "The main graph runs none of them any more. The graph for a new app still runs two: setup and competition. 85 commands exist, for the nightly run and for hands.",
+   "build": "Bring the new app and the nightly run onto the graph's own code, then delete the commands."
   }
  ],
  "commands": {
