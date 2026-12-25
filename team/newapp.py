@@ -269,8 +269,8 @@ class NewSteps(Steps):
             left = gaps()
             if not left:
                 return
-            self.ops.chore(s["coder"], cwd, name, f"{prompt}\n\nSTILL MISSING:\n- "
-                           + "\n- ".join(left) + RULES, minutes)
+            self.ops.session(s["coder"], cwd, name, f"{prompt}\n\nSTILL MISSING:\n- "
+                             + "\n- ".join(left) + RULES, self.ops.dir / f"{name}.json", minutes)
         if left := gaps():
             raise NotYet(f"{name} is not finished: " + "; ".join(left)[:500])
 
@@ -417,7 +417,8 @@ team/stitch_mcp.py in {TEAM_ROOT}. Change no app code.""", 60, lambda: design_ga
             return [r for r in self.ops.connections(app)
                     if not r["ok"] and r["key"] in ("firebase", "ga4", "events", "crashes")]
         if missing():
-            self.ops.chore(s["coder"], app, "services", services_prompt(app) + RULES, 40)
+            self.ops.session(s["coder"], app, "services", services_prompt(app) + RULES,
+                             self.ops.dir / "services.json", 40)
             if broken := self.ops.compiles(app):
                 raise NotYet("the app stopped compiling after its services were added: "
                              + broken[-300:])
@@ -487,7 +488,7 @@ RULES = """
 Rules for this session: never type a password, card, identity, tax or bank detail; accept no
 legal terms; spend no money and turn on no paid tier (what needs one is left and named); put no
 key or password in a file git tracks, in a log or in your answer. Do not push. Report nothing
-as done that you did not see working."""
+as done that you did not see working. Your last call is the tool `finish`."""
 
 
 def idea_prompt(words: str, before: dict, prefix: str) -> str:

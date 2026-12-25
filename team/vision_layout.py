@@ -133,12 +133,6 @@ def _data_uri(png: Path, mime: str = "image/png") -> str:
     return f"data:{mime};base64," + base64.b64encode(png.read_bytes()).decode()
 
 
-# $HOME folders a venv never lives in, and that block a headless scan: macOS
-# guards these behind a privacy (TCC) prompt.
-_NEVER_SCAN = frozenset({"Library", "Applications", "Desktop", "Documents",
-                         "Downloads", "Movies", "Music", "Pictures", "Public"})
-
-
 def image_tokens(image: Path | None) -> int:
     """Claude's own rule of thumb for an image: width x height / 750 tokens, after
     the image is fitted inside 1568 px on its long edge. 0 when there is none."""
@@ -153,101 +147,6 @@ def image_tokens(image: Path | None) -> int:
         return 0
     scale = min(1.0, 1568 / max(w, h))
     return int((w * scale) * (h * scale) / 750)
-
-
-def _sdk_python() -> str:
-    """A python that can import claude_agent_sdk (the nightly's own may not)."""
-    import sys
-
-    python = None
-    cache = Path.home() / ".cache" / "devteam" / "sdk-python"
-
-    def _candidates():
-        # Lazily, cheapest first. `Path.home().glob("*/.venv*/...")` scanned
-        # every top-level folder of $HOME up front, including a symlinked cloud
-        # mount (~/Google Drive), and a ux-flow walk hung there for 25 minutes
-        # before its first vision call (2026-11-29). Symlinks and the macOS
-        # privacy-protected folders are never scanned: opening ~/Documents from a
-        # headless process waits on a permission prompt nobody can click. The
-        # answer is cached.
-        env = os.environ.get("DEVTEAM_SDK_PYTHON", "").strip()
-        if env:
-            yield env
-        if cache.is_file():
-            yield cache.read_text().strip()
-        yield sys.executable
-        home = Path.home()
-        try:
-            entries = sorted(os.scandir(home), key=lambda e: e.name)
-        except OSError:
-            return
-        for entry in entries:
-            if entry.name.startswith(".") or entry.name in _NEVER_SCAN:
-                continue
-            try:
-                if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
-                    continue
-                for venv in sorted(Path(entry.path).glob(".venv*")):
-                    py = venv / "bin" / "python"
-                    if py.is_file():
-                        yield str(py)
-            except OSError:
-                continue
-
-    for cand in _candidates():
-        if not cand:
-            continue
-        try:
-            probe = subprocess.run([cand, "-c", "import claude_agent_sdk"],
-                                   capture_output=True, timeout=15)
-        except (OSError, subprocess.SubprocessError):
-            continue
-        if probe.returncode == 0:
-            python = cand
-            try:
-                cache.parent.mkdir(parents=True, exist_ok=True)
-                cache.write_text(cand)
-            except OSError:
-                pass
-            break
-    if not python:
-        raise SystemExit("claude_agent_sdk nahi mila (claude-sub vision ke liye chahiye)")
-    return python
-
-
-
-def _claude_vision_via_sdk_venv(cfg: dict[str, Any], prompt: str, png: Path | None,
-                                mime: str = "image/png") -> tuple[str, dict[str, Any]]:
-    """Nightly runs on system python (no SDK); run the SDK call in an app venv.
-
-    Reversible by design: this branch only exists for `VISION_LLM_PROVIDER=claude-sub`.
-    Switching vision back to an HTTP provider skips it entirely.
-    """
-    import tempfile
-
-    python = _sdk_python()
-    script = (
-        "import sys, json, pathlib; "
-        "sys.path[:0] = [str(pathlib.Path.home() / 'dev-team'), "
-        "               str(pathlib.Path.home() / 'agentconfig')]; "
-        "from team.vision_layout import ask; "
-        "img = pathlib.Path(sys.argv[3]) if sys.argv[3] else None; "
-        "text, meta = ask(json.loads(sys.argv[1]), sys.argv[2], img, mime=sys.argv[5]); "
-        "pathlib.Path(sys.argv[4]).write_text(json.dumps({'text': text, 'meta': meta}))"
-    )
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as fh:
-        out = Path(fh.name)
-    try:
-        proc = subprocess.run(
-            [python, "-c", script, json.dumps(cfg), prompt, str(png or ""), str(out), mime],
-            capture_output=True, text=True, timeout=300)
-        if proc.returncode != 0:
-            raise SystemExit("claude vision failed: "
-                             + (proc.stderr.strip()[-400:] or proc.stdout.strip()[-400:]))
-        data = json.loads(out.read_text())
-        return str(data.get("text") or ""), dict(data.get("meta") or {})
-    finally:
-        out.unlink(missing_ok=True)
 
 
 def ask(cfg: dict[str, Any], prompt: str, image: Path | None, *, mime: str = "image/png",
@@ -284,19 +183,10 @@ def ask(cfg: dict[str, Any], prompt: str, image: Path | None, *, mime: str = "im
 
     if is_subscription_backend(cfg["provider"]):
         provider = cfg["provider"]
-        if provider == "claude-sub":
-            try:
-                import claude_agent_sdk  # noqa: F401  (nightly/system python may lack it)
-            except ImportError:
-                text, child = _claude_vision_via_sdk_venv(cfg, prompt, image, mime)
-                for k in ("model", "in", "out"):
-                    if child.get(k):
-                        meta[k] = child[k]
-                return done(text)
         # Each subscription backend takes its model from <name>-config/models.json
         # by role (vision / vision_nav), never from agentconfig.env's VISION_LLM_MODEL.
-        sdk_role = {"nav": "vision_nav"}.get(cfg.get("role") or "", "vision")
-        chat = get_chat(sdk_role, backend=provider)
+        role = {"nav": "vision_nav"}.get(cfg.get("role") or "", "vision")
+        chat = get_chat(role, backend=provider)
         reply = (ask_vision_sync(chat, prompt, image, mime=mime) if image
                  else ask_sync(chat, prompt))
         usage = getattr(reply, "usage", None)

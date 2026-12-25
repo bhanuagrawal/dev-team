@@ -1010,7 +1010,7 @@
    "parts": [
     {
      "who": "coder AI",
-     "what": "one full session, at most 80 minutes"
+     "what": "one session with a shell and the team's tools, at most 80 minutes"
     },
     {
      "who": "code",
@@ -1912,13 +1912,6 @@
    "what": "Nobody watches after a launch",
    "proof": "Once users have a version, its crashes are only seen at the next plan.",
    "build": "Compare crash rate for 3 days; a rise becomes the first task."
-  },
-  {
-   "id": "browser",
-   "in": "health",
-   "what": "Browser work is only listed",
-   "proof": "The repair session has a shell but no browser. Play and Firebase console work waits for somebody.",
-   "build": "Pause with a list for the orchestrator, then prove it with `devteam connections`."
   },
   {
    "id": "store-first",

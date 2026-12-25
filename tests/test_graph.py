@@ -90,7 +90,7 @@ class Runs(unittest.TestCase):
         self.base = sh(self.tree, "git", "rev-parse", "HEAD").strip()
         self.spec = self.project / "t1.json"
         self.spec.write_text(json.dumps({"id": "t1", "surface": {"label": "notes"}}))
-        self.calls, self.asked, self.coded = [], [], []
+        self.calls, self.asked, self.coded, self.resumed = [], [], [], []
         self.answers = {"acceptance": [ACC], "review": [SHIP], "decide": [PERSON]}
         self.owed: list = []
         self.gap = ""
@@ -143,12 +143,19 @@ class Runs(unittest.TestCase):
                     raise a
                 return a if isinstance(a, str) else json.dumps(a)
 
-            def code(self, backend, tree, prompt, sentinel):
+            def session(self, backend, cwd, job, prompt, result, minutes, spec="", resume=""):
+                if job != "develop":
+                    t.chores.append(job)
+                    return ""
+                return self.code(backend, cwd, prompt, result, resume)
+
+            def code(self, backend, tree, prompt, result, resume):
                 t.coded.append((backend, prompt))
+                t.resumed.append(resume)
                 n = len(t.coded)
                 act = t.coder_does[n - 1] if n <= len(t.coder_does) else {"status": "done"}
                 if act is None:
-                    return 1
+                    return ""
                 (tree / f"code{n}.kt").write_text(str(n))
                 if act.get("tamper"):
                     (tree / "docs/ux-flows.json").write_text(json.dumps(
@@ -156,15 +163,12 @@ class Runs(unittest.TestCase):
                     task = json.loads(t.spec.read_text())
                     task["walk"] = {"flows": [], "observables": ["easy"]}
                     t.spec.write_text(json.dumps(task))
-                sentinel.with_suffix(".json").write_text(json.dumps(
+                result.write_text(json.dumps(
                     {"summary": "s", "status": "done", "release_candidate": "yes", **act}))
-                return 0
+                return f"talk-{n}"
 
             def law(self):
                 return [{"id": "P1", "text": "notes stay on the phone"}]
-
-            def chore(self, backend, cwd, name, prompt, minutes):
-                t.chores.append(name)
 
             def retired(self):
                 return t.gone
@@ -223,7 +227,7 @@ class Runs(unittest.TestCase):
             def screens_due(self):
                 return t.stale
 
-            def design(self, spec):
+            def design(self, spec, tree):
                 return t.designs.pop(0) if len(t.designs) > 1 else t.designs[0]
 
             def moved(self, base, tree):
@@ -372,6 +376,7 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.go(), 0)
         self.assertEqual(len(self.coded), 2)
         self.assertIn("a.kt: w (y)", self.coded[1][1])
+        self.assertEqual(self.resumed, ["", ""], "a fix round starts a short new conversation")
         self.assertIn("FINDINGS FROM THE PREVIOUS ROUND", self.asked[-1][2])
 
     def test_a_change_that_never_passes_review_is_not_released(self):
@@ -411,12 +416,12 @@ class Runs(unittest.TestCase):
 
         def meddling():
             class Meddler(real()):
-                def code(self, backend, tree, prompt, sentinel):
+                def code(self, backend, tree, prompt, result, resume):
                     (d / "OldTest.kt").write_text("agrees with me")
                     (d / "NewTest.kt").write_text("agrees with me")
                     (d / "FakeDao.kt").write_text("new method")
                     (d / "GoneTest.kt").unlink()
-                    return super().code(backend, tree, prompt, sentinel)
+                    return super().code(backend, tree, prompt, result, resume)
             return Meddler
         self.ops = meddling
         self.assertEqual(self.go(), 0)
@@ -464,6 +469,17 @@ class Runs(unittest.TestCase):
         self.assertIn("breaks P1", self.out)
         self.assertEqual(self.go(), 3, "still waiting without an answer")
         self.assertEqual(self.go(answer="keep it on the phone"), 0)
+        self.assertIn("keep it on the phone", self.coded[-1][1])
+        self.assertEqual(self.resumed, ["", "talk-1"], "the answer goes into the same conversation")
+        self.assertNotIn("You are the developer", self.coded[-1][1])
+
+    def test_a_conversation_that_cannot_go_on_starts_again_with_the_whole_task(self):
+        self.answers["review"] = [{"rules": SHIP["rules"], "verdict": "block", "findings": [], "note": "breaks P1"}, SHIP]
+        self.coder_does = [{}, None]
+        self.assertEqual(self.go(), 3)
+        self.assertEqual(self.go(answer="keep it on the phone"), 0)
+        self.assertEqual(self.resumed, ["", "talk-1", ""])
+        self.assertIn("You are the developer", self.coded[-1][1])
         self.assertIn("keep it on the phone", self.coded[-1][1])
 
     def test_a_question_rises_from_an_inner_graph_and_the_answer_goes_back_down(self):

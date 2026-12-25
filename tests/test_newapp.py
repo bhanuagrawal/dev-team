@@ -97,7 +97,7 @@ class NewApp(unittest.TestCase):
             def path_for(self, folder):
                 return t.app
 
-            def chore(self, backend, cwd, name, prompt, minutes):
+            def session(self, backend, cwd, name, prompt, result, minutes, spec="", resume=""):
                 t.log.append(name)
                 t.prompts.append((name, prompt))
                 if name in t.lazy:

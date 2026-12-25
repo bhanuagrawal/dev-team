@@ -148,8 +148,14 @@ The reviewer marks a bugfix critical; code only listens when the build is a cand
   may dispute it once; the second time the orchestrator is asked.
 - The coder writes no tests. Unit and UI tests it adds or edits are undone after its
   session; it may only delete one that no longer compiles. Proof is the phone walk.
-- The coder starts lean (shell and file tools, no skills or connectors: 10k tokens at
-  the first turn instead of 47k), and `run.log` prints the tokens of every AI step.
+- Every AI runs through its own command (`claude -p`, `agy -p`, `opencode run`), never an SDK.
+  A reviewer, tester or planner only answers: it has no tools at all. A coder has a shell, the
+  files of its tree and the team's own tools; the owner's skills, connectors and browser are kept
+  out (10k tokens at the first turn instead of 47k).
+- The team's tools are in `team/tools.py`, served over MCP: `rules`, `compile`, `check`, the design
+  ones, and one of `finish`, `ask` or `dispute` to end. `JOBS` there says which job gets which.
+- An orchestrator's answer goes back into the conversation that asked. A fix round starts a new,
+  short one. `run.log` prints the real tokens of every AI step.
 - A look too close to another app's, which would refuse any screen change, is told to
   the coder and the reviewer before the first line of code.
 - An unreadable verdict is a dead tool, never a `ship`.

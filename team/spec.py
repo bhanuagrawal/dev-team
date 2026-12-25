@@ -86,12 +86,12 @@ def _journeys(project: Path, limit: int = 12) -> list[dict]:
     return out[:limit]
 
 
-def design_context(project: Path, task: dict) -> dict:
+def design_context(project: Path, task: dict, root: Path | None = None) -> dict:
     """What the design gate will require for THIS task, said before any UI code."""
     label = designer.task_label(task)
     try:
         ui_task = designer.is_ui_task(task, project)
-        st = designer.status(project, task)
+        st = designer.status(project, task, root=root)
     except Exception as exc:  # never lose a spec to a reading error
         return {
             "state": "unknown",

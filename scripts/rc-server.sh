@@ -11,7 +11,7 @@
 # still owns the emulator baseline, watchdog, autopromote, alarm and mail.
 set -u
 TEAM="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CLI="${CLAUDE_CLI:-$HOME/Generic/.venv-opencode-go-test/lib/python3.15/site-packages/claude_agent_sdk/_bundled/claude}"
+CLI="${CLAUDE_CLI:-$HOME/.local/bin/claude}"
 LOG="$TEAM/logs/rc-server.log"
 URL_FILE="$TEAM/logs/rc-session.url"
 PEER_FILE="$TEAM/.pipeline/rc-peer.json"
