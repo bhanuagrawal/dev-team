@@ -3594,46 +3594,9 @@ def cmd_publish(args: argparse.Namespace) -> int:
 
 def cmd_vision(args: argparse.Namespace) -> int:
     """The ONE thing only the owner writes: the long-term goal (tree root)."""
-    from team.core import save_json
+    from team import orders
     project = resolve_project(args.project)
-    profile, state = profile_of(project), state_of(project)
-    text = (args.text or "").strip()
-    if not text:
-        raise SystemExit("vision needs the owner's sentence, e.g.\n"
-                         "  devteam vision <project> \"what this app is for, "
-                         "in one sentence\"")
-    goals_block = profile.setdefault("goals", {})
-    old = str(goals_block.get("vision") or "")
-    if old == text:
-        print("the goal is already exactly that — nothing changed")
-        return 0
-    goals_block["vision"] = text
-    goals_block.setdefault("milestones", [])
-    goals.change(state, "set the long-term goal", "vision", args.why or
-                 "the owner wrote the goal the team works toward",
-                 before=old or "(none)", after=text, by="owner")
-    # The middle tier is STRUCTURE, so code supplies it the moment the owner
-    # states the goal: a brand-new app plans against ends (experience →
-    # retention → revenue) from its FIRST plan instead of against loose
-    # features. No direction is invented here — only the shape under the sentence
-    # the owner just wrote, and every move is recorded for review.
-    before_tier = len(goals.goal_tier(profile))
-    goals.ensure_goal_tier(profile)
-    if len(goals.goal_tier(profile)) > before_tier:
-        goals.change(state, "add", "goal tier",
-                     "a new app gets the three ends the moment its goal exists, so "
-                     "its first plan files milestones under what users need rather "
-                     "than under loose features",
-                     before="vision only", after="vision → goals → milestones",
-                     by="agent")
-    save_json(pipeline_dir(project) / "profile.json", profile)
-    save_state(project, state)
-    from team import tree as tree_mod
-    tree_mod.write(project)
-    print(f"the goal is now: {text}")
-    if not goals.has_milestones(profile):
-        print("  next: the team's job is to propose the milestones under the "
-              "goals above (`devteam research`), not to ask you for them")
+    print(orders.set_goal(project, args.text or "", args.why or ""))
     print_page(project, "the goal is at the top")
     return 0
 
@@ -4936,58 +4899,11 @@ def cmd_platform(args: argparse.Namespace) -> int:
                 print(f"    {name:<12} {p['state']:<9} dir={p['dir'] or '.'}  kind={p['kind']}")
             print(f'\n  adopt it: devteam platform {project.name} --adopt --requested-by "<owner words>"')
         return 0
-    if not (args.requested_by or "").strip():
-        print("platform: a platform's state is the owner's decision — pass --requested-by "
-              '"<their words>"', file=sys.stderr)
-        return 2
-    changes: list[str] = []
-    if args.adopt:
-        for name, p in plat_mod.suggest(project, profile).items():
-            ok, msg = plat_mod.set_platform(profile, name, p["state"], directory=p["dir"],
-                                            kind=p["kind"], binding=p.get("binding") or None)
-            if not ok:
-                print(f"platform: {msg}", file=sys.stderr)
-                return 1
-            changes.append(msg)
-    if args.set:
-        name, state = args.set
-        ok, msg = plat_mod.set_platform(profile, name, state, directory=args.dir,
-                                        kind=args.kind, binding=args.binding)
-        if not ok:
-            print(f"platform: {msg}", file=sys.stderr)
-            return 1
-        if args.serve:
-            profile["platforms"][name]["serve"] = args.serve
-        changes.append(msg)
-    # What a client needs, written by the verb that makes it one.
-    for name, p in plat_mod.clients(profile).items():
-        if p["kind"] == "node" and not any(g["cwd"] == p["dir"] for g in plat_mod.gates(profile)):
-            verify = profile.setdefault("verify", {})
-            tasks = verify.get("tasks")
-            if not isinstance(tasks, list) or not tasks:
-                tasks = [g for g in plat_mod.gates(profile)]
-                tasks = [{"label": "android", "cmd": g["cmd"], "cwd": "", "gradle": True}
-                         for g in tasks if g["gradle"]] or tasks
-            tasks.append({"label": name, "cmd": "npm ci --no-audit --no-fund && npm run build",
-                          "cwd": p["dir"], "timeout": 900})
-            verify["tasks"] = tasks
-            changes.append(f"verify.tasks += {name} (npm run build in {p['dir']})")
-        if p.get("binding") and p["dir"] and isinstance(profile.get("law_bindings"), dict):
-            globs = profile["law_bindings"].setdefault(p["binding"], [])
-            if f"{p['dir']}/**" not in globs:
-                globs.append(f"{p['dir']}/**")
-                changes.append(f"law_bindings.{p['binding']} += {p['dir']}/**")
-    if args.dry_run:
-        print("platform (dry run): " + "; ".join(changes))
-        return 0
-    save_json(profile_root(project) / ".pipeline/profile.json", profile)
-    state = state_of(project)
-    state.setdefault("platform_log", []).append(
-        {"at": now_iso(), "requested_by": args.requested_by.strip(), "changes": changes})
-    save_state(project, state)
-    for c in changes:
-        print(f"platform: {c}")
-    print(f"NEXT: devteam parity {project.name}   (place every journey on its clients)")
+    from team import orders
+    name, state = args.set or ("", "")
+    for c in orders.set_platforms(project, args.requested_by or "", name, state, args.dir, args.kind,
+                                  args.binding, args.serve or "", bool(args.adopt), args.dry_run):
+        print(f"platform{' (dry run)' if args.dry_run else ''}: {c}")
     return 0
 
 

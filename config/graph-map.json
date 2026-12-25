@@ -9,9 +9,10 @@
    "steps": [
     "start",
     "preflight",
-    "intake"
+    "intake",
+    "order"
    ],
-   "today": "its own small graph"
+   "today": "its own graph; every step runs its own code, no command"
   },
   {
    "id": "health",
@@ -20,9 +21,10 @@
    "why": "One look, one repair session, one look again.",
    "steps": [
     "blockers",
-    "unblock"
+    "unblock",
+    "ask"
    ],
-   "today": "its own small graph"
+   "today": "its own graph; every step runs its own code, no command"
   },
   {
    "id": "planner",
@@ -347,10 +349,7 @@
     "request": "you asked for something in your own words",
     "stop": "the app's files cannot be repaired"
    },
-   "verbs": [
-    "adapt",
-    "emulators"
-   ]
+   "verbs": []
   },
   "intake": {
    "does": "Turns your words into a task, or refuses with the reason.",
@@ -377,11 +376,43 @@
    ],
    "goes": {
     "ok": "it fits: it is first in the queue",
-    "stop": "it breaks a rule, or no milestone covers it"
+    "stop": "it breaks a rule, or no milestone covers it",
+    "order": "you decided something about the app; nothing is to be built"
    },
-   "verbs": [
-    "admit"
-   ]
+   "verbs": []
+  },
+  "order": {
+   "does": "Saves a decision of yours about the app.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "a product rule: add or change it, in your words"
+    },
+    {
+     "who": "code",
+     "what": "the goal, what the app is for, which clients it ships"
+    },
+    {
+     "who": "code",
+     "what": "automatic launches on or off; retire the app or bring it back"
+    },
+    {
+     "who": "code",
+     "what": "push the changed rules to GitHub"
+    }
+   ],
+   "reads": [
+    "run"
+   ],
+   "writes": [
+    "rules",
+    "profile"
+   ],
+   "goes": {
+    "ok": "saved; the run ends here",
+    "stop": "refused, with the reason"
+   },
+   "verbs": []
   },
   "blockers": {
    "does": "Health check of the app's connections and accounts.",
@@ -404,12 +435,10 @@
    ],
    "goes": {
     "due": "the team can fix something itself",
-    "not_due": "healthy, or only you can fix it"
+    "not_due": "healthy, or only you can fix it",
+    "ask": "only a browser can do the rest: ask the orchestrator, once a week per job"
    },
-   "verbs": [
-    "doctor",
-    "asks"
-   ]
+   "verbs": []
   },
   "unblock": {
    "does": "Fixes what a machine can fix, 20 minutes at most.",
@@ -430,12 +459,10 @@
     "profile"
    ],
    "goes": {
-    "ok": "always goes on; what is left is listed"
+    "ok": "always goes on; what is left is listed",
+    "ask": "the rest needs a browser"
    },
-   "verbs": [
-    "doctor",
-    "asks"
-   ]
+   "verbs": []
   },
   "market": {
    "does": "Is the competitor research old?",
@@ -1301,7 +1328,8 @@
     "develop": "decided: go on coding",
     "walk": "unblocked: walk again",
     "pick": "somebody is here: take the task",
-    "stop": "stop"
+    "stop": "stop",
+    "market": "the browser work was done, or left for later"
    },
    "verbs": []
   },
@@ -1995,7 +2023,6 @@
   "worktree-start": "worktree"
  },
  "homes": {
-  "order": "A new step in Begin: you tell the graph to change a rule, the goal, or an app's standing. It is saved, and nothing is built.",
   "graph": "The one start: run, answer, or look at a run.",
   "delete": "Only checks the team's own documents; it becomes a test."
  }

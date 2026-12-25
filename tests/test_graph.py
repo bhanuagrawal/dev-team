@@ -96,7 +96,10 @@ class Runs(unittest.TestCase):
         self.gap = ""
         self.stones = [{"id": "m1", "title": "One", "finished": False, "why": "One"}]
         self.market, self.says = False, {}
+        self.gone = False
         self.wrong, self.plan_says = {}, []
+        well = {"ill": [], "text": "", "shell": [], "browser": []}
+        self.does = {"health": [well], "admit": {"ok": True}, "order": "saved it"}
         self.due, self.planning, self.stale = ("due", "by hand"), (True, "old"), []
         self.designs, self.news, self.chores = [{"state": "answered"}], [], []
         self.rcs, self.health = {}, {"claude-sub": "", "agy-sub": ""}
@@ -163,11 +166,23 @@ class Runs(unittest.TestCase):
             def chore(self, backend, cwd, name, prompt, minutes):
                 t.chores.append(name)
 
+            def retired(self):
+                return t.gone
+
             def run_due(self):
                 return t.due
 
             def planning_due(self):
                 return t.planning
+
+            def do(self, name, *args, backend="", limit=0):
+                t.calls.append((name, args, backend))
+                got = t.does.get(name)
+                if isinstance(got, list):
+                    got = got.pop(0) if len(got) > 1 else got[0]
+                if isinstance(got, Exception):
+                    raise got
+                return got
 
             def _did(self, name):
                 t.calls.append((name, (name,), ""))
@@ -264,9 +279,9 @@ class Runs(unittest.TestCase):
     def test_a_clean_run_ships_and_no_ai_marks_its_own_work(self):
         self.assertEqual(self.go(coder="claude-sub"), 0)
         self.assertEqual(self.verbs(), [
-            "adapt", "emulators", "doctor", "asks", "collect", "judge", "save-plan", "pick", "worktree-start",
+            "adapt", "phones_before", "health", "collect", "judge", "save-plan", "pick", "worktree-start",
             "verify --skip-walks", "ux-flow", "ux-flow", "verify", "release", "record",
-                                        "storefront-scenes", "autopromote", "alarm", "emulators"])
+                                        "storefront-scenes", "autopromote", "alarm", "phones_after"])
         self.assertEqual({b for b, _ in self.coded}, {"claude-sub"})
         self.assertEqual({b for _, b, _ in self.asked}, {"agy-sub"})
         walks = [c for c in self.calls if c[0] == "ux-flow"]
@@ -289,9 +304,7 @@ class Runs(unittest.TestCase):
 
     def test_a_request_that_breaks_a_rule_is_not_built(self):
         self.answers["request"] = [{**self.ASKED, "effect": "contradicts"}]
-        self.rcs["admit"] = [2]
-        self.says["admit"] = "DELIVERY: x\n" + json.dumps(
-            {"verdict": "flag", "who": "owner", "question": "P1 says notes stay on the phone"})
+        self.does["admit"] = {"ok": False, "who": "owner", "question": "P1 says notes stay on the phone"}
         self.assertEqual(self.go(request="sync notes to a server"), 4)
         self.assertNotIn("pick", self.verbs())
         self.assertEqual(self.coded, [])
@@ -314,11 +327,43 @@ class Runs(unittest.TestCase):
         self.assertEqual(len([1 for k, *_ in self.asked if k == "decide"]), 2)
         self.assertNotIn("release", self.verbs())
 
+    def test_an_order_is_saved_and_nothing_is_built(self):
+        self.answers["request"] = [{"order": {"do": "rule_add", "text": "no accounts"}}]
+        self.assertEqual(self.go(request="add a rule: no accounts"), 0)
+        self.assertEqual(self.verbs(), ["adapt", "phones_before", "order", "alarm", "phones_after"])
+        self.assertIn("SAVED: saved it", self.out)
+        self.does["order"] = graph.StepFailed("order: P9 is not a clause")
+        self.assertEqual(self.go(request="change rule 9"), 4)
+
+    def test_an_order_that_misses_something_is_not_an_order(self):
+        for bad in ({"do": "sell"}, {"do": "rule_change", "text": "x"},
+                    {"do": "purpose", "stance": "both"}):
+            with self.assertRaises(ValueError):
+                graph.parse_request(json.dumps({"order": bad}))
+
+    def test_only_bringing_it_back_can_be_asked_of_a_retired_app(self):
+        self.gone = True
+        self.answers["request"] = [self.ASKED]
+        self.assertEqual(self.go(request="export"), 4)
+        self.assertNotIn("admit", self.verbs())
+        self.answers["request"] = [{"order": {"do": "unretire"}}]
+        self.assertEqual(self.go(request="bring it back"), 0)
+
+    def test_browser_work_is_put_to_the_orchestrator_and_the_run_goes_on(self):
+        job = {"title": "add the reader in Analytics", "steps": ["open Admin"], "owner": []}
+        self.does["health"] = [{**self.does["health"][0], "browser": [job]}]
+        self.does["not_asked_lately"] = [[job["title"]], []]
+        self.assertEqual(self.go(), 3)
+        self.assertIn("open Admin", self.out)
+        self.assertNotIn("pick", self.verbs())
+        self.assertEqual(self.go(answer="added it"), 0)
+        self.assertEqual(self.go(), 0)  # not asked again, only listed
+        self.assertIn("needs a browser: add the reader", self.out)
+
     def test_a_misread_request_gets_one_correction(self):
         self.answers["request"] = [self.ASKED]
-        self.rcs["admit"] = [2, 0]
-        self.says["admit"] = "x\n" + json.dumps(
-            {"verdict": "flag", "who": "agent", "question": "which milestone does this serve?"})
+        self.does["admit"] = [{"ok": False, "who": "agent",
+                               "question": "which milestone does this serve?"}, {"ok": True}]
         self.assertEqual(self.go(request="export"), 0)
         self.assertIn("which milestone", self.asked[1][2])
 
@@ -593,7 +638,7 @@ class Runs(unittest.TestCase):
     def test_a_day_that_is_not_its_day_still_asks_about_production(self):
         self.due = ("not_due", "next run Friday")
         self.assertEqual(self.go(), 2)
-        self.assertEqual(self.verbs(), ["autopromote", "alarm", "emulators"])
+        self.assertEqual(self.verbs(), ["autopromote", "alarm", "phones_after"])
         self.calls.clear()
         self.due = ("retired", "gone")
         self.assertEqual(self.go(), 2)
@@ -605,8 +650,8 @@ class Runs(unittest.TestCase):
         self.assertNotIn("ux-audit", self.verbs())
         self.stale, self.news = ["Home"], [{"subject": "a fix by hand"}]
         self.designs = [{"state": "pending", "blocked": True}] * 2 + [{"state": "answered"}]
-        self.rcs = {"asks": [1]}
-        self.says = {"asks": "summary: 2 open · 1 a machine can drive · 1 owner-only"}
+        well = self.does["health"][0]
+        self.does["health"] = [{**well, "shell": ["back up the key"]}, well]
         self.assertEqual(self.go(), 0)
         self.assertEqual(self.chores, ["unblock", "design"])
         self.assertIn("ux-audit", self.verbs())

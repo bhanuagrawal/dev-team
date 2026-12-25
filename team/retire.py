@@ -25,7 +25,7 @@ from pathlib import Path
 from .core import now_iso, profile_of, profile_root, save_json
 
 # Per-app commands that still work on a retired app.
-ALLOWED_WHEN_RETIRED = {"cmd_status", "cmd_due", "cmd_retire", "cmd_unretire",
+ALLOWED_WHEN_RETIRED = {"cmd_status", "cmd_graph", "cmd_due", "cmd_retire", "cmd_unretire",
                         "cmd_schedules"}
 HISTORY_KEEP = 20
 
