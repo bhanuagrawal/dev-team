@@ -1,9 +1,9 @@
 #!/bin/bash
-# nightly.sh — launchd entry point, one app. An app whose own
-# .pipeline/profile.json says "runner": "graph" gets one command: `devteam graph <app>
-# --unattended`, which holds the whole night (its run day, the run, production,
-# phones, alarm, mail, digest). Any other app still gets an AGENTIC orchestrator
-# session and the separate daily steps below it.
+# nightly.sh — launchd entry point, one app. The night is one command: `devteam
+# graph <app> --unattended`, which holds all of it (the run day, the run,
+# production, phones, alarm, mail, digest). An app whose own
+# .pipeline/profile.json says "runner": "session" gets the old night instead: an
+# AGENTIC orchestrator session and the separate daily steps below it.
 #
 # usage: nightly.sh <ProjectName>
 set -u

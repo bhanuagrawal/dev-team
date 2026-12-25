@@ -1,10 +1,10 @@
 # The graph: one run where the author does not mark its own work
 
 Loaded by: `devteam graph` · `devteam tools`.
-On trial since 2026-12-24 (owner: *"the reviewers and the coding agent should be
-different because they are biased"*, *"Start with the graph"*). An app's nightly uses it when
-its `.pipeline/profile.json` says `"runner": "graph"`; the others still follow
-`docs/loop.md`.
+Since 2026-12-24 (owner: *"the reviewers and the coding agent should be different because
+they are biased"*, *"Start with the graph"*). Every app's nightly uses it since 2026-12-25
+(*"Move them now"*). `"runner": "session"` in an app's `.pipeline/profile.json` brings back its
+old night (`docs/loop.md`).
 
 ```bash
 devteam graph <project>                        # start, or continue where it stopped
@@ -70,12 +70,10 @@ orchestrator. Its job:
 It never skips, repeats or reorders a step, edits code beside a run, or calls `release` or
 `promote` itself. If a step is wrong, the step is fixed in `team/graph.py`.
 
-**At night** `scripts/nightly.sh` runs one command, `devteam graph <app> --unattended`, for an
-app with `"runner": "graph"`. The run asks whether today is the app's day, and on any other day
+**At night** `scripts/nightly.sh` runs one command, `devteam graph <app> --unattended`. The run asks whether today is the app's day, and on any other day
 only the production question, the alarm and the mail are left of it. A run that stopped half way
 goes on the next night, whatever the day. After `night_minutes` (`config/graph.json`) no long
 step is started, so the next app gets its turn; a release already begun is followed to its end.
-To go back to the old night, delete `runner` from that profile.
 
 With `--unattended` nobody drives. An AI that is not the coder then stands in for questions
 about the work, twice a run at most; what needs the owner ends the run as blocked.

@@ -235,9 +235,9 @@ they fill, never as a value.
 
 ## Watching a nightly run — one session per app, and the way back to OpenCode
 
-An app with `"runner": "graph"` in its `.pipeline/profile.json` has no session to watch: its night is
-`devteam graph <App> --unattended`, and `devteam graph <App> --status` shows every step
-(`docs/graph.md`). The rest of this section is for the other apps.
+A night is `devteam graph <App> --unattended`: there is no session to watch, and
+`devteam graph <App> --status` shows every step (`docs/graph.md`). The rest of this section is
+for an app whose profile says `"runner": "session"`.
 
 The six nightly runs (launchd `com.devteam.nightly.<app>` → `scripts/nightly.sh
 <App>`) pick their host from **one** variable, `LLM_BACKEND`, published by

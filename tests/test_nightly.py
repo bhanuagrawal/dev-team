@@ -56,11 +56,11 @@ class Nightly(unittest.TestCase):
 
     def test_the_switch_is_a_setting_per_app(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for name, profile in (("A", {"runner": "graph"}), ("B", {})):
+            for name, profile in (("A", {"runner": "session"}), ("B", {})):
                 (Path(tmp) / name / ".pipeline").mkdir(parents=True)
                 (Path(tmp) / name / ".git").mkdir()
                 (Path(tmp) / name / ".pipeline/profile.json").write_text(json.dumps(profile))
-            self.assertEqual([scheduler.runner(f"{tmp}/{x}") for x in "ABC"], ["graph", "session", "session"])
+            self.assertEqual([scheduler.runner(f"{tmp}/{x}") for x in "ABC"], ["session", "graph", "graph"])
 
 
 if __name__ == "__main__":

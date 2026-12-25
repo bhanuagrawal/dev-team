@@ -2028,18 +2028,11 @@
  },
  "missing": [
   {
-   "id": "night",
-   "in": "begin",
-   "what": "The nights of the other apps do not use the graph yet",
-   "proof": "One app's night is `devteam graph <app> --unattended`. The others still start one AI session that follows a long written page; coder and reviewer are the same AI there.",
-   "build": "After a few good nights give each app `\"runner\": \"graph\"` in its .pipeline/profile.json, then delete the session half of scripts/nightly.sh."
-  },
-  {
    "id": "commands",
    "in": "begin",
    "what": "Most old commands are still there",
-   "proof": "74 are left. The other apps' nights run them, and the checks tell an AI to run the repair ones (signing-key backup, connections, schedules).",
-   "build": "Move the other apps' nights onto the graph, make each repair command a job of the unblock step, then delete the rest."
+   "proof": "74 are left. The old night, kept as a way back, needs about 45, and the checks tell an AI to run the repair ones (signing-key backup, connections, schedules).",
+   "build": "After a few good nights delete the old half of scripts/nightly.sh, make each repair command a job of the unblock step, then delete the rest."
   }
  ],
  "commands": {
