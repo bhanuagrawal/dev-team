@@ -163,10 +163,6 @@ already runs the same pass.
   this — including a verb written next month — so nobody has to remember a step.
 - **`pick` reconciles again on read**, because a state written by a bypass must
   not hand a delivered task to a run.
-- **`devteam reconcile <project>`** (or `--all`, `--dry-run`) is the same pass as
-  a verb: for a sweep from a schedule or a watcher, and the repair when a writer
-  bypassed `save_state`. Deterministic, idempotent, and it never exits non-zero
-  on staleness.
 - **`doctor` reports it as a WARN**, never BLOCKED — a stale queue is healed on
   the next write; stopping the machine over it would be the one thing this check
   must never do.

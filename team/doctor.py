@@ -694,8 +694,7 @@ def run_doctor(project: Path, log) -> dict:
             report["capabilities"] = {
                 "status": "warn", "blocked": [],
                 "checks_passed": len(rows) - len(cap_bad),
-                "note": cap_mod.summary_line(rows) + " — `devteam capabilities "
-                        f"{project.name}` explains each one",
+                "note": cap_mod.summary_line(rows) + " — each one is named above",
             }
         else:
             report["capabilities"] = {"status": "ready", "blocked": [],
@@ -820,7 +819,7 @@ def run_doctor(project: Path, log) -> dict:
             report["queue"] = {
                 "status": "warn", "blocked": [], "checks_passed": 0,
                 "note": ("; ".join(f"{d['label']} — {d['reason']}" for d in stale[:3])
-                         + " — the next state write (or `devteam reconcile`) drops them"),
+                         + " — the next state write drops them"),
             }
             log(f"doctor queue: WARN — {len(stale)} entr"
                 f"{'y' if len(stale) == 1 else 'ies'} the ledgers already answer: "

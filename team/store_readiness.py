@@ -1311,7 +1311,7 @@ def run_store_readiness_audit(project: Path, tree: Path | None = None) -> list[R
         passed=has_prd,
         severity="BLOCKER" if not has_prd else "INFO",
         detail=f"PRD present ({len(prd_file.read_text(errors='ignore')) if prd_file.is_file() else 0} chars)" if has_prd else "docs/PRD.md is missing or empty",
-        fix="Run `devteam revamp <project>` to synthesize a comprehensive docs/PRD.md anchored to profile vision",
+        fix="Write docs/PRD.md: every feature, the screen it is on, the rival it comes from, all serving the goal",
     ))
 
     stitch_manifest = src / "docs/stitch/manifest.json"

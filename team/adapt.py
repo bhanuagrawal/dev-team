@@ -353,8 +353,7 @@ def run(project: Path, log: RunLog | None = None, apply: bool = True) -> dict:
                 f"`devteam ux-audit {project.name} --all` once"))
         else:
             asks.append(ask(f"{row['detail']} ({row['id']})",
-                            "run `devteam capabilities "
-                            f"{project.name}` for the full table"))
+                            f"run `devteam doctor {project.name}`: its capabilities lines name each one"))
 
     # 8. write (only if something changed) + snapshots + mirrors -------------
     # A standing owner ask is NOT "not current": the shape is fine, the question

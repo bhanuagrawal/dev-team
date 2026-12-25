@@ -732,7 +732,7 @@ def generate_all(project: Path, scenes: list[dict[str, Any]], direction: dict[st
     # Which model painted each cached frame — read from its sidecar, so a run that
     # REUSES the cache can still record the truth instead of an empty `painter`
     # (the record's whole job is saying whether an image model made the frame and
-    # which one — `storefront-status` and the publish gate read it).
+    # which one — the publish gate reads it).
     painters: list[str] = []
     for order, scene in enumerate(scenes):
         name = _poster_name(scene)

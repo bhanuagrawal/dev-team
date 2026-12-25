@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from . import adapt, tavily
-from .core import RunLog, now_iso, pipeline_dir, profile_of, save_json
+from .core import RunLog, pipeline_dir, profile_of
 
 
 DESIGN_DOC_REL = "docs/design.md"
@@ -716,108 +716,6 @@ def should_invoke_stitch(task_description: str, files_affected: list[str] | None
     return rec["mode"] != "bypass", rec["reason"]
 
 
-def curate_stitch_manifest(project: Path, screens_inventory: list[dict[str, Any]]) -> dict[str, Any]:
-    """Maintain a generic, canonical manifest of Stitch screens (no hardcoded domain keywords).
-
-    - Preserves already-approved canonical entries and exported file paths from
-      `docs/stitch/manifest.json`.
-    - Flags obvious scratch/draft experiments (`scratch`, `draft`, `untitled`, `tmp`,
-      `deprecated`, `backup`) and duplicate older titles unless already approved.
-    - Saves to `docs/stitch/manifest.json` AND `.pipeline/stitch_manifest.json`.
-    """
-    tracked_path = project / "docs" / "stitch" / "manifest.json"
-    tracked_path.parent.mkdir(parents=True, exist_ok=True)
-    legacy_path = pipeline_dir(project) / "stitch_manifest.json"
-    legacy_path.parent.mkdir(parents=True, exist_ok=True)
-
-    existing_by_id: dict[str, dict[str, Any]] = {}
-    existing_project_id = ""
-    existing_synced_at = ""
-    if tracked_path.is_file():
-        try:
-            old = json.loads(tracked_path.read_text())
-            existing_project_id = str(old.get("project_id") or "")
-            existing_synced_at = str(old.get("synced_at") or "")
-            for s in old.get("canonical_screens") or []:
-                if s.get("id"):
-                    existing_by_id[str(s["id"])] = s
-        except Exception:
-            pass
-
-    scratch_words = ("scratch", "draft", "untitled", "deprecated", "backup", "throwaway", "experiment")
-
-    canonical_screens: list[dict[str, Any]] = []
-    stale_screens: list[dict[str, Any]] = []
-    seen_titles: dict[str, int] = {}
-
-    for s in screens_inventory:
-        title = str(s.get("title") or "").strip()
-        raw_name = str(s.get("name") or "")
-        screen_id = raw_name.split("/")[-1] if "/" in raw_name else str(s.get("id") or "")
-        if not screen_id:
-            continue
-        t_low = title.lower()
-        is_scratch = any(re.search(rf"\b{re.escape(w)}\b", t_low) for w in scratch_words)
-        prev = existing_by_id.get(screen_id) or {}
-
-        if is_scratch and screen_id not in existing_by_id:
-            stale_screens.append({
-                "id": screen_id,
-                "title": title or screen_id,
-                "status": "CANDIDATE_FOR_CLEANUP",
-            })
-            continue
-
-        entry: dict[str, Any] = {
-            "id": screen_id,
-            "title": title or prev.get("title") or screen_id,
-            "surface": prev.get("surface") or s.get("surface") or "",
-            "type": s.get("deviceType") or prev.get("type") or "MOBILE",
-            "status": "APPROVED",
-        }
-        screen_dir = project / "docs" / "stitch" / "screens" / screen_id
-        if (screen_dir / "index.html").is_file():
-            entry["html"] = f"screens/{screen_id}/index.html"
-        elif prev.get("html"):
-            entry["html"] = prev["html"]
-        if (screen_dir / "screen.png").is_file():
-            entry["screenshot"] = f"screens/{screen_id}/screen.png"
-        elif prev.get("screenshot"):
-            entry["screenshot"] = prev["screenshot"]
-
-        norm_title = re.sub(r"\s+", " ", t_low)
-        if norm_title and norm_title in seen_titles and screen_id not in existing_by_id:
-            # Duplicate title: move the earlier non-pinned duplicate to stale unless pinned
-            prev_idx = seen_titles[norm_title]
-            prev_entry = canonical_screens[prev_idx]
-            if prev_entry["id"] not in existing_by_id:
-                stale_screens.append({
-                    "id": prev_entry["id"],
-                    "title": prev_entry["title"],
-                    "status": "CANDIDATE_FOR_CLEANUP",
-                })
-                canonical_screens[prev_idx] = entry
-                continue
-        seen_titles[norm_title] = len(canonical_screens)
-        canonical_screens.append(entry)
-
-    profile = profile_of(project)
-    pid = existing_project_id or str((profile.get("design") or {}).get("stitch_project_id") or "").split("/")[-1]
-    manifest = {
-        "project": project.name,
-        "project_id": pid,
-        "synced_at": existing_synced_at or now_iso(),
-        "updated_at": now_iso(),
-        "canonical_screens": canonical_screens,
-        "stale_screens": stale_screens,
-        "screen_count": len(canonical_screens),
-        "stale_count": len(stale_screens),
-    }
-    save_json(tracked_path, manifest)
-    save_json(legacy_path, manifest)
-    return manifest
-
-
 def extract_html_summary(html_text: str) -> dict[str, list[str]]:
     """Extract headings, interactive button/link labels, and nav labels from Stitch HTML."""
     if not html_text:
@@ -1029,4 +927,3 @@ All functional CTAs and interaction states are locked upfront. Realize this exac
   * {arch['anti_patterns']}
 {_direction_block(project)}
 """
-

@@ -8,8 +8,7 @@
       "model": "llm"
     },
     "orchestrator": {
-      "model": "orchestrator",
-      "command": "python3 /Users/bhanuagrawal/dev-team/cli.py run-orchestrator {project}"
+      "model": "orchestrator"
     },
     "product_synthesis": {
       "model": "thinker"

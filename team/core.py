@@ -259,8 +259,7 @@ def _reconcile_queue(state: dict) -> None:
     """Drop the queue entries the ledgers already answer (idempotent, no blocking).
 
     A failure here must not cost the write — the ledger row is the record, and a
-    plan that could not be pruned is recoverable (the next save retries, `pick`
-    retries, `devteam reconcile` repairs). It is printed, never swallowed.
+    plan that could not be pruned is recoverable (the next save and `pick` retry). It is printed, never swallowed.
     """
     try:
         from . import queue as queue_mod
@@ -273,7 +272,7 @@ def _reconcile_queue(state: dict) -> None:
                   file=sys.stderr, flush=True)
     except Exception as exc:
         print(f"queue: reconcile FAILED ({exc.__class__.__name__}: {exc}) — the write "
-              "still lands; the next save or `devteam reconcile` retries",
+              "still lands; the next save retries",
               file=sys.stderr, flush=True)
 
 

@@ -163,10 +163,10 @@ memorise sections; follow the pointer.
   accounts is asked first. This answers every "owner ask" below that is a
   decision — see `AGENTS.md` "The standing delegation".
 - **A retired app is not worked on:** when `devteam status <App>` prints
-  `RETIRED`, stop. The owner retired it (`devteam retire`, recorded in its
+  `RETIRED`, stop. The owner retired it (recorded in its
   profile with their words); nothing is planned, built, released or promoted,
   and per-app commands refuse it. Do not work around the refusal — only the
-  owner brings an app back (`devteam unretire`). "All apps" never includes it.
+  owner brings an app back (`devteam graph <App> --request "<their words>"`). "All apps" never includes it.
 - **Worktree Isolation for All Code Edits:** You NEVER edit project code on
   `main` directly. All development must occur strictly inside the isolated
   task worktree (`dt/<task-id>`), and YOU do it — the same session that ran
@@ -227,8 +227,7 @@ memorise sections; follow the pointer.
   CI only reaches internal testing. Reintroduce a NARROW rule only when a real
   incident names what it prevents.
 - **Emulators are torn down, never abandoned.** A run that needs an AVD records
-  a start-of-run baseline (`cli.py emulators <project> --record --reset`;
-  `run-orchestrator` does this automatically) and checks it at run
+  a start-of-run baseline (`cli.py emulators <project> --record --reset`) and checks it at run
   end (`cli.py verify` and `nightly.sh` call `cli.py emulators <project>`).
   The check stops ONLY emulators that appeared during this run and never one
   the owner had open deliberately. Start an AVD through

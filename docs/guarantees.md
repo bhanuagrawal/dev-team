@@ -163,7 +163,7 @@ refuses.
    and compile.
    **A store picture may not describe an older build** (owner ask 2026-11-11):
    `verify` runs `team/storefront_frames.listing_freshness` on every task, and
-   `store-publish` / `store-readiness` / `storefront-status` read the same
+   `store-publish` / `store-readiness` read the same
    function. `docs/storefront-frames.json` records what the shipped frames were
    drawn from — the ref, the last commit that touched the module's sources, the
    versionName, the scene-spec fingerprint, and a sha256 + size per PNG — and the

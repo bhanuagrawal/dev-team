@@ -1,6 +1,6 @@
 # The loop — how a run goes
 
-Loaded by: `devteam tools` · `devteam status` · `devteam takeover`.
+Loaded by: `devteam tools` · `devteam status`.
 Read this when you are about to run work, not when you are choosing it.
 
 **Changed something outside the pipeline?** (a file in the checkout, a commit

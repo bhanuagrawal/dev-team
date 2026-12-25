@@ -43,14 +43,10 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
      "nothing", "nothing (read-only)", True),
     ("tools", "orient", "THIS inventory: every verb, what it writes, what it refuses",
      "nothing", "nothing (read-only)", True),
-    ("takeover", "orient", "the same facts joined, ending in ONE next command",
-     "nothing", "nothing (read-only)", True),
     ("tree", "orient", "the plan as a tree (vision → goals → milestones → queue)",
      "nothing; --open writes .pipeline/goals.html", "no vision", True),
     ("doctor", "orient", "every gate the team can check, as READY/BLOCKED",
      ".pipeline/runs/ log", "never — it reports", True),
-    ("capabilities", "orient", "each team capability, checked against this project",
-     ".pipeline/targets-draft.json (owner approves)", "nothing", True),
     ("analytics", "orient", "does the app record what the PLANNER needs — the declared "
      "contract (activation / completion / features / money) checked against the delivered "
      "tree and the property's own 30-day event table; `--draft` proposes one, `--declare` writes it",
@@ -67,8 +63,6 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
      "nothing — it reports", True),
     ("ux-plan", "orient", "which screens need a UX audit now",
      "nothing", "no declared targets", True),
-    ("storefront-status", "orient", "what the last storefront run actually did",
-     "nothing", "nothing", True),
     # ---- plan -------------------------------------------------------------- #
     ("plan", "plan", "THE PLANNER: reconcile the queue against signal and the tree",
      "state.queue, goal log, .pipeline/research.json", "no vision; flat tree", True),
@@ -91,32 +85,20 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
      "no market terms; fewer than 5 real earning rivals (nothing is invented)", True),
     ("queue", "plan", "queue add/drop/focus, one entry at a time",
      "state.queue", "no goal tree (needs --advances)", True),
-    ("reconcile", "plan", "heal the plan: drop the queue entries the ledgers already "
-                          "answer (runs inside every save_state and before every pick; "
-                          "`--all` sweeps, `--dry-run` reports)",
-     "state.queue, state.queue_events", "nothing — a stale plan is dropped, never a "
-                                        "reason to stop", True),
     ("vision", "plan", "set THE one-sentence goal (owner's words)",
      "profile.goals.vision", "never — the owner is the authority", True),
     ("goal", "plan", "change the goal tree below the vision, with a logged why",
      "profile.goals, goal log", "removing the vision", True),
-    ("align", "plan", "ask whether a request serves a goal; apply the answer",
-     "state goal log (on --apply)", "nothing", True),
     ("admit", "plan", "THE GATE: judge an owner request against the plan, pin it "
                       "at the head — or flag it and queue nothing",
      "state.queue only when the verdict is 'aligned'; admit log otherwise",
      "unknown kind, unknown/done/parked milestone, unmet earlier goal, no --why, "
      "no vision, no --verdict", True),
-    ("retire", "plan", "officially retire an app: auto-promotion off, nightly removed, "
-                       "left out of digest/site/sweeps; per-app commands refuse it",
-     "profile.retired (with the owner's words), schedule", "no --requested-by", True),
     ("strategy", "plan", "what an app is FOR: competitor parity (default — every feature "
                          "the top earning rivals give, free at first, within the allowed "
                          "limit) or the owner's passion project; --show prints the parity matrix",
      "profile.strategy (owner's words); state.strategy_rebuild",
      "--passion/--parity with no --requested-by", True),
-    ("unretire", "plan", "undo `retire` — the app is managed again",
-     "profile.retired removed", "no --requested-by", True),
     ("platform", "plan", "declare what each buildable unit IS to the product: "
                          "shipping | building | dormant | tool (owner's call)",
      "profile.platforms (+ verify.tasks / law_bindings for a new client), state "
@@ -164,9 +146,6 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
      "docs/DESIGN_DIRECTION.md (--init), profile.design_direction", "an unknown status; --approve/--redo with no "
                                                                       "--requested-by; verify refuses a UI diff on a "
                                                                       "colliding or un-redecided look", True),
-    ("revamp", "build", "PRD re-imagination and legacy purge (destructive; Stitch holds the visual spec)",
-     "docs/PRD.md, code (with --purge-codebase)",
-     "a purge outside a worktree; no PRD source", True),
     ("ux-audit", "build", "one neutral first-use reaction over the real screens",
      ".pipeline/ux_audit.json", "no emulator", True),
     ("ux-video", "build", "record declared journeys on a device",
@@ -260,8 +239,6 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
      "state", "nothing", True),
     ("store-readiness", "assets", "Play launch compliance: SDK, assets, schedule",
      "nothing (audits)", "never — it reports", True),
-    ("store-assets", "assets", "audit/generate/score icon + screenshots (the banner is the owner's file)",
-     "distribution/listing/**", "no base assets", True),
     ("storefront-brand", "assets", "the Play icon (Stitch) and banner (owner) — adopted, never generated",
      "distribution/listing/**, docs/storefront-assets.json", "no adopted design", True),
     ("brand", "assets", "owner feedback → Stitch icon → app → listing, one chain",
@@ -282,8 +259,6 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
     ("stitch-retire", "assets", "record a dead Stitch screen: ledger row, no canonical row, no export (dry run without --yes)",
      "docs/stitch/manifest.json, RETIRED.md, .pipeline/stitch_manifest.json",
      "unknown screen; --replaced-by is not canonical", True),
-    ("stitch-curate", "assets", "curate Stitch canvases into a canonical manifest vs stale candidates",
-     "docs/stitch/manifest.json, .pipeline/stitch_manifest.json", "unknown project", True),
     # ---- ops --------------------------------------------------------------- #
     ("site", "ops", "build/serve the report page for every app",
      "site/", "nothing", True),
@@ -313,8 +288,6 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
     ("due", "internal", "is this app's nightly due today? exit 0 due, 3 not due, 4 "
                         "retired (nightly.sh reads it); --mark records today's run",
      "state last nightly run (on --mark)", "nothing", False),
-    ("run-orchestrator", "internal", "spawn a host agent with a prompt",
-     "—", "—", False),
     ("setup", "internal", "install the team's own prerequisites",
      "shell profile", "—", False),
     ("emulators", "internal", "record/reset the emulator baseline",

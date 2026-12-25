@@ -517,8 +517,7 @@ def _details(summary: str, items: list[str]) -> str:
 
 
 def _prd_of(project) -> dict:
-    """The product's own spec, when one exists (`devteam revamp` synthesizes
-    docs/PRD.md). It belongs on the plan page — the goal says WHY, the PRD says
+    """The product's own spec, when one exists (docs/PRD.md). It belongs on the plan page — the goal says WHY, the PRD says
     WHAT — but collapsed, so it never competes with the build order: the
     summary (title, path, size) is visible even when the document is folded."""
     path = project / "docs" / "PRD.md"

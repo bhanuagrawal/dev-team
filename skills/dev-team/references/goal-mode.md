@@ -90,7 +90,7 @@ is true (mirror committed, unchanged, on origin, and this build verified served;
 the verified URL is recorded in `.pipeline/published.json` so `status` can print
 it offline), never a guessed URL. Printed by
 `adapt`, `status`, `record`, `doctor`, `tree`, `publish`,
-`goal add|park|set-status|retire|reparent|revert|review`, `align --apply`,
+`goal add|park|set-status|retire|reparent|revert|review`,
 `vision`, and `queue add|--done`. `pick` and `research` print them on **stderr**
 (their stdout is a machine payload). The owner is therefore never told a change
 happened without being handed the URLs that show it, and the run banner ends with
@@ -108,13 +108,8 @@ lists them and `goal revert` puts the last one back exactly. Only the long-term
 goal stays human-only. The `goal` command is for the owner's own requests and for
 repair — the planner is the standing owner of the plan.
 
-**Alignment:** `devteam align <project> "<task or owner request>"` exports the
-question with the plan attached; the agent answers JSON (`aligned|neutral|
-against|gap` + why/cost/options) and `--apply` records it. `against` exits
-non-zero and prints an owner-facing warning; `gap` means the plan has no place
-for the work — the agent changes the tree rather than squeezing the work under an
-unrelated goal. Verdicts are advisory: recorded and always shown, never silent,
-never silently blocking.
+**Does a request serve the goal?** `devteam admit` judges it against the plan and the rules, and
+queues it first or says why not.
 
 NEXT: `devteam tree <project>` for the live plan; `docs/planning.md` (team
 repo) for the gate that refuses work filed past an unmet goal.

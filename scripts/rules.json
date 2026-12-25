@@ -94,7 +94,7 @@
       "rule": "work is closed when main contains it or origin holds its branch; unfinished work is parked",
       "doc": "docs/loop.md",
       "kind": "code",
-      "enforced_by": "worktrees.park + devteam takeover (parked list)"
+      "enforced_by": "worktrees.park + devteam worktree-prune (parked list)"
     },
     {
       "id": "no-auto-guards",
@@ -184,9 +184,9 @@
     {
       "id": "resume-from-state",
       "rule": "a run's starting position (delivery ref, dirty files, trees, queue head, open asks, next command) is read, not inferred from prose",
-      "doc": "team/takeover.py",
+      "doc": "docs/loop.md",
       "kind": "code",
-      "enforced_by": "devteam takeover"
+      "enforced_by": "devteam status"
     },
     {
       "id": "emulator-boot-zombie-repair",

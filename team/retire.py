@@ -6,7 +6,7 @@ stayed installed, and later changes "for all apps" kept counting it. A retired
 app is now a RECORD in its own profile, written from the owner's words, and
 every place that runs or lists apps reads it:
 
-  * `devteam retire <App>` writes profile.retired, disarms auto-promotion, and
+  * `devteam graph <App> --request "<the owner's words>"` (team/orders.py) writes profile.retired, disarms auto-promotion, and
     removes the nightly schedule (plist deleted, not just booted out);
   * the CLI refuses every per-app command on a retired app except the few in
     ALLOWED_WHEN_RETIRED (it can still be looked at and brought back);
@@ -15,7 +15,7 @@ every place that runs or lists apps reads it:
   * `report.projects()` (digest, site, all-app sweeps) and the schedule plan
     leave it out.
 
-`devteam unretire <App>` reverses the record, again only with the owner's words;
+The same command with words that bring it back reverses the record;
 the schedule is not reinstalled by itself (`devteam setup --schedule auto`).
 """
 from __future__ import annotations
@@ -25,8 +25,7 @@ from pathlib import Path
 from .core import now_iso, profile_of, profile_root, save_json
 
 # Per-app commands that still work on a retired app.
-ALLOWED_WHEN_RETIRED = {"cmd_status", "cmd_graph", "cmd_due", "cmd_retire", "cmd_unretire",
-                        "cmd_schedules"}
+ALLOWED_WHEN_RETIRED = {"cmd_status", "cmd_graph", "cmd_due", "cmd_schedules"}
 HISTORY_KEEP = 20
 
 

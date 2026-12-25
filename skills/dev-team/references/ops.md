@@ -130,7 +130,7 @@ The owner may ask for ONE agent only, and that must work:
      (`--vision-frame`/`--layout`) or Stitch (`--design-frame` → `--adopt-frame`). `--frame` then
      writes `01_<slug>.png` … and removes pipeline-owned frames the review cut. `--builtin` ships
      the plain template and must be passed DELIBERATELY — it is never the fallback, and
-     `storefront-build` refuses rather than default to it. The critic (`store-assets`) fails a
+     `storefront-build` refuses rather than default to it. The critic (inside `storefront-build`) fails a
      listing that still carries a monetization frame, `icon = null`/flat placeholder tiles, or an
      order that disagrees with the review.
   3b. **The icon is a STITCH design; the banner is the OWNER's file.** `devteam storefront-brand <project>

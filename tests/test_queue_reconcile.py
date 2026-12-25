@@ -2,7 +2,7 @@
 
 Owner directive 2026-11-16: "never get blocked just because plan is stale, re plan".
 So reconciliation lives in the WRITE (`save_state`), is re-checked at the read
-that matters (`pick`), has a verb for a sweep (`devteam reconcile`), and is a WARN
+that matters (`pick`), and is a WARN
 in doctor — never BLOCKED.
 
 These tests pin the three things that make "it can't be forgotten" true:
@@ -139,7 +139,7 @@ class SaveStateHealsTest(unittest.TestCase):
 
             written = core.state_of(project)
             # The ledger is the record: the entry survives a broken pass, and the
-            # next save or `devteam reconcile` retries it.
+            # next save retries it.
             self.assertEqual(["already-done"], [q["label"] for q in written["queue"]])
 
 

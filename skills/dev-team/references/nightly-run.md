@@ -242,8 +242,8 @@ commands, in order, with the reasoning and the failure branches.
    → WORKTREE_PATH / WORKTREE_BRANCH / WORKTREE_BASE / DEVELOP_SKILL / TASK_SPEC.
    Read that output as the run's coordinates; nothing else tells you where to work.
    Then `python3 <team>/cli.py emulators <project> --record --reset` — record the
-   start-of-run emulator baseline. `run-orchestrator` does this automatically, but
-   a STEP-BY-STEP run (this numbered procedure) does not, and the run-end leak
+   start-of-run emulator baseline. The nightly script has done it already; by
+   hand you do it, because the run-end leak
    check trusts whatever baseline file is on disk: with none (or a stale one that
    predates the owner opening an emulator) `verify` classifies a device the owner
    started themselves as "leaked" and stops it, breaking the "never stop an

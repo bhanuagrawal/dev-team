@@ -189,8 +189,8 @@ _DECISION = (r"\bwhich (?:property|account|app|one|option|plan|tier|name|version
 # terminate when the underlying property does not exist (seen 2026-11-10). Keep
 # this list to verbs whose only job is to read; a verb that writes belongs out.
 AUDIT_VERBS: set[str] = {
-    "doctor", "status", "tools", "takeover", "tree", "asks", "alarm", "coverage",
-    "capabilities", "closure", "poll", "ux-plan", "storefront-status",
+    "doctor", "status", "tools", "tree", "asks", "alarm", "coverage",
+    "closure", "poll", "ux-plan",
     "store-readiness",
     # `devteam law <project>` shows the clauses; its write path (--amend/--add)
     # needs the owner's own words in --requested-by, so an ask whose fix is

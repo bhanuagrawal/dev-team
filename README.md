@@ -365,13 +365,8 @@ human-only. Every review also leaves a stamp (`plan_review`) that `status` print
 and `pick` warns about on stderr when it is missing for today — a skipped plan
 review is visible, never silent, and never a hard block.
 
-**Alignment is a judgement, so it is done by an agent, and never silently.**
-`devteam align <project> "<task or request>"` exports the question with the plan
-attached; the agent answers `aligned | neutral | against | gap` with why, cost and
-options; `--apply` records it. `against` warns the owner in plain words; `gap`
-means the plan has no place for the work — so the team changes the tree rather
-than squeezing the work under an unrelated goal. Both are advisory: recorded,
-always shown, never blocking.
+**Does a request serve the goal?** `devteam admit` judges it against the plan and the rules, and
+queues it first or says why not. Nothing is built from a request that skipped it.
 
 ## What the owner sees
 
@@ -513,7 +508,6 @@ python3 cli.py tree <project> [--html] [--open] # the plan, locally
 python3 cli.py publish <project>                # put the plan on the repo now
 python3 cli.py goal <project> add|park|set-status|retire|reparent|revert|review|log
 python3 cli.py vision <project> "one sentence"  # the owner's goal
-python3 cli.py align <project> "<request>" [--apply]
 python3 cli.py emulators <project> [--record [--reset]]
 python3 cli.py alarm <project> ; python3 cli.py poll <project> ; python3 cli.py schedules
 python3 cli.py ux-plan  <project> [--json]     # which screens need a UX audit now
@@ -570,7 +564,7 @@ alarms. Zero LLM, zero project names.
 cli.py                  deterministic CLI (above)
 team/                   core, adapt, scan, goals, tree, publish, research (the
                         planner engine), queue, verify, worktrees, shipper,
-                        scribe, doctor, alarm, emulator, scheduler, align
+                        scribe, doctor, alarm, emulator, scheduler
 scripts/nightly.sh      launchd entry point
 config/runtimes.json    role → model (the only thing pinned)
 skills/dev-team/        THE contract any orchestrator agent must follow

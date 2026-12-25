@@ -108,7 +108,7 @@ def manifest_project_mismatch(project: Path, root: Path | None = None) -> str | 
         return (
             f"STITCH MANIFEST MISMATCH — docs/stitch/manifest.json tracks project {mpid}, "
             f"but .pipeline/profile.json declares stitch_project_id {pid}. "
-            f"Run `devteam stitch-export {project.name}` (or `devteam stitch-curate {project.name}`) first."
+            f"Run `devteam stitch-export {project.name}` first."
         )
     return None
 

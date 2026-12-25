@@ -1596,7 +1596,7 @@ def verify_all(project: Path, worktree: Path, base: str, log, gradle: bool = Tru
                 "owns can change without any audit noticing")
     except Exception as e:  # a dead check must SAY it is dead, not vanish silently
         log(f"ux: could not check (no audit signal): {e} — "
-            "`devteam capabilities <project>` names what is missing")
+            "`devteam doctor <project>` names what is missing")
 
     # The MOTION half: a changed screen can leave a recorded flow describing an
     # older build. Same deal — a warning that names the flow, never a gate.

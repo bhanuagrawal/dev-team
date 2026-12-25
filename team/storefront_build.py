@@ -313,7 +313,7 @@ def run_begin(project: Path, path: str, log=None) -> dict[str, Any]:
     no trace, and the next reader could not tell a killed run from one that never
     began (observed 2026-11-01 — a subagent reported "build is running" and the
     process was already dead). The record names the pid and the step, so the next
-    invocation — or `devteam storefront-status` — can see the interruption and
+    invocation (and `store-publish`) can see the interruption and
     resume, instead of guessing.
     """
     import os as _os

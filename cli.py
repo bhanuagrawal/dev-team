@@ -27,8 +27,7 @@ from team import alarm, emulator, goals, scribe, scan, scheduler, shipper  # noq
 from team import verify as _verify_env  # noqa: E402,F401 — importing it pins JAVA_HOME for every Gradle child
 from team.core import (  # noqa: E402
     RunLog, TEAM_ROOT, agent_argv, load_json, now_iso, pipeline_dir, profile_of,
-    resolve_model, resolve_project, role_cfg, run as sys_run, runtimes,
-    save_json, save_state, state_of, today,
+    resolve_project, role_cfg, runtimes, save_json, save_state, state_of, today,
 )
 
 from team.ledger import (  # noqa: E402
@@ -328,45 +327,6 @@ def cmd_connections(args: argparse.Namespace) -> int:
     return 0 if all(r["ok"] for r in table) else 1
 
 
-def cmd_run_orchestrator(args: argparse.Namespace) -> int:
-    """Boot the orchestrator: an agentic tool of the ENVIRONMENT's choosing,
-    running with the dev-team skill. No vendor is baked in — the launch command
-    comes from roles.orchestrator.command or DEVTEAM_AGENT_CMD."""
-    project = resolve_project(args.project)
-    cfg = role_cfg("orchestrator")
-    log = RunLog(project, "orchestrator-" + today())
-    # Emulator bookkeeping (run start): a baseline of what was ALREADY running,
-    # so the run end stops only what this run started.
-    emulator.record_baseline(project, log, reset=True)
-    prompt = args.prompt or (
-        "You are the dev-team orchestrator. Load and follow the dev-team skill in "
-        "full. Run tonight's pipeline: status → asks → PLAN (the planner re-reads "
-        "every signal and decides priority and which entries one run clubs into "
-        "one release) → pick the run it handed over → worktree-start (it prints "
-        "the tree, the task spec and the develop skill) → implement the task "
-        "YOURSELF in that tree, following skills/dev-team/references/develop.md, "
-        "then verify the worktree → release on green → record → "
-        "autopromote --run --yes (the owner's recorded promotion asks: the "
-        "per-app provision and the weekly rule that promotes when production is "
-        "older than 7 days, read live from Play) → alarm. "
-        "Do not spawn a developer subagent: the work is yours. "
-        "Project: "
-        f"{project.name} (absolute path: {project}). Report a compact summary of "
-        "what shipped.")
-    argv = agent_argv(cfg, prompt, "orchestrator")
-    if not argv:
-        raise SystemExit(
-            "no orchestrator command — set roles.orchestrator.command in "
-            "config/runtimes.json or export DEVTEAM_AGENT_CMD "
-            "(e.g. '<your-tool> run --model {model} {prompt}')")
-    print(f"orchestrator: {argv[0]} | model {resolve_model(cfg) or 'tool default'} "
-          f"| project {project}", flush=True)
-    # capture=False: the orchestrator's output streams to the caller's stdio
-    # (launchd log) instead of being buffered until exit.
-    r = sys_run(argv, None, timeout=args.timeout, capture=False)
-    return r.returncode
-
-
 def cmd_queue(args: argparse.Namespace) -> None:
     project = resolve_project(args.project)
     state = state_of(project)
@@ -466,58 +426,6 @@ def cmd_queue(args: argparse.Namespace) -> None:
             print_page(project, "the queue changed")
     else:
         print(json.dumps(queue, indent=2))
-
-
-def cmd_reconcile(args: argparse.Namespace) -> int:
-    """THE PLAN HEALS ITSELF: drop the queue entries the ledgers already answer.
-
-    The same pass `save_state` runs on every write, offered as a verb so a
-    schedule or a watcher can sweep a project that nobody has written to. It is
-    deterministic and idempotent and it never refuses: staleness is fixed here,
-    never a reason to stop. Judgement (re-scoping, splitting, superseding by a
-    newer change) stays with the planner — this only removes what the ledgers
-    answer and collapses an exact duplicate.
-    """
-    from team import queue as queue_mod
-
-    if getattr(args, "all", False):
-        from team.report import projects as all_projects
-        targets = all_projects()
-        if not targets:
-            print("reconcile --all: no onboarded projects found")
-            return 0
-    elif args.project:
-        targets = [resolve_project(args.project)]
-    else:
-        print("reconcile: name a project (or --all)")
-        return 2
-
-    total = 0
-    for project in targets:
-        state = state_of(project)
-        before = len(state.get("queue") or [])
-        result = queue_mod.reconcile(state)
-        if result["changed"] and not getattr(args, "dry_run", False):
-            save_state(project, state)
-        total += len(result["dropped"])
-        head = ("  " if len(targets) == 1 or not result["changed"]
-                else f"=== {project.name} ===\n  ")
-        if result["dropped"]:
-            lines = [f"{head}queue: dropped {len(result['dropped'])} — "
-                     + ("would drop (dry run)" if getattr(args, "dry_run", False)
-                        else "already answered by the ledgers")]
-            lines += [f"    x {d['label']}  ({d['reason']})" for d in result["dropped"]]
-            lines.append(f"    {result['kept']} still open (was {before})")
-            print("\n".join(lines))
-        elif len(targets) > 1:
-            print(f"=== {project.name} ===\n  queue: clean — every entry is still open work")
-        else:
-            print(f"queue: clean — every one of the {result['kept']} entr"
-                  f"{'y' if result['kept'] == 1 else 'ies'} is still open work")
-    if len(targets) > 1:
-        print(f"RECONCILE: {total} stale entr{'y' if total == 1 else 'ies'} "
-              f"across {len(targets)} app(s)")
-    return 0
 
 
 def cmd_rc(args: argparse.Namespace) -> None:
@@ -851,40 +759,6 @@ def cmd_goal(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_align(args: argparse.Namespace) -> int:
-    """Does this serve a goal? The verdict comes from an agent; code records it."""
-    from team import align as align_mod
-    project = resolve_project(args.project)
-    if args.apply:
-        entry = align_mod.apply_file(project, Path(args.apply))
-        print(align_mod.line(entry))
-        if entry["verdict"] in ("against", "gap"):
-            print("\nOWNER, THIS ONE NEEDS YOUR EYES — the team is not hiding it: "
-                  + ("this spends time against a goal you set."
-                     if entry["verdict"] == "against" else
-                     "the work may be right but the plan has no place for it; "
-                     "the team changed the tree and is telling you here."))
-        from team import tree as tree_mod
-        tree_mod.write(project)
-        print_page(project, "refreshed by this alignment record")
-        return 1 if entry["verdict"] == "against" else 0
-    request = args.request or ""
-    if not request:
-        raise SystemExit("align needs the request to judge as text, e.g.\n"
-                         "  devteam align <project> \"add a dark mode toggle\"")
-    task = None
-    if args.task_spec:
-        task = json.loads(task_spec_path(project, args.task_spec).read_text())
-    prompt = align_mod.alignment_prompt(project, request, task)
-    side = pipeline_dir(project) / "alignment-prompt.txt"
-    side.write_text(prompt + "\n")
-    (pipeline_dir(project) / "alignment-request.txt").write_text(request.strip() + "\n")
-    print(prompt)
-    print(f"\n[written to {side} — hand it to your agent, then:\n"
-          f" python3 cli.py align {project} --apply <the json it wrote>]")
-    return 0
-
-
 def cmd_plan(args: argparse.Namespace) -> int:
     """THE PLANNER — one agent, one job, run by step 2 of EVERY run.
 
@@ -967,7 +841,7 @@ def cmd_status(args: argparse.Namespace) -> None:
         print(f"== {profile['name']} ==")
         print(retire_mod.line(project))
         print("This app is retired: nothing is planned, built, released or promoted. "
-              f"`devteam unretire {project.name} --requested-by \"<owner's words>\"` brings it back.")
+              f"`devteam graph {project.name} --request \"<the owner's words>\"` brings it back.")
         return
     surfaces = scan.scan_surfaces(project)
     print(f"== {profile['name']} ==")
@@ -1383,7 +1257,7 @@ def cmd_schedules(args: argparse.Namespace) -> None:
         name = job['project'] or job['label']
         _, why = scheduler.is_due(name) if job['project'] else (True, "")
         if job['project'] and not scheduler.live_names([name]):
-            why = f"RETIRED — schedule left over; `devteam retire {name}` removes it"
+            why = f"RETIRED — schedule left over; `devteam setup --project {name} --schedule manual` removes it"
         print(f"{'  ⚠' if not ok else '   '} {name:<18} {slots}  {why}")
         if job['project'] and name in live:
             g_ok, g_why = scheduler.gap_check(name)
@@ -1421,20 +1295,6 @@ def cmd_due(args: argparse.Namespace) -> int:
     return 0 if due else 3
 
 
-def cmd_retire(args: argparse.Namespace) -> int:
-    """Officially retire an app — see team/retire.py."""
-    from team import retire
-    project = resolve_project(args.project)
-    if retire.is_retired(project):
-        print(f"{project.name}: already {retire.line(project)}")
-        return 0
-    retire.retire(project, requested_by=args.requested_by, why=args.why or "")
-    print(f"{project.name}: {retire.line(project)}")
-    print("  auto-promotion off · nightly schedule removed · left out of digest, "
-          "site, sweeps and schedules · per-app commands refuse it")
-    return 0
-
-
 def cmd_strategy(args: argparse.Namespace) -> int:
     """THE STRATEGY — passion project or competitor parity (team/strategy.py)."""
     from team import strategy
@@ -1459,47 +1319,6 @@ def cmd_strategy(args: argparse.Namespace) -> int:
     if strategy.rebuild_due(project):
         print(f"  next: devteam plan {project.name}   (the result carries the parity matrix)")
     return 0
-
-
-def cmd_unretire(args: argparse.Namespace) -> int:
-    from team import retire
-    project = resolve_project(args.project)
-    if not retire.is_retired(project):
-        print(f"{project.name}: not retired")
-        return 0
-    retire.unretire(project, requested_by=args.requested_by)
-    print(f"{project.name}: back in the team. Its nightly is NOT reinstalled — "
-          f"`devteam setup {project.name} --schedule auto` does that; auto-promotion "
-          "stays off until `devteam autopromote --on`.")
-    return 0
-
-
-def cmd_capabilities(args: argparse.Namespace) -> int:
-    """What the team can do, and whether THIS project is wired for it.
-
-    A capability that lands as a new command is invisible to `adapt` (which
-    compares data shape), so a project can run green for months without it. This
-    is the table that says so out loud.
-    """
-    project = resolve_project(args.project)
-    from team import capabilities as cap_mod
-    rows = cap_mod.review(project)
-    if getattr(args, "json", False):
-        print(json.dumps(rows, indent=2))
-        return 0
-    print(f"== {project.name} ==")
-    for r in rows:
-        mark = {"ok": "✓", "n/a": "·"}.get(r["status"], "!")
-        print(f"  {mark} {r['id']}: {r['status']} — {r['detail']}")
-        if r["status"] not in ("ok", "n/a"):
-            print(f"      what: {r['what']}")
-            print(f"      why:  {r['why']}")
-            print(f"      fix:  see `devteam adapt {project.name}` (it writes the "
-                  f"ask and any draft) "
-                  f"{'— owner-approved' if r['owner_approved'] else ''}")
-    if all(r["status"] in ("ok", "n/a") for r in rows):
-        print("  every capability the team ships is wired for this project")
-    return 0 if all(r["status"] in ("ok", "n/a") for r in rows) else 1
 
 
 def cmd_analytics(args: argparse.Namespace) -> int:
@@ -2043,55 +1862,6 @@ def cmd_competition(args: argparse.Namespace) -> int:
     for r in ch.get("reopens_rebuild") or []:
         print(f"  ! market moved: {r}")
     return 0 if res.get("status") == "ok" else 1
-
-
-def cmd_revamp(args: argparse.Namespace) -> int:
-    """Coordinate full-spectrum app revamp, PRD re-imagination, and legacy codebase purging."""
-    project = resolve_project(args.project)
-    log = RunLog(project, "revamp-" + today())
-    from team import revamp
-
-    wt = Path(args.worktree) if getattr(args, "worktree", None) else None
-
-    if getattr(args, "purge_ui", False):
-        purged = revamp.purge_codebase(project, target_tree=wt, full_codebase=False, log=log)
-        print(f"\nLegacy UI Purge Complete:")
-        print(f"  Target: {wt or project}")
-        print(f"  Archived UI Files: {len(purged)}")
-        for p in purged[:15]:
-            print(f"    - {p}")
-        if len(purged) > 15:
-            print(f"    ... and {len(purged) - 15} more files")
-        return 0
-
-    if getattr(args, "purge_codebase", False):
-        purged = revamp.purge_codebase(project, target_tree=wt, full_codebase=True, log=log)
-        print(f"\nLegacy Codebase Purge Complete:")
-        print(f"  Target: {wt or project}")
-        print(f"  Archived Code Files: {len(purged)}")
-        for p in purged[:15]:
-            print(f"    - {p}")
-        if len(purged) > 15:
-            print(f"    ... and {len(purged) - 15} more files")
-        return 0
-
-    res = revamp.run_revamp(
-        project,
-        focus=getattr(args, "focus", "") or "",
-        target_tree=wt,
-        force=not getattr(args, "no_force", False),
-        log=log,
-    )
-    print(f"\nApp Revamp Architecture Ready:")
-    print(f"  PRD: {res.get('prd')}")
-    print(f"  Competition Recon: {res.get('competition')}")
-    print(f"  Design System: {res.get('design')}")
-    print(f"  Invalidated Stale Assets: {res.get('invalidated_assets')}")
-    print(f"  Purged Legacy Code Files: {res.get('purged_legacy_code_count')}")
-    print("\nNext Steps:")
-    for ns in res.get("next_steps", []):
-        print(f"  {ns}")
-    return 0
 
 
 def cmd_research(args: argparse.Namespace) -> int:
@@ -3056,21 +2826,6 @@ def cmd_storefront_direction(args: argparse.Namespace) -> int:
     return 1 if issues else 0
 
 
-def cmd_takeover(args: argparse.Namespace) -> int:
-    """The state join: what is true now, and what the next run must do."""
-    import json as _json
-
-    project = resolve_project(args.project)
-    from team import takeover
-
-    b = takeover.brief(project)
-    if getattr(args, "json", False):
-        print(_json.dumps(b, indent=2, default=str))
-    else:
-        print(takeover.format_brief(b))
-    return 0
-
-
 def cmd_gemini_auth(args: argparse.Namespace) -> int:
     """Manage or verify persistent Playwright login for Gemini image generation."""
     from team import gemini_browser
@@ -3108,21 +2863,6 @@ def cmd_gemini_auth(args: argparse.Namespace) -> int:
     print(f"Starting Gemini authentication flow for profile at {profile}...")
     ok = gemini_browser.auth_flow(log=print)
     return 0 if ok else 1
-
-
-def cmd_storefront_status(args: argparse.Namespace) -> int:
-    """Did the storefront pass finish, die, or never run — and may it ship?"""
-    import json as _json
-
-    project = resolve_project(args.project)
-    from team import storefront_build as sb
-
-    brief = sb.status(project)
-    if getattr(args, "json", False):
-        print(_json.dumps(brief, indent=2, default=str))
-    else:
-        print(sb.format_status(brief))
-    return 0 if brief.get("publishable") else 1
 
 
 def cmd_storefront_build(args: argparse.Namespace) -> int:
@@ -3272,29 +3012,6 @@ def cmd_docs_audit(args: argparse.Namespace) -> int:
     if groups and (getattr(args, "check", False) or not getattr(args, "fix", False)):
         exited = 1
     return exited
-
-
-def cmd_store_assets(args: argparse.Namespace) -> int:
-    project = resolve_project(args.project)
-    from team.core import delivery_notice
-    print(delivery_notice(project))
-    if getattr(args, "generate", False):
-        from team.marketing_asset_generator import generate_all_marketing_templates, render_storefront_assets
-        print(f"~ synthesizing marketing storefront templates for {project.name}")
-        generate_all_marketing_templates(project)
-        print(f"~ rendering marketing storefront PNGs via headless Chrome")
-        res = render_storefront_assets(project, log=print)
-        print(f"  rendered {res.get('count', 0)} visual assets")
-    elif getattr(args, "render_only", False):
-        from team.marketing_asset_generator import render_storefront_assets
-        print(f"~ rendering marketing storefront PNGs via headless Chrome")
-        res = render_storefront_assets(project, log=print)
-        print(f"  rendered {res.get('count', 0)} visual assets")
-
-    from team.asset_critic import review_store_assets, format_critic_report
-    report = review_store_assets(project)
-    print(format_critic_report(report))
-    return 0 if report.get("score", 0) >= 80 else 1
 
 
 def cmd_storefront_brand(args: argparse.Namespace) -> int:
@@ -4923,53 +4640,6 @@ def _adopt_stitch_draft(project: Path, root: Path, clean_pid: str, draft: dict,
             "html": (refreshed or {}).get("html")}
 
 
-def cmd_stitch_curate(args: argparse.Namespace) -> int:
-    project = resolve_project(args.project)
-    from team.design import curate_stitch_manifest
-    from team import stitch_mcp
-
-    screens: list[dict] = []
-    if getattr(args, "screens_json", None) and Path(args.screens_json).is_file():
-        raw = json.loads(Path(args.screens_json).read_text())
-        screens = raw.get("screens", raw if isinstance(raw, list) else [])
-    else:
-        profile = profile_of(project)
-        stitch_pid = str((profile.get("design") or {}).get("stitch_project_id") or "")
-        if stitch_pid:
-            try:
-                screens = stitch_mcp.list_screens(stitch_pid)
-            except stitch_mcp.StitchError as exc:
-                print(f"  ! could not query live Stitch project ({exc}); falling back to local manifest/exports")
-        if not screens:
-            for mpath in (project / "docs" / "stitch" / "manifest.json",
-                          pipeline_dir(project) / "stitch_manifest.json"):
-                if mpath.is_file():
-                    try:
-                        screens = json.loads(mpath.read_text()).get("canonical_screens") or []
-                        if screens:
-                            break
-                    except Exception:
-                        pass
-        if not screens and (project / "docs" / "stitch" / "screens").is_dir():
-            for d in sorted((project / "docs" / "stitch" / "screens").iterdir()):
-                if d.is_dir():
-                    screens.append({"id": d.name, "title": d.name})
-
-    manifest = curate_stitch_manifest(project, screens)
-    print("STITCH CANVAS CURATION MANIFEST")
-    print("=" * 60)
-    print(f"PROJECT: {manifest.get('project')}")
-    print(f"CANONICAL SCREENS ({manifest.get('screen_count')}):")
-    for s in manifest.get("canonical_screens", []):
-        print(f"  ✓ {str(s.get('id'))[:12]}: {s.get('title')}")
-    print(f"\nCANDIDATES FOR CLEANUP / OBSOLETE ({manifest.get('stale_count')}):")
-    for s in manifest.get("stale_screens", []):
-        print(f"  ✗ {str(s.get('id'))[:12]}: {s.get('title')}")
-    print("=" * 60)
-    print(f"Saved canonical manifest to: {project}/docs/stitch/manifest.json")
-    return 0
-
-
 def cmd_ads(args: argparse.Namespace) -> int:
     """Paid acquisition for one app: plan first, then create — never the other way.
 
@@ -5234,7 +4904,6 @@ def main() -> None:
                    help="PRODUCT.md clause(s) a NEW entry serves, e.g. P2 or P2,P16 "
                         "(with --reason saying why)")
     q.set_defaults(fn=cmd_queue)
-    ro = sub.add_parser("run-orchestrator"); ro.add_argument("project"); ro.add_argument("--prompt"); ro.add_argument("--timeout", type=int, default=5400); ro.set_defaults(fn=cmd_run_orchestrator)
     v = sub.add_parser("verify");      v.add_argument("project"); v.add_argument("--worktree"); v.add_argument("--task-spec"); v.add_argument("--skip-gradle", action="store_true"); v.add_argument("--skip-walks", action="store_true", help="every gate except the device walks; never recorded, so it cannot unlock a release"); v.set_defaults(fn=cmd_verify)
     ci_p = sub.add_parser("ci", help="print or write the canonical release workflow (tag → AAB → Play internal)")
     ci_p.add_argument("project")
@@ -5426,14 +5095,6 @@ def main() -> None:
     comp.add_argument("--terms", nargs="+", help="the market's Play search terms (saved to the profile)")
     comp.add_argument("--apply-features", help="apply a feature-inventory answer written by the host agent")
     comp.set_defaults(fn=cmd_competition)
-    rvp = sub.add_parser("revamp", help="execute full-spectrum app revamp, PRD re-imagination, and legacy codebase purging")
-    rvp.add_argument("project")
-    rvp.add_argument("--focus", help="focus topic or domain thesis (defaults to app vision)")
-    rvp.add_argument("--worktree", help="path to task worktree for isolated development / codebase purging")
-    rvp.add_argument("--purge-ui", action="store_true", help="safely purge and archive obsolete legacy UI screens from worktree")
-    rvp.add_argument("--purge-codebase", action="store_true", help="mechanically purge and archive all legacy Kotlin/Java application code and tests")
-    rvp.add_argument("--no-force", action="store_true", help="do not force asset invalidation or doc re-synthesis")
-    rvp.set_defaults(fn=cmd_revamp)
     pl = sub.add_parser("plan", help="THE PLANNER — step 2 of every run: review the plan "
                                      "against fresh data, maintain the tree and the queue, "
                                      "and hand this run its task (the queue head)")
@@ -5496,11 +5157,6 @@ def main() -> None:
     du.add_argument("project")
     du.add_argument("--mark", action="store_true", help="record today as this app's last run")
     du.set_defaults(fn=cmd_due)
-    rt = sub.add_parser("retire", help="officially retire an app (owner's words required)")
-    rt.add_argument("project")
-    rt.add_argument("--requested-by", required=True, help="the owner's own words")
-    rt.add_argument("--why", help="one line: why the app is retired")
-    rt.set_defaults(fn=cmd_retire)
     sg = sub.add_parser("strategy", help="what an app is FOR: competitor parity (default) "
                                          "or the owner's passion project")
     sg.add_argument("project")
@@ -5514,17 +5170,6 @@ def main() -> None:
     sg.add_argument("--requested-by", default="", help="the owner's own words")
     sg.add_argument("--why", default="", help="one line")
     sg.set_defaults(fn=cmd_strategy)
-    urt = sub.add_parser("unretire", help="bring a retired app back (owner's words required)")
-    urt.add_argument("project")
-    urt.add_argument("--requested-by", required=True, help="the owner's own words")
-    urt.set_defaults(fn=cmd_unretire)
-    cp = sub.add_parser(
-        "capabilities",
-        help="what the team can do, and whether this project is wired for it "
-             "(a capability that landed as a new command is invisible to adapt)")
-    cp.add_argument("project")
-    cp.add_argument("--json", action="store_true")
-    cp.set_defaults(fn=cmd_capabilities)
     an = sub.add_parser(
         "analytics",
         help="the declared analytics contract, checked against the delivered tree and "
@@ -5679,22 +5324,11 @@ def main() -> None:
     g.add_argument("--last", action="store_true",
                    help="revert: undo the most recent change (the only mode)")
     g.set_defaults(fn=cmd_goal)
-    al = sub.add_parser("align")
-    al.add_argument("project")
-    al.add_argument("request", nargs="?", help="the task or owner request to judge")
-    al.add_argument("--task-spec", help="judge a picked task spec instead of free text")
-    al.add_argument("--apply", help="apply a verdict JSON the agent wrote")
-    al.set_defaults(fn=cmd_align)
     sr = sub.add_parser("store-readiness", help="audit project for Google Play Store launch readiness")
     sr.add_argument("project")
     sr.add_argument("--generate", action="store_true", help="generate missing storefront listing files, hosted privacy HTML, and starter assets")
     sr.add_argument("--score-assets", action="store_true", help="score visual storefront assets against ASO quality criteria")
     sr.set_defaults(fn=cmd_store_readiness)
-    sa = sub.add_parser("store-assets", help="audit, generate, and score Google Play visual storefront assets (icon, feature graphic, screenshots)")
-    sa.add_argument("project")
-    sa.add_argument("--generate", action="store_true", help="synthesize marketing HTML templates and render PNG assets to distribution/listing/en-US/images")
-    sa.add_argument("--render-only", action="store_true", help="render existing HTML templates to PNGs without regenerating templates")
-    sa.set_defaults(fn=cmd_store_assets)
     sbr = sub.add_parser("storefront-brand",
                          help="the listing's brand assets: the Play icon (a Stitch design, "
                               "adopted) and the feature graphic (the owner's file, adopted)")
@@ -5876,15 +5510,6 @@ def main() -> None:
     rpl.add_argument("--dry-run", action="store_true", help="report only, write nothing")
     rpl.add_argument("--no-llm", action="store_true", help="collect and write the planner prompt instead")
     rpl.set_defaults(fn=cmd_replan)
-    rec = sub.add_parser(
-        "reconcile",
-        help="heal the plan: drop the queue entries the ledgers already answer "
-             "(the same pass save_state runs on every write; never refuses)")
-    rec.add_argument("project", nargs="?", help="omit with --all")
-    rec.add_argument("--all", action="store_true", help="sweep every onboarded app")
-    rec.add_argument("--dry-run", action="store_true",
-                     help="report what would be dropped, write nothing")
-    rec.set_defaults(fn=cmd_reconcile)
     cl = sub.add_parser("closure",
                         help="CLOSURE: is a 'done' real? A branch whose tasks are all "
                              "delivered but whose measures have no evidence is a GAP — "
@@ -5929,12 +5554,6 @@ def main() -> None:
                          "pixel-crisp and why the poster cannot do it. Recorded and gated at publish.")
     sb.add_argument("--publish", action="store_true", help="upload + commit the listing after the gates pass")
     sb.add_argument("--force", action="store_true", help="replace an existing composition")
-    sfs = sub.add_parser("storefront-status",
-                         help="what the storefront pass last did (finished / interrupted / never ran) "
-                              "and whether the listing may ship — read from files, not from a report")
-    sfs.add_argument("project")
-    sfs.add_argument("--json", action="store_true")
-    sfs.set_defaults(fn=cmd_storefront_status)
     gma = sub.add_parser("gemini-auth",
                          help="authenticate or check persistent headless Playwright for Gemini asset generation")
     gma.add_argument("--status", action="store_true", help="check status of persistent profile and prerequisites")
@@ -5956,11 +5575,6 @@ def main() -> None:
     sd.add_argument("--print", action="store_true", help="with --seed: print the skeleton instead of writing it")
     sd.add_argument("--json", action="store_true")
     sd.set_defaults(fn=cmd_storefront_direction)
-    tk = sub.add_parser("takeover",
-                        help="where this project stands, from state alone — and the ONE next command")
-    tk.add_argument("project")
-    tk.add_argument("--json", action="store_true", help="machine-readable brief")
-    tk.set_defaults(fn=cmd_takeover)
     da = sub.add_parser("docs-audit",
                         help="find the team's own docs stating the same requirement twice; newest wins, older copy removed")
     da.add_argument("--fix", action="store_true",
@@ -6167,10 +5781,6 @@ def main() -> None:
     swr.add_argument("--no-commit", action="store_true", help="skip auto-committing docs/stitch")
     swr.add_argument("--worktree", help="optional worktree path to write docs/stitch into")
     swr.set_defaults(fn=cmd_stitch_write)
-    scur = sub.add_parser("stitch-curate", help="inventory and curate Stitch canvas screens into canonical manifest vs stale candidate screens")
-    scur.add_argument("project")
-    scur.add_argument("--screens-json", help="path to raw Stitch list_screens JSON dump")
-    scur.set_defaults(fn=cmd_stitch_curate)
     sad = sub.add_parser("stitch-adopt",
                          help="adopt a reviewed draft screen onto a surface's own Stitch id (no fork, nothing to retire)")
     sad.add_argument("project")
@@ -6212,8 +5822,8 @@ def _refuse_retired(args: argparse.Namespace) -> None:
         return
     if retire.is_retired(project):
         raise SystemExit(f"{project.name}: {retire.line(project)}. Nothing runs on a "
-                         f"retired app — `devteam unretire {project.name} "
-                         "--requested-by \"<owner's words>\"` brings it back.")
+                         f"retired app — `devteam graph {project.name} "
+                         "--request \"<the owner's words>\"` brings it back.")
 
 
 def cmd_stitch_export(args: argparse.Namespace) -> int:

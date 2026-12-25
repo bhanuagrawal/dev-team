@@ -49,9 +49,7 @@ owner asks for it; it is no longer needed to keep a listing current.
    prints the path a run would take, without painting anything). A long pass keeps
    a run record (`.pipeline/storefront_run.json`: pid, step, verdict), so a run an
    agent backgrounded and abandoned reads as `interrupted at step '<x>'` rather
-   than vanishing; `devteam storefront-status <project>` is how anyone — owner or
-   orchestrator — checks what actually happened, and `store-publish` refuses an
-   interrupted run outright. Never take an agent's word that a long command
+   than vanishing; `store-publish` refuses an interrupted run outright and says where it stopped. Never take an agent's word that a long command
    finished: read that record. The two other brand assets follow the same rule with
    different makers: the **icon is a Stitch design**, adopted from the artboard it
    returns (`storefront-brand --stitch-prompt` → `--adopt-stitch`), and the **feature

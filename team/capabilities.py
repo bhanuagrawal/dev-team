@@ -20,8 +20,7 @@ THIS project wired for it? Three properties keep it honest:
     an ask, and never fills it in behind the owner's back.
 
 Consumers: `adapt` turns each non-ok row into an owner ask (printed by `record`
-on every outcome), `doctor` prints the same rows as a WARN, and
-`devteam capabilities <project>` shows the whole table on demand.
+on every outcome), and `doctor` prints the same rows as a WARN.
 """
 from __future__ import annotations
 

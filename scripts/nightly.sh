@@ -46,7 +46,7 @@ echo "=== nightly start $(date '+%F %T') project=$PROJECT ===" >> "$TEAM/logs/la
 # (manual kickstart) runs regardless.
 python3 "$TEAM/cli.py" due "$PROJECT" >> "$TEAM/logs/launchd.log" 2>&1
 DUE_RC=$?
-# A retired app (devteam retire) runs nothing at all — not the orchestrator and
+# A retired app (team/retire.py) runs nothing at all — not the orchestrator and
 # not the daily steps (the weekly promotion rule would otherwise still fire).
 if [ "$DUE_RC" = "4" ]; then
   echo "=== nightly stopped: $PROJECT is retired ===" >> "$TEAM/logs/launchd.log"
