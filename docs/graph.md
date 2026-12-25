@@ -26,9 +26,23 @@ code, and `tests/test_graph_map.py` fails when the two disagree, so a new step, 
 command is mapped in the same commit. When you build something listed under `missing`,
 delete its row. `python3 -m team.graph_map > page.html` draws the whole map.
 
-`kind` records the decision. **graph**: it repeats or waits, so it gets its own loop and
-saved position (Plan, Build, Prove, Deliver, Launch, New app). **chain**: fixed order, no
-loop (Begin, Health, Pick, Store page, Close). `today` says how far the code is.
+## One main graph, graphs inside it
+
+The main graph has ten nodes (`GROUPS` in `team/graph.py`), and each node is a graph of its
+own: begin, health, planner, picker, build, prove, deliver, store, launch, close. All share
+one state and one saved position, so a run that stops continues at the step it was on, however
+deep. A step whose next step lives elsewhere ends its graph; the main graph opens the other.
+
+**A question inside an inner graph.** The step pauses there. LangGraph carries the question
+up to whoever started the main graph; no inner graph talks to the owner. `--answer` goes back
+down to the step that asked, and nothing before it runs again. A new node that is itself
+complex becomes a graph by getting its own entry in `GROUPS`; its questions need nothing extra.
+
+**Where this is going (owner, 2026-12-25): one graph to run, no other commands.** Steps still
+call old `devteam` verbs. When you touch a step, move the verb's work into it; delete the verb
+once nothing calls it. Add no new verb for a graph step.
+
+`kind` in the map: **graph** repeats or waits, **chain** is a fixed order.
 
 ## The orchestrator
 

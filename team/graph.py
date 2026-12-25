@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import fcntl
 import json
-import operator
 import os
 import re
 import shutil
@@ -71,11 +70,37 @@ EDGES: dict[str, dict[str, str]] = {
     "promote":    {"ok": "wrapup"},
 }
 STEPS = [*EDGES, "wrapup"]
+
+# The main graph has one node per group, and every group is a graph of its own. A step
+# whose next step lives in another group ends its graph; the main graph then opens the
+# group that holds the next step, at that step. `ask` sits in every group that can ask:
+# its question pauses the inner graph, rises to whoever runs the main graph, and the
+# answer goes back down to the step that asked.
+GROUPS: dict[str, list[str]] = {
+    "begin":   ["start", "preflight", "intake"],
+    "health":  ["blockers", "unblock"],
+    "planner": ["market", "research", "milestone", "planning", "screens", "audit", "data", "plan"],
+    "picker":  ["pick", "checkup", "rules", "ask"],
+    "build":   ["worktree", "look", "design", "acceptance", "develop", "gates", "review",
+                "obeys", "ask"],
+    "prove":   ["moved", "rebase", "walk", "verify", "ask"],
+    "deliver": ["release", "finish"],
+    "store":   ["assets", "publish"],
+    "launch":  ["production", "promote"],
+    "close":   ["wrapup"],
+}
 STOP_WORDS = ("stop", "no", "cancel", "block")
+
+
+def grow(old: list, new: list) -> list:
+    """Append. An inner graph hands back the whole list it was given plus its own rows,
+    which must not be added a second time."""
+    return new if new[:len(old)] == old else old + new
 
 
 class RunState(TypedDict, total=False):
     run_id: str
+    at: str  # the step to go to next; the main graph reads its group from it
     given_spec: str
     request: str
     coder: str
@@ -104,9 +129,9 @@ class RunState(TypedDict, total=False):
     note: str
     version: str
     commit: str
-    left: Annotated[list[str], operator.add]
-    decided: Annotated[list[str], operator.add]
-    trail: Annotated[list[dict], operator.add]
+    left: Annotated[list[str], grow]
+    decided: Annotated[list[str], grow]
+    trail: Annotated[list[dict], grow]
     # a new app's own path (team/newapp.py)
     idea: str
     brief: dict
@@ -1207,9 +1232,10 @@ class Flow(NamedTuple):
     steps: type
     first: str
     last: str
+    groups: dict[str, list[str]] = {}  # none: one flat graph
 
 
-APP = Flow(EDGES, Steps, "start", "wrapup")
+APP = Flow(EDGES, Steps, "start", "wrapup", GROUPS)
 
 
 class NotYet(ToolDown):
@@ -1235,16 +1261,51 @@ def build(ops: Ops, saver=None, stop_before: str = "", flow: Flow = APP):
             for u in ops.used:
                 ops.say("    tokens: " + ", ".join(f"{k} {v:,}" if isinstance(v, int) else str(v)
                                                    for k, v in u.items()))
-            return {**out, "trail": [row]}
+            return {**out, "trail": [row],
+                    "at": flow.edges.get(name, {}).get(row["go"], "")}
         return node
 
-    for name in [*flow.edges, flow.last]:
-        g.add_node(name, timed(name))
-    g.add_edge(START, flow.first)
-    for name, routes in flow.edges.items():
-        g.add_conditional_edges(name, lambda s: s["go"], routes)
-    g.add_edge(flow.last, END)
-    return g.compile(checkpointer=saver, interrupt_before=[stop_before] if stop_before else None)
+    def wire(g, names: list[str]) -> list[str]:
+        """Put these steps in graph `g`; a route to a step outside it ends `g`."""
+        for name in names:
+            g.add_node(name, timed(name))
+            ends = {t: t if t in names else END for t in flow.edges.get(name, {}).values()}
+            if ends:
+                g.add_conditional_edges(name, lambda s: s["at"], ends)
+            else:
+                g.add_edge(name, END)
+        return [stop_before] if stop_before in names else []
+
+    if not flow.groups:
+        stop = wire(g, [*flow.edges, flow.last])
+        g.add_edge(START, flow.first)
+        return g.compile(checkpointer=saver, interrupt_before=stop or None)
+    home = {n: group for group, names in flow.groups.items() for n in names if n != "ask"}
+    for group, names in flow.groups.items():
+        inner = StateGraph(RunState)
+        stop = wire(inner, names)
+        doors = [n for n in names if n != "ask"]
+        inner.add_conditional_edges(START, lambda s, a=doors[0]: s.get("at") or a,
+                                    {n: n for n in doors})
+        g.add_node(group, inner.compile(interrupt_before=stop or None))
+        after = {home[t] for n in names for t in flow.edges.get(n, {}).values() if t not in names}
+        if after:
+            g.add_conditional_edges(group, lambda s: home[s["at"]], {x: x for x in sorted(after)})
+        else:
+            g.add_edge(group, END)
+    g.add_conditional_edges(START, lambda s: home[s.get("at") or flow.first],
+                            {x: x for x in flow.groups})
+    return g.compile(checkpointer=saver)
+
+
+def inside(app, cfg: dict) -> tuple[dict, str]:
+    """(the newest state, the next step), read from the inner graph that is open, if any."""
+    snap = app.get_state(cfg, subgraphs=True)
+    while True:
+        deeper = next((t.state for t in snap.tasks if hasattr(t.state, "values")), None)
+        if deeper is None or not deeper.values:
+            return snap.values, snap.next[0] if snap.next else ""
+        snap = deeper
 
 
 def _paths(project: Path) -> tuple[Path, Path, Path]:
@@ -1254,10 +1315,11 @@ def _paths(project: Path) -> tuple[Path, Path, Path]:
 
 
 def diagram(flow: Flow = APP) -> str:
+    """The main graph with every inner graph open."""
     class _Null:
         cfg: dict = {}
         say = staticmethod(lambda *_: None)
-    return build(_Null(), flow=flow).get_graph().draw_mermaid()  # type: ignore[arg-type]
+    return build(_Null(), flow=flow).get_graph(xray=1).draw_mermaid()  # type: ignore[arg-type]
 
 
 def status(project: Path, flow: Flow = APP) -> str:
@@ -1267,10 +1329,10 @@ def status(project: Path, flow: Flow = APP) -> str:
         return "graph: no run yet"
     from langgraph.checkpoint.sqlite import SqliteSaver
     with SqliteSaver.from_conn_string(str(db)) as saver:
-        snap = build(Ops(project, cur["run_id"]), saver, flow=flow).get_state(_cfg(cur["run_id"]))
-    v = snap.values
+        v, ahead = inside(build(Ops(project, cur["run_id"]), saver, flow=flow),
+                          _cfg(cur["run_id"]))
     lines = [f"graph {cur['run_id']}: {cur['status']}"
-             + (f", next step: {snap.next[0]}" if snap.next else f", {v.get('outcome')}")]
+             + (f", next step: {ahead}" if ahead else f", {v.get('outcome')}")]
     lines += [f"  {t['step']:<11} {t['go']:<8} {t['s']:>5}s  {t['note'][:110]}"
               for t in v.get("trail") or []]
     if cur.get("question"):
@@ -1320,7 +1382,7 @@ def run(project: Path, task_spec: str = "", answer: str = "", new: bool = False,
         if open_run and not resume:  # the dropped run's work is saved before it is forgotten
             old = ops_factory(project, cur["run_id"], unattended)
             with SqliteSaver.from_conn_string(str(db)) as saver:
-                left = build(old, saver, flow=flow).get_state(_cfg(cur["run_id"])).values
+                left, _ = inside(build(old, saver, flow=flow), _cfg(cur["run_id"]))
             if left.get("worktree"):
                 old.say(f"dropped {cur['run_id']}; its work: {old.park(left) or 'no tree left'}")
         if not resume:
@@ -1331,24 +1393,24 @@ def run(project: Path, task_spec: str = "", answer: str = "", new: bool = False,
             feed: Any = {"run_id": cur["run_id"], "given_spec": task_spec, "request": request, "idea": idea, "trail": [], "left": [],
                          "decided": []}
             if resume:
-                snap = app.get_state(cfg)
+                had, ahead = inside(app, cfg)
                 if cur["status"] == "waiting":
                     if not answer and not unattended:
                         print(f"graph: question for the orchestrator: {cur['question']}\n"
                               f"  devteam graph {project.name} --answer \"<answer, or stop>\"")
                         return 3
                     feed = Command(resume=answer or "stop")
-                elif snap.values:
+                elif had:
                     feed = None
-                if stop_before and snap.next and snap.next[0] == stop_before:
+                if stop_before and ahead == stop_before:
                     print(f"graph: already stopped before '{stop_before}'")
                     return 0
-                ops.say(f"continuing {cur['run_id']} at {snap.next[0] if snap.next else 'start'}")
+                ops.say(f"continuing {cur['run_id']} at {ahead or 'start'}")
             save_json(current, {**cur, "status": "running", "question": ""})
             try:
                 app.invoke(feed, cfg, durability="sync")
             except ToolDown as exc:
-                s = app.get_state(cfg).values
+                s, _ = inside(app, cfg)
                 where = ops.park(s) if s.get("worktree") else ""
                 save_json(current, {**cur, "status": "tool_down", "question": ""})
                 ops.say(("STOPPED: " if isinstance(exc, NotYet) else "STOPPED, a tool is down: ") + str(exc)
@@ -1356,7 +1418,7 @@ def run(project: Path, task_spec: str = "", answer: str = "", new: bool = False,
                         + f"\n  continue from this step: devteam graph {project.name}")
                 return 5
             snap = app.get_state(cfg)
-            s = snap.values
+            s, ahead = inside(app, cfg)
             if snap.next:
                 asks = [i.value for t in snap.tasks for i in t.interrupts]
                 where = ops.park(s) if s.get("worktree") else ""
@@ -1365,7 +1427,7 @@ def run(project: Path, task_spec: str = "", answer: str = "", new: bool = False,
                                     "question": question})
                 ops.say((f"QUESTION FOR THE ORCHESTRATOR: {question}\n  devteam graph {project.name} "
                          "--answer \"<answer, or stop>\"" if asks else
-                         f"stopped before '{snap.next[0]}' as asked; the next "
+                         f"stopped before '{ahead}' as asked; the next "
                          f"`devteam graph {project.name}` runs it")
                         + (f"\n  work so far: {where}" if where else ""))
                 return 3 if asks else 0

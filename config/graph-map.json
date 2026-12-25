@@ -1,5 +1,5 @@
 {
- "_comment": "The complete map of `devteam graph`. Shown by `devteam graph --map [step|component]`; tests/test_graph_map.py fails when it and the code disagree. `kind` is the decision: graph = own loop and own saved position, chain = fixed order inside one step. `missing` = known holes, delete a row when it is built.",
+ "_comment": "The complete map of `devteam graph`. Shown by `devteam graph --map [step|component]`; tests/test_graph_map.py fails when it and the code disagree. `kind` is the decision: both are graphs of their own in the code (GROUPS); graph = it repeats or waits, chain = a fixed order. `missing` = known holes, delete a row when it is built.",
  "components": [
   {
    "id": "begin",
@@ -11,7 +11,7 @@
     "preflight",
     "intake"
    ],
-   "today": "built"
+   "today": "its own small graph"
   },
   {
    "id": "health",
@@ -22,10 +22,10 @@
     "blockers",
     "unblock"
    ],
-   "today": "partly"
+   "today": "its own small graph"
   },
   {
-   "id": "plan",
+   "id": "planner",
    "title": "Plan",
    "kind": "graph",
    "why": "It gathers, thinks, is refused and thinks again. It must be able to run and be tested alone, without building anything.",
@@ -39,19 +39,20 @@
     "data",
     "plan"
    ],
-   "today": "steps of the big graph"
+   "today": "its own graph"
   },
   {
-   "id": "pick",
+   "id": "picker",
    "title": "Pick",
    "kind": "chain",
    "why": "Code only. The same data always gives the same task.",
    "steps": [
     "pick",
     "checkup",
-    "rules"
+    "rules",
+    "ask"
    ],
-   "today": "built"
+   "today": "its own small graph"
   },
   {
    "id": "build",
@@ -66,9 +67,10 @@
     "develop",
     "gates",
     "review",
-    "obeys"
+    "obeys",
+    "ask"
    ],
-   "today": "steps of the big graph"
+   "today": "its own graph"
   },
   {
    "id": "prove",
@@ -79,9 +81,10 @@
     "moved",
     "rebase",
     "walk",
-    "verify"
+    "verify",
+    "ask"
    ],
-   "today": "one step with a hidden loop",
+   "today": "its own graph; the loop over journeys is still one step",
    "inner": [
     [
      "phone ready",
@@ -140,7 +143,7 @@
     "release",
     "finish"
    ],
-   "today": "one step with a hidden loop",
+   "today": "its own graph; the wait for GitHub is still one step",
    "inner": [
     [
      "version and note",
@@ -198,7 +201,7 @@
     "assets",
     "publish"
    ],
-   "today": "partly"
+   "today": "its own small graph"
   },
   {
    "id": "launch",
@@ -209,7 +212,7 @@
     "production",
     "promote"
    ],
-   "today": "only the sending is built",
+   "today": "its own graph, but only the sending is built",
    "inner": [
     [
      "may it go?",
@@ -252,10 +255,9 @@
    "kind": "chain",
    "why": "Always the same tidying, and the report.",
    "steps": [
-    "ask",
     "wrapup"
    ],
-   "today": "partly"
+   "today": "its own small graph"
   },
   {
    "id": "new",
@@ -278,7 +280,7 @@
     "connect",
     "ready"
    ],
-   "today": "built, tested only with stand-ins after the yes"
+   "today": "its own graph, started separately; tested only with stand-ins after the yes"
   }
  ],
  "steps": {
@@ -1205,7 +1207,7 @@
    ]
   },
   "ask": {
-   "does": "The one place that asks. It asks the orchestrator.",
+   "does": "Pauses this graph. The question rises to the orchestrator; the answer comes back to the step that asked.",
    "parts": [
     {
      "who": "orchestrator",
@@ -1770,8 +1772,15 @@
    "build": "Start `devteam graph <app> --unattended` from the nightly script, one app first."
   },
   {
+   "id": "commands",
+   "in": "begin",
+   "what": "Steps still call the old commands",
+   "proof": "The graphs run 26 separate commands and read what they print.",
+   "build": "Move each command's work into its step, graph by graph, then delete the command."
+  },
+  {
    "id": "fires",
-   "in": "plan",
+   "in": "planner",
    "what": "Trouble does not wake the planner",
    "proof": "The question 'is a new plan needed?' never looks at crashes, a red build, a broken screen or a rejection by Play. They are only read after the answer is yes.",
    "build": "Collect first; ask 'is something on fire?' before 'is the plan old?'."

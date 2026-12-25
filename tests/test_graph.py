@@ -396,6 +396,30 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.go(answer="keep it on the phone"), 0)
         self.assertIn("keep it on the phone", self.coded[-1][1])
 
+    def test_a_question_rises_from_an_inner_graph_and_the_answer_goes_back_down(self):
+        self.walk_data = {"outcome": "needs", "unblock": "tap allow"}
+        self.rcs = {"ux-flow": [2, 0]}
+        self.assertEqual(self.go(), 3)
+        self.assertIn("QUESTION FOR THE ORCHESTRATOR: The walk", self.out)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertIn("next step: ask", graph.status(self.project))
+        self.walk_data = {"outcome": "done", "goal_reached": True}
+        before = self.verbs()
+        self.assertEqual(self.go(answer="allowed"), 0)
+        self.assertEqual(self.verbs()[len(before)], "ux-flow", "it went on at the walk")
+        self.assertEqual((len(self.coded), self.verbs().count("pick")), (1, 1))
+        steps = [x.split()[0] for x in graph.status(self.project).splitlines()[1:]]
+        self.assertEqual(steps.count("develop"), 1, "no row is written twice")
+        self.assertEqual(steps.count("walk"), 2)
+
+    def test_every_step_lives_in_one_graph_and_questions_stay_where_they_arise(self):
+        inside = [n for g in graph.GROUPS.values() for n in g if n != "ask"]
+        self.assertEqual(sorted(inside + ["ask"]), sorted(graph.STEPS))
+        for name, routes in graph.EDGES.items():
+            if "ask" in routes.values():
+                home = next(g for g in graph.GROUPS.values() if name in g)
+                self.assertIn("ask", home, name)
+
     def test_stop_ends_a_waiting_run_as_blocked(self):
         self.coder_does = [{"status": "blocked", "summary": "which colour?"}]
         self.assertEqual(self.go(), 3)

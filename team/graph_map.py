@@ -39,7 +39,10 @@ def problems(m: dict | None = None) -> list[str]:
                     if v not in toolbox.commands_in_cli()]
     placed = [n for c in m["components"] for n in c["steps"]]
     every = [*m["steps"], *m["new_steps"]]
-    out += [f"{n}: belongs to {placed.count(n)} components" for n in every if placed.count(n) != 1]
+    out += [f"{n}: belongs to {placed.count(n)} components" for n in every
+            if n != "ask" and placed.count(n) != 1]
+    out += [f"{c['id']}: the map has {c['steps']}, the code has {graph.GROUPS.get(c['id'])}"
+            for c in m["components"] if c["id"] != "new" and c["steps"] != graph.GROUPS.get(c["id"])]
     ids = {c["id"] for c in m["components"]}
     out += [f"missing '{x['id']}': no component '{x['in']}'" for x in m["missing"]
             if x["in"] not in ids]
@@ -55,8 +58,9 @@ def text(name: str = "") -> str:
     m = load()
     steps = {**m["steps"], **m["new_steps"]}
     if name in steps:
-        s, home = steps[name], next(c for c in m["components"] if name in c["steps"])
-        lines = [f"{name} (part of {home['title']}): {s['does']}"]
+        s = steps[name]
+        homes = ", ".join(c["title"] for c in m["components"] if name in c["steps"])
+        lines = [f"{name} (part of {homes}): {s['does']}"]
         lines += [f"  {i}. {p['who']}: {p['what']}" for i, p in enumerate(s["parts"], 1)]
         lines += [f"  reads {', '.join(s['reads']) or 'nothing'}; writes {', '.join(s['writes']) or 'nothing'}"]
         lines += [f"  {r} -> {edges_of(name).get(r)}: {why}" for r, why in s["goes"].items()]
