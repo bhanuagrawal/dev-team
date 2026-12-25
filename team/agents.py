@@ -26,6 +26,10 @@ class ToolDown(RuntimeError):
     its last checkpoint and the next invocation retries the same step."""
 
 
+class NotYet(ToolDown):
+    """A step whose result code could not confirm: run again, and it continues there."""
+
+
 def config() -> dict:
     return load_json(TEAM_ROOT / "config" / "graph.json", {}) or {}
 

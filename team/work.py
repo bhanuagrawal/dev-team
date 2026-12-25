@@ -17,6 +17,62 @@ def _log(project: Path, name: str) -> RunLog:
     return RunLog(project, f"{name}-{datetime.now():%Y-%m-%d}")
 
 
+# -- a new app
+
+def known(project: Path, about: dict) -> list[str]:
+    """The app known to the team: its files, its goal, its stance, its rivals' features.
+    Returns what could not be done and does not stop the app."""
+    from . import competition, goals, onboard, orders, strategy
+    path = pipeline_dir(project) / "profile.json"
+    if not path.is_file():
+        onboard.onboard(project)
+    profile = load_json(path)
+    profile.update(repo_slug=about["slug"], ci_workflow="release.yml", ci_trigger="tag",
+                   market_terms=about["terms"])
+    profile["ci"] = {"module": "composeApp", "package_name": about["package"],
+                     **(profile.get("ci") or {})}
+    save_json(path, profile)
+    if not goals.vision(profile):
+        orders.set_goal(project, about["vision"], "the owner confirmed this app")
+    if about["passion"]:
+        strategy.set_stance(project, "passion", requested_by=about["words"])
+    try:
+        res = competition.research_competitors(project, terms=about["terms"],
+                                               log=_log(project, "competition"))
+        why = "" if res.get("status") == "ok" else str(res.get("why") or res.get("status"))
+    except (Exception, SystemExit) as exc:
+        why = str(exc) or type(exc).__name__
+    return [f"competitor features were not read: {why[-200:]}"] if why else []
+
+
+def back_up_key(project: Path) -> str:
+    """The signing key copied off this repository, and the copy read back."""
+    from . import keystore_backup
+    res = keystore_backup.backup_keystore(project)
+    ok, detail = keystore_backup.verify_backup(project) if res.get("ok") else (False, res.get("error"))
+    if not ok:
+        raise RuntimeError(f"the signing key has no copy: {detail or 'nowhere to put it'}")
+    return str(detail)
+
+
+def write_ci(project: Path) -> dict:
+    """The build file, from the team's template. The first push carries it: pushed on its
+    own it left the app's folder behind GitHub, and the next push was refused."""
+    from . import ci
+    return ci.write(project)
+
+
+def every_night(project: Path) -> str:
+    """The app joins the nightly schedule, spread evenly between the others."""
+    from . import scheduler
+    if problems := scheduler.env_checks():
+        print("environment: " + "; ".join(problems))
+    scheduler.install_skill_symlinks()
+    names = [j["project"] for j in scheduler.list_installed_jobs() if j["project"]]
+    slots = scheduler.apply_plan([*names, project.name])[project.name]
+    return ", ".join(f"{h:02d}:{m:02d}" for h, m in slots)
+
+
 # -- begin
 
 def adapt(project: Path) -> None:

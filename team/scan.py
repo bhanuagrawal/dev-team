@@ -32,6 +32,8 @@ def origin_tree(project: Path, log=None) -> Path:
     from .core import git
     wt = project / SCAN_TREE
     git(["fetch", "origin"], cwd=project, timeout=120)
+    if git(["rev-parse", "-q", "--verify", "origin/main"], cwd=project).returncode:
+        return project  # a new app: nothing was ever pushed, so this folder is all there is
     moved = False
     if (wt / ".git").exists():
         before = git(["rev-parse", "HEAD"], cwd=wt).stdout.strip()

@@ -10,7 +10,8 @@ once what it chose and which steps only a human can do
 (`skills/new-project/SKILL.md` STEP 1).
 
 **As a graph** (since 2026-12-25): `devteam graph new --idea "<their words>"` holds the
-order below in code and checks each step's result (`docs/graph.md`).
+order below in code, checks each step's result (`docs/graph.md`), and goes straight on to the
+app's first regular run.
 
 **What BookSwap taught** (created 2026-11-07, called complete the same day):
 

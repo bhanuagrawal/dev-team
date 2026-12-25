@@ -1,4 +1,8 @@
-"""`devteam graph new --idea "<the owner's words>"` — an app from one sentence.
+"""The first component of the graph: an app from one sentence.
+
+`devteam graph new --idea "<the owner's words>"` enters the graph here instead of at `start`.
+The run lives in `.pipeline/new/` until the app exists, then moves into the app's own folder
+and goes on to its first regular run (`graph.move_in`).
 
 The order is `docs/new-app.md`; the doing is `skills/new-project/SKILL.md`. Here code
 holds the order and looks at the result of every step, because BookSwap (2026-11-07) was
@@ -10,6 +14,8 @@ at the first unfinished thing.
 Before anything exists outside this machine the run asks the orchestrator once whether the
 name, the package id and the idea fit the owner's words: the package id can never change once
 the app is on Google Play. The orchestrator chooses whether the owner has to be involved.
+
+`graph.py` builds its Ops and Steps on the two classes here, so this module knows nothing of it.
 """
 from __future__ import annotations
 
@@ -25,24 +31,25 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from . import agents, concept, connections, core_walk, goals, law, rivals
+from . import agents, concept, connections, core_walk, law, rivals
 from . import verify as verify_env
-from .agents import ToolDown
+from .agents import NotYet, ToolDown
 from .core import PROJECTS_BASES, TEAM_ROOT, git, load_json, pipeline_dir, save_json
-from .graph import STOP_WORDS, Flow, NotYet, Ops, RunState, Steps
 
 HOME = TEAM_ROOT / ".pipeline" / "new"
 SKILL = TEAM_ROOT / "skills/new-project/SKILL.md"
 YES = ("yes", "y", "ok", "okay", "haan", "ha", "go", "confirm", "confirmed")
 APPS = Path(os.environ.get("DEVTEAM_PROJECTS_HOME") or Path.home() / "KMPProjects")
+STOP_WORDS = ("stop", "no", "cancel", "block")
+RunState = dict[str, Any]  # graph.RunState
 RIVALS_SHOWN = 6
 MIN_RULES = 3
 
 EDGES: dict[str, dict[str, str]] = {
-    "idea":       {"ok": "rivals", "stop": "ready"},
-    "rivals":     {"ok": "concept", "again": "idea", "stop": "ready"},
+    "idea":       {"ok": "rivals", "stop": "wrapup"},
+    "rivals":     {"ok": "concept", "again": "idea", "stop": "wrapup"},
     "concept":    {"ok": "confirm"},
-    "confirm":    {"yes": "scaffold", "change": "idea", "stop": "ready"},
+    "confirm":    {"yes": "scaffold", "change": "idea", "stop": "wrapup"},
     "scaffold":   {"ok": "designs"},
     "designs":    {"ok": "repo"},
     "repo":       {"ok": "sign"},
@@ -52,11 +59,15 @@ EDGES: dict[str, dict[str, str]] = {
     "backend":    {"ok": "firstbuild"},
     "firstbuild": {"ok": "connect"},
     "connect":    {"ok": "ready"},
+    "ready":      {"ok": "start"},
 }
 
 
-class NewOps(Ops):
+class NewOps:
     """What creating an app does to the outside world (tests replace this)."""
+
+    project: Path
+    say: Any
 
     def market(self, terms: list[str], own: str) -> list[dict]:
         found = rivals.scan(self.project, terms, own=own, log=self.say)["candidates"]
@@ -259,17 +270,11 @@ def design_gaps(app: Path) -> list[str]:
 
 # ----------------------------------------------------------------- the steps --
 
-class NewSteps(Steps):
+class NewSteps:
 
-    def _side(self, *argv: str, **kw) -> tuple[int, str]:
-        """A verb beside the task: if it breaks, the run says so and goes on."""
-        try:
-            rc, _, out = self.ops.cli(*argv, **kw)
-            return rc, out
-        except ToolDown as exc:
-            return 1, str(exc)
-
-    ops: NewOps
+    ops: Any
+    cfg: dict
+    _judge: Any
 
     def _until(self, s: RunState, name: str, cwd: Path, prompt: str, minutes: int, gaps) -> None:
         """Look, and only then work: at most two sessions, each told exactly what is
@@ -352,7 +357,7 @@ class NewSteps(Steps):
             b = s["brief"]
             return {"go": "yes", "feedback": [], "path": str(self.ops.path_for(b["folder"])),
                     "decided": [f"created as {b['name']}, {b['package']}"],
-                    "note": f"confirmed {b['package']}"}
+                    "note": f"created as {b['name']}, {b['package']}"}
         return {"go": "change", "note": f"change: {answer[:200]}", "tries": tries,
                 "feedback": [*(s.get("feedback") or []), f"Then this was decided: {answer}"]}
 
@@ -386,35 +391,16 @@ team/stitch_mcp.py in {TEAM_ROOT}. Change no app code.""", 60, lambda: design_ga
         """The repository, and the app known to the team: rules, goal, stance, rivals."""
         app, b = Path(s["path"]), s["brief"]
         slug = self.ops.create_repo(app)
-        path = pipeline_dir(app) / "profile.json"
-        if not path.is_file():
-            self._must("onboard", str(app))
-        profile = load_json(path)
-        profile.update(repo_slug=slug, ci_workflow="release.yml", ci_trigger="tag",
-                       market_terms=b["terms"])
-        profile["ci"] = {"module": "composeApp", "package_name": b["package"],
-                         **(profile.get("ci") or {})}
-        save_json(path, profile)
-        if not goals.vision(profile):
-            self._must("vision", app.name, b["vision"], "--why", "the owner confirmed this app")
-        if b["passion"]:
-            self._must("strategy", app.name, "--passion", "--requested-by", s["idea"])
-        rc, out = self._side("competition", app.name, "--terms", *b["terms"], backend=s["coder"])
-        left = ["competitor features were not read: " + out.strip()[-200:]] if rc else []
+        left = self.ops.on(app).do("known", {**b, "slug": slug, "words": s["idea"]}, backend=s["coder"])
         return {"go": "ok", "left": left, "note": f"private repository {slug}"}
-
-    def _must(self, *argv: str) -> None:
-        rc, _, out = self.ops.cli(*argv)
-        if rc:
-            raise NotYet(f"`devteam {argv[0]}` failed: {out.strip()[-300:]}")
 
     def sign(self, s: RunState) -> dict:
         """Secrets go in before the first push, or the first build fails unsigned."""
         app = Path(s["path"])
         self.ops.sign(app, load_json(pipeline_dir(app) / "profile.json")["repo_slug"])
-        self._must("keystore-backup", app.name)
-        self.ops.save(app, "chore: first push", push=True)
-        self._must("ci", app.name, "--write")
+        self.ops.on(app).do("back_up_key")
+        self.ops.on(app).do("write_ci")
+        self.ops.save(app, "chore: the release build, from the team's template", push=True)
         return {"go": "ok", "note": "signed, backed up off this repository, build pipeline pushed"}
 
     def services(self, s: RunState) -> dict:
@@ -466,29 +452,19 @@ team/stitch_mcp.py in {TEAM_ROOT}. Change no app code.""", 60, lambda: design_ga
         self.ops.fix_connections(app)
         table = self.ops.connections(app)
         left = [f"{r['name']} ({r['who']}): {r['how']}" for r in table if not r["ok"]]
-        rc, out = self._side("setup", "--project", str(app), "--schedule", "auto")
-        if rc:
-            left.append("the nightly run is not scheduled: " + out.strip()[-200:])
-        return {"go": "ok", "left": left, "outcome": "ready",
+        try:
+            self.ops.on(app).do("every_night")
+        except ToolDown as exc:
+            left.append(f"the nightly run is not scheduled: {exc}"[:250])
+        return {"go": "ok", "left": left,
                 "note": f"{len(table) - sum(not r['ok'] for r in table)} of {len(table)} connected"}
 
     def ready(self, s: RunState) -> dict:
-        if s["outcome"] != "ready":
-            last = next((t["note"] for t in reversed(s["trail"])), "")
-            return {"outcome": s["outcome"], "note": last}
-        app = Path(s["path"])
-        save_json(HOME_FILE(self.ops.project), {"app": str(app), "left": s.get("left") or []})
-        for item in s.get("left") or []:
-            self.ops.say(f"  still open: {item}")
-        return {"note": f"{app.name} exists. Next run builds its first milestone: "
-                        f"devteam graph {app.name}"}
+        """The app exists. What was decided on the way must not leak into its first task."""
+        return {"go": "ok", "tries": {}, "feedback": [], "version": "",
+                "note": f"{Path(s['path']).name} exists; "
+                "now its first regular run"}
 
-
-def HOME_FILE(home: Path) -> Path:
-    return pipeline_dir(home) / "graph" / "app.json"
-
-
-FLOW = Flow(EDGES, NewSteps, "idea", "ready")
 
 # --------------------------------------------------------------- the prompts --
 

@@ -18,37 +18,35 @@ def load() -> dict:
 
 
 def problems(m: dict | None = None) -> list[str]:
-    from . import graph, newapp, toolbox
+    from . import graph, toolbox
     m = m or load()
     out = []
-    for key, edges, last in (("steps", graph.EDGES, "wrapup"), ("new_steps", newapp.EDGES, "ready")):
-        want = {**edges, last: {}}
-        out += [f"{n}: in the code, not on the map" for n in want if n not in m[key]]
-        for n, step in m[key].items():
-            if n not in want:
-                out.append(f"{n}: on the map, not in the code")
-                continue
-            if set(step["goes"]) != set(want[n]):
-                out.append(f"{n}: the map explains {sorted(step['goes'])}, the code has "
-                           f"{sorted(want[n])}")
-            if not step["parts"]:
-                out.append(f"{n}: has no parts")
-            out += [f"{n}: unknown data '{d}'" for d in step["reads"] + step["writes"]
-                    if d not in m["data"]]
-            out += [f"{n}: `devteam {v}` does not exist" for v in step["verbs"]
-                    if v not in toolbox.commands_in_cli()]
+    want, steps = {**graph.EDGES, "wrapup": {}}, m["steps"]
+    out += [f"{n}: in the code, not on the map" for n in want if n not in steps]
+    for n, step in steps.items():
+        if n not in want:
+            out.append(f"{n}: on the map, not in the code")
+            continue
+        if set(step["goes"]) != set(want[n]):
+            out.append(f"{n}: the map explains {sorted(step['goes'])}, the code has "
+                       f"{sorted(want[n])}")
+        if not step["parts"]:
+            out.append(f"{n}: has no parts")
+        out += [f"{n}: unknown data '{d}'" for d in step["reads"] + step["writes"]
+                if d not in m["data"]]
+        out += [f"{n}: `devteam {v}` does not exist" for v in step["verbs"]
+                if v not in toolbox.commands_in_cli()]
     placed = [n for c in m["components"] for n in c["steps"]]
-    every = [*m["steps"], *m["new_steps"]]
-    out += [f"{n}: belongs to {placed.count(n)} components" for n in every
+    out += [f"{n}: belongs to {placed.count(n)} components" for n in steps
             if n != "ask" and placed.count(n) != 1]
     out += [f"{c['id']}: the map has {c['steps']}, the code has {graph.GROUPS.get(c['id'])}"
-            for c in m["components"] if c["id"] != "new" and c["steps"] != graph.GROUPS.get(c["id"])]
+            for c in m["components"] if c["steps"] != graph.GROUPS.get(c["id"])]
     verbs = set(toolbox.commands_in_cli())
     out += [f"`devteam {v}`: say in 'commands' which step takes over its work"
             for v in sorted(verbs - set(m["commands"]))]
     out += [f"`devteam {v}` is gone; take it off 'commands'" for v in sorted(set(m["commands"]) - verbs)]
     out += [f"`devteam {v}`: no step '{to}'" for v, to in m["commands"].items()
-            if to not in every and to not in m["homes"]]
+            if to not in steps and to not in m["homes"]]
     ids = {c["id"] for c in m["components"]}
     out += [f"missing '{x['id']}': no component '{x['in']}'" for x in m["missing"]
             if x["in"] not in ids]
@@ -56,13 +54,13 @@ def problems(m: dict | None = None) -> list[str]:
 
 
 def edges_of(name: str) -> dict[str, str]:
-    from . import graph, newapp
-    return graph.EDGES.get(name) or newapp.EDGES.get(name) or {}
+    from . import graph
+    return graph.EDGES.get(name) or {}
 
 
 def text(name: str = "") -> str:
     m = load()
-    steps = {**m["steps"], **m["new_steps"]}
+    steps = m["steps"]
     if name in steps:
         s = steps[name]
         homes = ", ".join(c["title"] for c in m["components"] if name in c["steps"])
@@ -91,7 +89,7 @@ def text(name: str = "") -> str:
 def page() -> str:
     """The same map as one web page: `python3 -m team.graph_map > page.html`."""
     m = load()
-    m["edges"] = {n: edges_of(n) for n in [*m["steps"], *m["new_steps"]]}
+    m["edges"] = {n: edges_of(n) for n in m["steps"]}
     data = json.dumps(m, ensure_ascii=False).replace("</", "<\\/")
     return (TEAM_ROOT / "team/templates/graph-map.html").read_text().replace("/*MAP*/null", data)
 

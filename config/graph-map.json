@@ -2,6 +2,29 @@
  "_comment": "The complete map of `devteam graph`. Shown by `devteam graph --map [step|component]`; tests/test_graph_map.py fails when it and the code disagree. `kind` is the decision: both are graphs of their own in the code (GROUPS); graph = it repeats or waits, chain = a fixed order. `missing` = known holes, delete a row when it is built.",
  "components": [
   {
+   "id": "new",
+   "title": "New app",
+   "kind": "graph",
+   "why": "14 steps for an app that does not exist yet, each checked before the next; then the app's first regular run.",
+   "steps": [
+    "idea",
+    "rivals",
+    "concept",
+    "confirm",
+    "scaffold",
+    "designs",
+    "repo",
+    "sign",
+    "services",
+    "server",
+    "backend",
+    "firstbuild",
+    "connect",
+    "ready"
+   ],
+   "today": "part of the main graph, no command; after your yes it was tested only with stand-ins"
+  },
+  {
    "id": "begin",
    "title": "Begin",
    "kind": "chain",
@@ -269,32 +292,328 @@
     "wrapup"
    ],
    "today": "its own small graph; it runs its own code"
-  },
-  {
-   "id": "new",
-   "title": "New app",
-   "kind": "graph",
-   "why": "Already its own graph: 14 steps, each checked before the next.",
-   "steps": [
-    "idea",
-    "rivals",
-    "concept",
-    "confirm",
-    "scaffold",
-    "designs",
-    "repo",
-    "sign",
-    "services",
-    "server",
-    "backend",
-    "firstbuild",
-    "connect",
-    "ready"
-   ],
-   "today": "its own graph, started separately; tested only with stand-ins after the yes"
   }
  ],
  "steps": {
+  "idea": {
+   "does": "Your sentence becomes a name, a package id and search words.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "name, one job, search words, does it need a server?"
+    },
+    {
+     "who": "code",
+     "what": "is the name, id and repository free?"
+    }
+   ],
+   "reads": [],
+   "writes": [
+    "new"
+   ],
+   "goes": {
+    "ok": "free",
+    "stop": "no usable idea after 3 tries"
+   },
+   "verbs": []
+  },
+  "rivals": {
+   "does": "Real apps, live from Google Play.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "search and open every page"
+    }
+   ],
+   "reads": [
+    "new"
+   ],
+   "writes": [
+    "new"
+   ],
+   "goes": {
+    "ok": "5 or more real apps",
+    "again": "too few: other words, once",
+    "stop": "still too few"
+   },
+   "verbs": []
+  },
+  "concept": {
+   "does": "What the app is, before any code.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "concept, product rules, core journey, feature list"
+    },
+    {
+     "who": "code",
+     "what": "5 questions answered, 3 rules, a journey for a brand-new user, features traced to rivals"
+    }
+   ],
+   "reads": [
+    "new"
+   ],
+   "writes": [
+    "new"
+   ],
+   "goes": {
+    "ok": "complete"
+   },
+   "verbs": []
+  },
+  "confirm": {
+   "does": "The last stop before anything exists.",
+   "parts": [
+    {
+     "who": "orchestrator",
+     "what": "yes, stop or change"
+    },
+    {
+     "who": "another AI",
+     "what": "decides when nobody is driving"
+    }
+   ],
+   "reads": [
+    "new"
+   ],
+   "writes": [
+    "new"
+   ],
+   "goes": {
+    "yes": "create it",
+    "change": "write it again",
+    "stop": "nothing was made"
+   },
+   "verbs": []
+  },
+  "scaffold": {
+   "does": "The app's code from the official template.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "set up the template"
+    },
+    {
+     "who": "code",
+     "what": "right shape, and it compiles"
+    }
+   ],
+   "reads": [
+    "new"
+   ],
+   "writes": [
+    "code"
+   ],
+   "goes": {
+    "ok": "it compiles"
+   },
+   "verbs": []
+  },
+  "designs": {
+   "does": "Every screen of the journeys is drawn.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "draw them in Stitch"
+    },
+    {
+     "who": "code",
+     "what": "count the exported screens"
+    }
+   ],
+   "reads": [
+    "journeys"
+   ],
+   "writes": [
+    "design"
+   ],
+   "goes": {
+    "ok": "every place has its screen"
+   },
+   "verbs": []
+  },
+  "repo": {
+   "does": "A private repository and the team's files.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "create it"
+    },
+    {
+     "who": "code",
+     "what": "goal, stance, competitor data"
+    }
+   ],
+   "reads": [
+    "new"
+   ],
+   "writes": [
+    "code",
+    "profile",
+    "plan"
+   ],
+   "goes": {
+    "ok": "made"
+   },
+   "verbs": []
+  },
+  "sign": {
+   "does": "The signing key.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "random password"
+    },
+    {
+     "who": "code",
+     "what": "secrets to GitHub, backup made and checked"
+    },
+    {
+     "who": "code",
+     "what": "only then the first push"
+    }
+   ],
+   "reads": [],
+   "writes": [
+    "outside",
+    "code"
+   ],
+   "goes": {
+    "ok": "backed up"
+   },
+   "verbs": []
+  },
+  "services": {
+   "does": "Analytics and crash reports that really send.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "Firebase, events, Crashlytics"
+    },
+    {
+     "who": "code",
+     "what": "measure each one, and compile"
+    }
+   ],
+   "reads": [
+    "code"
+   ],
+   "writes": [
+    "code",
+    "profile"
+   ],
+   "goes": {
+    "ok": "goes on; browser work is listed"
+   },
+   "verbs": []
+  },
+  "server": {
+   "does": "Does the core job need a server?",
+   "parts": [
+    {
+     "who": "code",
+     "what": "read the answer given at the idea"
+    }
+   ],
+   "reads": [
+    "new"
+   ],
+   "writes": [],
+   "goes": {
+    "due": "yes",
+    "not_due": "no"
+   },
+   "verbs": []
+  },
+  "backend": {
+   "does": "Builds and starts the server.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "build and deploy it"
+    },
+    {
+     "who": "code",
+     "what": "does its public address answer?"
+    }
+   ],
+   "reads": [
+    "new"
+   ],
+   "writes": [
+    "outside",
+    "code"
+   ],
+   "goes": {
+    "ok": "it answers"
+   },
+   "verbs": []
+  },
+  "firstbuild": {
+   "does": "GitHub builds version 1.0.0.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "tag it, once"
+    },
+    {
+     "who": "GitHub",
+     "what": "build and sign"
+    }
+   ],
+   "reads": [
+    "code"
+   ],
+   "writes": [
+    "outside"
+   ],
+   "goes": {
+    "ok": "green"
+   },
+   "verbs": []
+  },
+  "connect": {
+   "does": "Counts every connection.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "14 connections measured"
+    },
+    {
+     "who": "code",
+     "what": "add the app to the schedule"
+    }
+   ],
+   "reads": [
+    "profile",
+    "code"
+   ],
+   "writes": [
+    "profile",
+    "schedule"
+   ],
+   "goes": {
+    "ok": "open ones are listed"
+   },
+   "verbs": []
+  },
+  "ready": {
+   "does": "The app exists: the run moves into its folder and goes on.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "move the run into the app's own folder"
+    }
+   ],
+   "reads": [],
+   "writes": [
+    "new"
+   ],
+   "goes": {
+    "ok": "on to its first regular run"
+   },
+   "verbs": []
+  },
   "start": {
    "does": "Decides whether this app runs today.",
    "parts": [
@@ -1682,335 +2001,6 @@
    "verbs": []
   }
  },
- "new_steps": {
-  "idea": {
-   "does": "Your sentence becomes a name, a package id and search words.",
-   "parts": [
-    {
-     "who": "coder AI",
-     "what": "name, one job, search words, does it need a server?"
-    },
-    {
-     "who": "code",
-     "what": "is the name, id and repository free?"
-    }
-   ],
-   "reads": [],
-   "writes": [
-    "new"
-   ],
-   "goes": {
-    "ok": "free",
-    "stop": "no usable idea after 3 tries"
-   },
-   "verbs": []
-  },
-  "rivals": {
-   "does": "Real apps, live from Google Play.",
-   "parts": [
-    {
-     "who": "code",
-     "what": "search and open every page"
-    }
-   ],
-   "reads": [
-    "new"
-   ],
-   "writes": [
-    "new"
-   ],
-   "goes": {
-    "ok": "5 or more real apps",
-    "again": "too few: other words, once",
-    "stop": "still too few"
-   },
-   "verbs": []
-  },
-  "concept": {
-   "does": "What the app is, before any code.",
-   "parts": [
-    {
-     "who": "coder AI",
-     "what": "concept, product rules, core journey, feature list"
-    },
-    {
-     "who": "code",
-     "what": "5 questions answered, 3 rules, a journey for a brand-new user, features traced to rivals"
-    }
-   ],
-   "reads": [
-    "new"
-   ],
-   "writes": [
-    "new"
-   ],
-   "goes": {
-    "ok": "complete"
-   },
-   "verbs": []
-  },
-  "confirm": {
-   "does": "The last stop before anything exists.",
-   "parts": [
-    {
-     "who": "orchestrator",
-     "what": "yes, stop or change"
-    },
-    {
-     "who": "another AI",
-     "what": "decides when nobody is driving"
-    }
-   ],
-   "reads": [
-    "new"
-   ],
-   "writes": [
-    "new"
-   ],
-   "goes": {
-    "yes": "create it",
-    "change": "write it again",
-    "stop": "nothing was made"
-   },
-   "verbs": []
-  },
-  "scaffold": {
-   "does": "The app's code from the official template.",
-   "parts": [
-    {
-     "who": "coder AI",
-     "what": "set up the template"
-    },
-    {
-     "who": "code",
-     "what": "right shape, and it compiles"
-    }
-   ],
-   "reads": [
-    "new"
-   ],
-   "writes": [
-    "code"
-   ],
-   "goes": {
-    "ok": "it compiles"
-   },
-   "verbs": []
-  },
-  "designs": {
-   "does": "Every screen of the journeys is drawn.",
-   "parts": [
-    {
-     "who": "coder AI",
-     "what": "draw them in Stitch"
-    },
-    {
-     "who": "code",
-     "what": "count the exported screens"
-    }
-   ],
-   "reads": [
-    "journeys"
-   ],
-   "writes": [
-    "design"
-   ],
-   "goes": {
-    "ok": "every place has its screen"
-   },
-   "verbs": []
-  },
-  "repo": {
-   "does": "A private repository and the team's files.",
-   "parts": [
-    {
-     "who": "code",
-     "what": "create it"
-    },
-    {
-     "who": "code",
-     "what": "goal, stance, competitor data"
-    }
-   ],
-   "reads": [
-    "new"
-   ],
-   "writes": [
-    "code",
-    "profile",
-    "plan"
-   ],
-   "goes": {
-    "ok": "made"
-   },
-   "verbs": [
-    "onboard",
-    "vision",
-    "strategy",
-    "competition"
-   ]
-  },
-  "sign": {
-   "does": "The signing key.",
-   "parts": [
-    {
-     "who": "code",
-     "what": "random password"
-    },
-    {
-     "who": "code",
-     "what": "secrets to GitHub, backup made and checked"
-    },
-    {
-     "who": "code",
-     "what": "only then the first push"
-    }
-   ],
-   "reads": [],
-   "writes": [
-    "outside",
-    "code"
-   ],
-   "goes": {
-    "ok": "backed up"
-   },
-   "verbs": [
-    "keystore-backup",
-    "ci"
-   ]
-  },
-  "services": {
-   "does": "Analytics and crash reports that really send.",
-   "parts": [
-    {
-     "who": "coder AI",
-     "what": "Firebase, events, Crashlytics"
-    },
-    {
-     "who": "code",
-     "what": "measure each one, and compile"
-    }
-   ],
-   "reads": [
-    "code"
-   ],
-   "writes": [
-    "code",
-    "profile"
-   ],
-   "goes": {
-    "ok": "goes on; browser work is listed"
-   },
-   "verbs": []
-  },
-  "server": {
-   "does": "Does the core job need a server?",
-   "parts": [
-    {
-     "who": "code",
-     "what": "read the answer given at the idea"
-    }
-   ],
-   "reads": [
-    "new"
-   ],
-   "writes": [],
-   "goes": {
-    "due": "yes",
-    "not_due": "no"
-   },
-   "verbs": []
-  },
-  "backend": {
-   "does": "Builds and starts the server.",
-   "parts": [
-    {
-     "who": "coder AI",
-     "what": "build and deploy it"
-    },
-    {
-     "who": "code",
-     "what": "does its public address answer?"
-    }
-   ],
-   "reads": [
-    "new"
-   ],
-   "writes": [
-    "outside",
-    "code"
-   ],
-   "goes": {
-    "ok": "it answers"
-   },
-   "verbs": []
-  },
-  "firstbuild": {
-   "does": "GitHub builds version 1.0.0.",
-   "parts": [
-    {
-     "who": "code",
-     "what": "tag it, once"
-    },
-    {
-     "who": "GitHub",
-     "what": "build and sign"
-    }
-   ],
-   "reads": [
-    "code"
-   ],
-   "writes": [
-    "outside"
-   ],
-   "goes": {
-    "ok": "green"
-   },
-   "verbs": []
-  },
-  "connect": {
-   "does": "Counts every connection.",
-   "parts": [
-    {
-     "who": "code",
-     "what": "14 connections measured"
-    },
-    {
-     "who": "code",
-     "what": "add the app to the schedule"
-    }
-   ],
-   "reads": [
-    "profile",
-    "code"
-   ],
-   "writes": [
-    "profile",
-    "schedule"
-   ],
-   "goes": {
-    "ok": "open ones are listed"
-   },
-   "verbs": [
-    "schedules"
-   ]
-  },
-  "ready": {
-   "does": "Hands over to the first regular run.",
-   "parts": [
-    {
-     "who": "code",
-     "what": "list what is still open"
-    }
-   ],
-   "reads": [],
-   "writes": [
-    "new"
-   ],
-   "goes": {},
-   "verbs": []
-  }
- },
  "data": {
   "plan": "goals, milestones, queue, what shipped (state.json)",
   "profile": "the app's settings and connections (profile.json)",
@@ -2044,7 +2034,7 @@
    "id": "commands",
    "in": "begin",
    "what": "The old commands are still there",
-   "proof": "The main graph runs none of them any more. The graph for a new app still runs two: setup and competition. 85 commands exist, for the nightly run and for hands.",
+   "proof": "The graph runs none of them any more. They exist for the nightly run of the other apps and for hands.",
    "build": "Bring the new app and the nightly run onto the graph's own code, then delete the commands."
   }
  ],

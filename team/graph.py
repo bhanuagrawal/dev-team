@@ -14,6 +14,7 @@ is continued by running the same command again.
 from __future__ import annotations
 
 import contextlib
+import copy
 import fcntl
 import io
 import json
@@ -25,15 +26,16 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Annotated, Any, Callable, NamedTuple, TypedDict
+from typing import Annotated, Any, Callable, TypedDict
 
-from . import agents, design_direction, picker, planner, rivals, server, strategy, review as review_mod, tools, work
-from .agents import ToolDown
+from . import agents, design_direction, newapp, picker, planner, rivals, server, strategy, review as review_mod, tools, work
+from .agents import NotYet, ToolDown
 from .code_tests import TEST_DIRS
 from .core import TEAM_ROOT, git, load_json, now_iso, pipeline_dir, profile_of, save_json
 
 # step -> {result: next step}. The whole control flow, in one place.
 EDGES: dict[str, dict[str, str]] = {
+    **newapp.EDGES,  # an app that does not exist yet enters at "idea", any other at "start"
     "start":      {"due": "preflight", "not_due": "production", "retired": "wrapup"},
     "preflight":  {"ok": "blockers", "given": "rules", "request": "intake",
                    "stop": "finish"},
@@ -90,6 +92,7 @@ STEPS = [*EDGES, "wrapup"]
 # its question pauses the inner graph, rises to whoever runs the main graph, and the
 # answer goes back down to the step that asked.
 GROUPS: dict[str, list[str]] = {
+    "new":     [*newapp.EDGES],
     "begin":   ["start", "preflight", "intake", "order"],
     "health":  ["blockers", "unblock", "ask"],
     "planner": ["market", "research", "milestone", "trouble", "planning", "screens",
@@ -103,7 +106,7 @@ GROUPS: dict[str, list[str]] = {
     "launch":  ["production", "promote", "launched", "ask"],
     "close":   ["wrapup"],
 }
-STOP_WORDS = ("stop", "no", "cancel", "block")
+STOP_WORDS = newapp.STOP_WORDS
 
 
 def grow(old: list, new: list) -> list:
@@ -163,7 +166,7 @@ class StepFailed(ToolDown):
     run stops there and continues at the same node next time."""
 
 
-class Ops:
+class Ops(newapp.NewOps):
     """Everything a step does to the outside world (tests replace this)."""
 
     def __init__(self, project: Path, run_id: str, unattended: bool = False,
@@ -182,21 +185,11 @@ class Ops:
         with self.log_path.open("a") as f:
             f.write(line + "\n")
 
-    def cli(self, *argv: str, backend: str = "", timeout: int = 3600) -> tuple[int, str, str]:
-        """Run a devteam verb. Returns (rc, stdout, everything it printed)."""
-        env = dict(os.environ)
-        if backend:
-            env["LLM_BACKEND"] = backend
-        cmd = [shutil.which("python3") or "python3", str(TEAM_ROOT / "cli.py"), *argv]
-        try:
-            r = subprocess.run(cmd, cwd=TEAM_ROOT, env=env, capture_output=True,
-                               text=True, timeout=timeout)
-        except subprocess.TimeoutExpired as exc:
-            raise ToolDown(f"`devteam {argv[0]}` ran past {timeout}s") from exc
-        both = r.stdout + ("\n" + r.stderr if r.stderr else "")
-        with self.log_path.open("a") as f:
-            f.write(f"\n$ devteam {' '.join(argv)}  (rc={r.returncode})\n{both}\n")
-        return r.returncode, r.stdout, both
+    def on(self, project: Path) -> "Ops":
+        """The same run, working on another folder: the app this run has just created."""
+        there = copy.copy(self)
+        there.project = project
+        return there
 
     def call(self, name: str, fn: Callable, *args, backend: str = "") -> Any:
         """Run a node's work here, not as a command. What it prints goes to the run's log;
@@ -557,7 +550,7 @@ class Ops:
 
 # ------------------------------------------------------------------ the steps --
 
-class Steps:
+class Steps(newapp.NewSteps):
     def __init__(self, ops: Ops) -> None:
         self.ops, self.cfg = ops, ops.cfg
 
@@ -664,7 +657,7 @@ class Steps:
 
     def start(self, s: RunState) -> dict:
         go, why = ("due", "you asked for it") if not self.ops.retired() and (
-            s.get("given_spec") or s.get("request")) else self.ops.run_due()
+            s.get("given_spec") or s.get("request") or s.get("idea")) else self.ops.run_due()
         if go == "retired" and s.get("request"):
             go, why = "due", "retired; only bringing it back can be asked"
         return {"go": go, "note": why, **({} if go == "due" else {"outcome": "no_work"})}
@@ -1286,6 +1279,8 @@ class Steps:
                 "left": [note] if state in ("late", "rejected", "crash") else []}
 
     def wrapup(self, s: RunState) -> dict:
+        if s.get("idea") and not s.get("path"):  # no app came of it: nothing to tidy or report
+            return {}
         got, bad = self._beside("the run could not be tidied up", "tidy")
         _, stuck = self._beside("emulators were not stopped", "phones_after")
         left = [*(s.get("left") or []), *(got or {}).get("alarms", []), *filter(None, (bad, stuck))]
@@ -1305,9 +1300,13 @@ class Steps:
         return {"left": left[len(s.get("left") or []):]}
 
 
+# The steps whose note says how a run ended.
+ENDS = ("finish", "order", "start", "idea", "rivals", "confirm")
+
+
 def final_report(title: str, s: RunState, left: list[str]) -> str:
     """Everything a person needs after a run: what came out, what is open, how it got there."""
-    ended = next((t["note"] for t in reversed(s.get("trail") or []) if t["step"] in ("finish", "order", "start")), "")
+    ended = next((t["note"] for t in reversed(s.get("trail") or []) if t["step"] in ENDS), "")
     parts = [title, ended, s.get("handover") or ""]
     for head, rows in (("STILL OPEN", left), ("DECIDED FOR YOU", s.get("decided") or []),
                        ("THE WAY", [f"{t['step']}: {t['note']}" for t in s.get("trail") or [] if t.get("note")])):
@@ -1579,25 +1578,9 @@ def is_unit_test(rel: str) -> bool:
 
 # ------------------------------------------------------------------ the runner --
 
-class Flow(NamedTuple):
-    """A set of steps and the order between them. `first` starts it, `last` ends it."""
-    edges: dict[str, dict[str, str]]
-    steps: type
-    first: str
-    last: str
-    groups: dict[str, list[str]] = {}  # none: one flat graph
-
-
-APP = Flow(EDGES, Steps, "start", "wrapup", GROUPS)
-
-
-class NotYet(ToolDown):
-    """A step whose result code could not confirm: run again, and it continues there."""
-
-
-def build(ops: Ops, saver=None, stop_before: str = "", flow: Flow = APP):
+def build(ops: Ops, saver=None, stop_before: tuple[str, ...] = ()):
     from langgraph.graph import END, START, StateGraph
-    steps, g = flow.steps(ops), StateGraph(RunState)
+    steps, g = Steps(ops), StateGraph(RunState)
 
     def timed(name: str):
         fn = getattr(steps, name)
@@ -1609,45 +1592,41 @@ def build(ops: Ops, saver=None, stop_before: str = "", flow: Flow = APP):
             out = fn(s)
             row = {"step": name, "tokens": ops.used, "go": out.get("go") or "end", "at": now_iso(),
                    "s": round(time.time() - t0), "note": str(out.get("note") or "")[:300]}
-            ops.say(f"  {name} → {flow.edges.get(name, {}).get(row['go'], 'end')} "
+            ops.say(f"  {name} → {EDGES.get(name, {}).get(row['go'], 'end')} "
                     f"({row['s']}s) {row['note'][:160]}")
             for u in ops.used:
                 ops.say("    tokens: " + ", ".join(f"{k} {v:,}" if isinstance(v, int) else str(v)
                                                    for k, v in u.items()))
             return {**out, "trail": [row],
-                    "at": flow.edges.get(name, {}).get(row["go"], "")}
+                    "at": EDGES.get(name, {}).get(row["go"], "")}
         return node
 
     def wire(g, names: list[str]) -> list[str]:
         """Put these steps in graph `g`; a route to a step outside it ends `g`."""
         for name in names:
             g.add_node(name, timed(name))
-            ends = {t: t if t in names else END for t in flow.edges.get(name, {}).values()}
+            ends = {t: t if t in names else END for t in EDGES.get(name, {}).values()}
             if ends:
                 g.add_conditional_edges(name, lambda s: s["at"], ends)
             else:
                 g.add_edge(name, END)
-        return [stop_before] if stop_before in names else []
+        return [n for n in stop_before if n in names]
 
-    if not flow.groups:
-        stop = wire(g, [*flow.edges, flow.last])
-        g.add_edge(START, flow.first)
-        return g.compile(checkpointer=saver, interrupt_before=stop or None)
-    home = {n: group for group, names in flow.groups.items() for n in names if n != "ask"}
-    for group, names in flow.groups.items():
+    home = {n: group for group, names in GROUPS.items() for n in names if n != "ask"}
+    for group, names in GROUPS.items():
         inner = StateGraph(RunState)
         stop = wire(inner, names)
         doors = [n for n in names if n != "ask"]
         inner.add_conditional_edges(START, lambda s, a=doors[0]: s.get("at") or a,
                                     {n: n for n in doors})
         g.add_node(group, inner.compile(interrupt_before=stop or None))
-        after = {home[t] for n in names for t in flow.edges.get(n, {}).values() if t not in names}
+        after = {home[t] for n in names for t in EDGES.get(n, {}).values() if t not in names}
         if after:
             g.add_conditional_edges(group, lambda s: home[s["at"]], {x: x for x in sorted(after)})
         else:
             g.add_edge(group, END)
-    g.add_conditional_edges(START, lambda s: home[s.get("at") or flow.first],
-                            {x: x for x in flow.groups})
+    g.add_conditional_edges(START, lambda s: home[s.get("at") or "start"],
+                            {x: x for x in GROUPS})
     return g.compile(checkpointer=saver)
 
 
@@ -1667,22 +1646,30 @@ def _paths(project: Path) -> tuple[Path, Path, Path]:
     return root / "current.json", root / "checkpoints.sqlite", root / "lock"
 
 
-def diagram(flow: Flow = APP) -> str:
+OPEN = ("running", "waiting", "tool_down", "stopped")
+
+
+def diagram() -> str:
     """The main graph with every inner graph open."""
     class _Null:
         cfg: dict = {}
         say = staticmethod(lambda *_: None)
-    return build(_Null(), flow=flow).get_graph(xray=1).draw_mermaid()  # type: ignore[arg-type]
+    return build(_Null()).get_graph(xray=1).draw_mermaid()  # type: ignore[arg-type]
 
 
-def status(project: Path, flow: Flow = APP) -> str:
+def is_open(project: Path) -> bool:
+    """Is a run waiting to be continued here?"""
+    return (load_json(_paths(project)[0]) or {}).get("status") in OPEN
+
+
+def status(project: Path) -> str:
     current, db, _ = _paths(project)
     cur = load_json(current)
     if not cur:
         return "graph: no run yet"
     from langgraph.checkpoint.sqlite import SqliteSaver
     with SqliteSaver.from_conn_string(str(db)) as saver:
-        v, ahead = inside(build(Ops(project, cur["run_id"]), saver, flow=flow),
+        v, ahead = inside(build(Ops(project, cur["run_id"]), saver),
                           _cfg(cur["run_id"]))
     lines = [f"graph {cur['run_id']}: {cur['status']}"
              + (f", next step: {ahead}" if ahead else f", {v.get('outcome')}")]
@@ -1699,12 +1686,36 @@ def _cfg(run_id: str) -> dict:
 
 # rc: 0 shipped/stopped where asked · 1 failed · 2 no work · 3 waiting for a person ·
 #     4 blocked · 5 a tool is down, run the same command again
-RC = {"shipped": 0, "ready": 0, "saved": 0, "failed": 1, "no_work": 2, "blocked": 4}
+RC = {"shipped": 0, "saved": 0, "failed": 1, "no_work": 2, "blocked": 4}
 
 
-def run(project: Path, task_spec: str = "", answer: str = "", new: bool = False,
+def move_in(home: Path, app: Path) -> None:
+    """The app now exists, so its run goes to live with it: the checkpoints, the logs and
+    the drafts leave the holding folder, which is then free for the next idea."""
+    (old, old_db, _), (new, new_db, _) = _paths(home), _paths(app)
+    cur = load_json(old)
+    cur.pop("new_app", None)
+    shutil.move(old_db, new_db)
+    shutil.move(old.parent / cur["run_id"], new.parent / cur["run_id"])
+    save_json(new, cur)
+    old.unlink()
+
+
+def run(project: Path, *, stop_before: str = "", unattended: bool = False, coder: str = "",
+        reviewer: str = "", ops_factory=Ops, **ask) -> int:
+    """One run, to its end or to the next place where it has to stop."""
+    how = dict(stop_before=stop_before, unattended=unattended, coder=coder, reviewer=reviewer,
+               ops_factory=ops_factory)
+    got = _run(project, **how, **ask)
+    if isinstance(got, Path):
+        move_in(project, got)
+        got = _run(got, **how)
+    return got
+
+
+def _run(project: Path, task_spec: str = "", answer: str = "", new: bool = False,
         stop_before: str = "", unattended: bool = False, coder: str = "",
-        reviewer: str = "", request: str = "", idea: str = "", ops_factory=Ops, flow: Flow = APP) -> int:
+        reviewer: str = "", request: str = "", idea: str = "", ops_factory=Ops) -> int | Path:
     from langgraph.checkpoint.sqlite import SqliteSaver
     from langgraph.types import Command
     current, db, lock_path = _paths(project)
@@ -1715,7 +1726,7 @@ def run(project: Path, task_spec: str = "", answer: str = "", new: bool = False,
             print(f"graph: another graph run of {project.name} is active")
             return 5
         cur = load_json(current) or {}
-        open_run = cur.get("status") in ("running", "waiting", "tool_down", "stopped")
+        open_run = cur.get("status") in OPEN
         if open_run and (task_spec or request or idea) and not new:
             print(f"graph: {cur['run_id']} is still open; continue it, or pass --new to drop it")
             return 5
@@ -1726,27 +1737,30 @@ def run(project: Path, task_spec: str = "", answer: str = "", new: bool = False,
             if unattended and cur["resumes"] > int(agents.config().get("max_resumes") or 3):
                 print(f"graph: gave up on {cur['run_id']} after {cur['resumes'] - 1} resumes")
                 resume = False
-        if flow is not APP and not resume and not idea:
-            print('graph: no new app is open; start one with: devteam graph new --idea "<words>"')
-            return 2
-        if stop_before and stop_before not in flow.edges:
-            print(f"graph: '{stop_before}' is not a step here: {', '.join(flow.edges)}")
+        if stop_before and stop_before not in STEPS:
+            print(f"graph: '{stop_before}' is not a step here: {', '.join(STEPS)}")
             return 2
         if open_run and not resume:  # the dropped run's work is saved before it is forgotten
             old = ops_factory(project, cur["run_id"], unattended)
             with SqliteSaver.from_conn_string(str(db)) as saver:
-                left, _ = inside(build(old, saver, flow=flow), _cfg(cur["run_id"]))
+                left, _ = inside(build(old, saver), _cfg(cur["run_id"]))
             if left.get("worktree"):
                 old.say(f"dropped {cur['run_id']}; its work: {old.park(left) or 'no tree left'}")
         if not resume:
-            cur = {"run_id": f"{datetime.now():%Y%m%d-%H%M%S-%f}"[:-3], "started": now_iso()}
+            cur = {"run_id": f"{datetime.now():%Y%m%d-%H%M%S-%f}"[:-3], "started": now_iso(),
+                   **({"new_app": True} if idea else {})}
         ops = ops_factory(project, cur["run_id"], unattended, coder, reviewer)
         with SqliteSaver.from_conn_string(str(db)) as saver:
-            app, cfg = build(ops, saver, stop_before, flow), _cfg(cur["run_id"])
-            feed: Any = {"run_id": cur["run_id"], "given_spec": task_spec, "request": request, "idea": idea, "trail": [], "left": [],
+            # A new app's run stops where the app's own work begins, to move into its folder.
+            stops = tuple(filter(None, (stop_before, "start" if cur.get("new_app") else "")))
+            app, cfg = build(ops, saver, stops), _cfg(cur["run_id"])
+            feed: Any = {"run_id": cur["run_id"], "given_spec": task_spec, "request": request,
+                         "idea": idea, "at": "idea" if idea else "start", "trail": [], "left": [],
                          "decided": []}
             if resume:
                 had, ahead = inside(app, cfg)
+                if ahead == "start" and cur.get("new_app"):  # it died just before it moved in
+                    return Path(had["path"])
                 if cur["status"] == "waiting":
                     if not answer and not unattended:
                         print(f"graph: question for the orchestrator: {cur['question']}\n"
@@ -1772,6 +1786,9 @@ def run(project: Path, task_spec: str = "", answer: str = "", new: bool = False,
                 return 5
             snap = app.get_state(cfg)
             s, ahead = inside(app, cfg)
+            if ahead == "start" and cur.get("new_app"):
+                save_json(current, {**cur, "status": "stopped", "question": ""})
+                return Path(s["path"])
             if snap.next:
                 asks = [i.value for t in snap.tasks for i in t.interrupts]
                 where = ops.park(s) if s.get("worktree") else ""
@@ -1786,7 +1803,7 @@ def run(project: Path, task_spec: str = "", answer: str = "", new: bool = False,
                 return 3 if asks else 0
             save_json(current, {**cur, "status": "done", "outcome": s["outcome"], "question": ""})
             ended = next((t["note"] for t in reversed(s["trail"])
-                          if t["step"] in ("finish", "order", "start", flow.last if flow is not APP else "")), "")
+                          if t["step"] in ENDS), "")
             for d in s.get("decided") or []:
                 ops.say(f"  decided for the owner: {d[:300]}")
             ops.say(f"{s['outcome'].upper()}: {ended}")

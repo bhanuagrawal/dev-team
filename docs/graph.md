@@ -28,8 +28,8 @@ delete its row. `python3 -m team.graph_map > page.html` draws the whole map.
 
 ## One main graph, graphs inside it
 
-The main graph has ten nodes (`GROUPS` in `team/graph.py`), and each node is a graph of its
-own: begin, health, planner, picker, build, prove, deliver, store, launch, close. All share
+The main graph has eleven nodes (`GROUPS` in `team/graph.py`), and each node is a graph of its
+own: new, begin, health, planner, picker, build, prove, deliver, store, launch, close. All share
 one state and one saved position, so a run that stops continues at the step it was on, however
 deep. A step whose next step lives elsewhere ends its graph; the main graph opens the other.
 
