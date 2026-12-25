@@ -27,7 +27,9 @@ _BINARY = re.compile(r"\.(png|jpe?g|webp|gif|ttf|otf|pdf|mp4|jar|aar|zip|ico)$",
 def _brief(task: dict) -> str:
     keep = {k: task.get(k) for k in ("type", "problem", "done_when", "user_sees",
                                      "not_in_scope", "reason") if task.get(k)}
-    keep["title"] = (task.get("surface") or {}).get("label")
+    keep["title"] = (task.get("surface") or {}).get("label") or task.get("label")
+    if task.get("closes"):
+        keep["also_part_of_this_change"] = [json.loads(_brief(c)) for c in task["closes"]]
     goal = (task.get("context") or {}).get("goal") or {}
     if goal:
         keep["goal"] = {k: goal.get(k) for k in ("title", "outcome")}
@@ -37,9 +39,10 @@ def _brief(task: dict) -> str:
 # --------------------------------------------------------------- acceptance --
 
 def cited(task: dict) -> list[str]:
-    """The clause ids a task serves, whether written as a list or as "P1, P4"."""
-    raw = task.get("law") or []
-    return re.findall(r"P\d+", raw if isinstance(raw, str) else " ".join(map(str, raw)))
+    """The clause ids a task and the ones joined to it serve, as a list or as "P1, P4"."""
+    raw = [t.get("law") or [] for t in (task, *(task.get("closes") or []))]
+    return list(dict.fromkeys(re.findall(r"P\d+", " ".join(
+        r if isinstance(r, str) else " ".join(map(str, r)) for r in raw))))
 
 
 def _rules(task: dict, law: list[dict]) -> str:
@@ -57,6 +60,11 @@ def acceptance_prompt(task: dict, law: list[dict], flows: list[dict],
                       problem: str = "") -> str:
     clauses = _rules(task, law)
     known = "\n".join(f"- {f['id']}: {str(f.get('goal'))[:400]}" for f in flows) or "(none)"
+    n = 1 + len(task.get("closes") or [])
+    more = (f"""
+- This change carries {n} tasks (`also_part_of_this_change`). Test every one: each needs its own
+  checks and at least one of the observables, and the one journey must go through all of them,
+  so write a new journey unless a declared one really does.""") if n > 1 else ""
     redo = f"\nYOUR PREVIOUS ANSWER WAS SENT BACK\n{problem}\n" if problem else ""
     return f"""You write the acceptance test for one app change BEFORE anybody writes the code.
 You will not write the code, and the person who does cannot change your test.
@@ -80,32 +88,38 @@ Answer with STRICT JSON only:
 }}
 
 RULES
-- checks: 2 to 6, each about behaviour, including one unhappy path (empty, cancelled,
+- checks: 2 to {most(n)[0] - 2}, each about behaviour, including one unhappy path (empty, cancelled,
   no permission, or tapped twice) where it applies. Cover every done_when line, and
   every product rule marked as served by this task.
-- observables: 1 to 4 short phrases (3 to 60 characters). The coder must put these
+- observables: {n} to {most(n)[1]} short phrases (3 to 60 characters). The coder must put these
   exact words on screen, so choose plain labels a user would expect. No numbers,
   dates, names or other text that varies. All must appear during the one journey.
 - flow: reuse a journey only if it really opens this change. Otherwise write a new one:
-  "flow": {{"new": {{"id": "<kebab-case>", "surface": "<screen>", "max_steps": 16,
+  "flow": {{"new": {{"id": "<kebab-case>", "surface": "<screen>", "max_steps": {min(16 * n, 40)},
   "fresh": <true if it must start from a new install, else false>, "goal": "<what the walker does step by step from the home screen, and exactly what
   must be visible when it is complete>"}}}}
 - needs_device is false ONLY when nothing a phone runs will change (store images,
-  documents). Then observables is [] and flow is {{}}."""
+  documents). Then observables is [] and flow is {{}}.{more}"""
 
 
-def parse_acceptance(text: str, flows: list[dict]) -> dict:
+def most(tasks: int) -> tuple[int, int]:
+    """(checks, observables) an exam may hold: more when tasks were joined."""
+    return 4 + 4 * tasks, 2 + 2 * tasks
+
+
+def parse_acceptance(text: str, flows: list[dict], tasks: int = 1) -> dict:
     data = extract_json(text)
+    top_checks, top_seen = most(tasks)
     checks = [str(c).strip() for c in data.get("checks") or [] if str(c).strip()]
     if not checks:
         raise ValueError("no checks: at least one is required")
     if data.get("needs_device") is False:
-        return {"needs_device": False, "checks": checks[:8], "observables": [],
+        return {"needs_device": False, "checks": checks[:top_checks], "observables": [],
                 "flow_id": "", "new_flow": None}
     seen = [" ".join(str(o).split()) for o in data.get("observables") or []]
     seen = [o for o in seen if o]
-    if not 1 <= len(seen) <= 4 or any(not 3 <= len(o) <= 60 for o in seen):
-        raise ValueError("observables must be 1 to 4 phrases of 3 to 60 characters")
+    if not tasks <= len(seen) <= top_seen or any(not 3 <= len(o) <= 60 for o in seen):
+        raise ValueError(f"observables must be {tasks} to {top_seen} phrases of 3 to 60 characters")
     flow = data.get("flow") or {}
     ids = {str(f["id"]) for f in flows}
     new = flow.get("new") if isinstance(flow, dict) else None
@@ -117,16 +131,16 @@ def parse_acceptance(text: str, flows: list[dict]) -> dict:
             raise ValueError("the new journey needs a step-by-step goal")
         entry = {"id": fid, "surface": str(new.get("surface") or ""),
                  "goal": str(new["goal"]),
-                 "max_steps": max(8, min(int(new.get("max_steps") or 16), 30)),
+                 "max_steps": max(8, min(int(new.get("max_steps") or 16), 20 + 10 * tasks)),
                  "journey": "written before the code by the acceptance step"}
         if new.get("fresh") is True:
             entry["fresh"] = True
-        return {"needs_device": True, "checks": checks[:8], "observables": seen,
+        return {"needs_device": True, "checks": checks[:top_checks], "observables": seen,
                 "flow_id": fid, "new_flow": entry}
     fid = str((flow or {}).get("use") or "") if isinstance(flow, dict) else ""
     if fid not in ids:
         raise ValueError(f"journey '{fid}' is not declared; use a listed id or write a new one")
-    return {"needs_device": True, "checks": checks[:8], "observables": seen,
+    return {"needs_device": True, "checks": checks[:top_checks], "observables": seen,
             "flow_id": fid, "new_flow": None}
 
 

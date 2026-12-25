@@ -12,7 +12,6 @@ from pathlib import Path
 
 from .core import now_iso, profile_of, state_of, target_items
 
-from . import goals
 
 CORE_MOTION_TOKENS = [
     "AnimatedVisibility", "AnimatedContent", "Animatable", "crossfade",
@@ -196,7 +195,7 @@ def _effort_of(q: dict) -> int:
         return 0
 
 
-def declared_chain(queue: list[dict], is_buildable) -> list[dict]:
+def declared_chain(queue: list[dict], is_buildable, can_join=None) -> list[dict]:
     """The run the PLANNER declared: the buildable head + the entries it named in
     `clubs`.
 
@@ -206,8 +205,9 @@ def declared_chain(queue: list[dict], is_buildable) -> list[dict]:
     batch the plan named and nothing more. This only checks that what was named
     is still buildable and not already delivered; the plan-time gate
     (`research.validate_plan`) is what refuses a thin head that left a
-    same-milestone entry unclubbed.
+    same-milestone entry unclubbed. `can_join(head, entry)` may ask more of a joined one.
     """
+    can_join = can_join or (lambda head, q: is_buildable(q))
     start = next((i for i, q in enumerate(queue) if is_buildable(q)), None)
     if start is None:
         return []
@@ -218,7 +218,7 @@ def declared_chain(queue: list[dict], is_buildable) -> list[dict]:
         for q in queue[start + 1:]:
             if len(chain) >= RUN_MAX_ENTRIES:
                 break
-            if _norm_label(q.get("label")) in wanted and is_buildable(q):
+            if _norm_label(q.get("label")) in wanted and can_join(head, q):
                 chain.append(q)
     return chain
 
@@ -234,33 +234,40 @@ def chain_preview(queue: list[dict]) -> list[dict]:
     return declared_chain(queue, ok) if queue else []
 
 
-def _chain_task(chain: list[dict], seq: int) -> dict:
-    """One task spec for the whole run — head identity, union scope, every entry named."""
+def _union(lists) -> list:
+    return list(dict.fromkeys(x for each in lists for x in each))
+
+
+def chain_task(chain: list[dict], seq: int) -> dict:
+    """One task spec for the whole run: the head's identity, everybody's files, rules and
+    libraries, and in `closes` each joined task as complete as the head. A joined task used
+    to travel as a bare title, so nobody after `pick` knew what done meant for it."""
     task = _queue_task(chain[0], seq)
     total = sum(_effort_of(q) for q in chain)
     task["run"] = {"entries": len(chain), "effort_min": total,
                    "target_min": RUN_TARGET_MIN, "max_min": RUN_MAX_MIN}
-    if len(chain) > 1:
-        targets: list[str] = []
-        for q in chain:
-            for t in target_items(q.get("target")):
-                if t not in targets:
-                    targets.append(t)
-        task["surface"]["targets"] = targets
-        task["effort_min"] = total
-        task["closes"] = [{
-            "label": q.get("label"),
-            "type": q.get("type"),
-            "targets": target_items(q.get("target")),
-            "advances": str(q.get("advances") or ""),
-            "effort_min": _effort_of(q),
-            "reason": str(q.get("reason") or ""),
-        } for q in chain[1:]]
-        task["reason"] = (
-            str(task.get("reason") or "")
-            + " · ALSO IN THIS RUN (the plan clubbed it into the same release): "
-            + "; ".join(f"{c['label']} (~{c['effort_min']} min)" for c in task["closes"]))
+    if len(chain) == 1:
+        return task
+    whole = [_queue_task(q, seq) for q in chain]
+    task["effort_min"] = total
+    task["surface"]["targets"] = _union(t["surface"]["targets"] for t in whole)
+    for key in ("law", "platforms", "dependencies_added"):
+        if any(t.get(key) for t in whole):
+            task[key] = _union(as_list(t.get(key)) for t in whole)
+    task["closes"] = [{"label": t["surface"]["label"], "targets": t["surface"]["targets"],
+                       **{k: v for k, v in t.items() if k not in ("id", "surface", "risk", "created")}}
+                      for t in whole[1:]]
+    lines = _union(str(t.get("whatsnew") or "").splitlines() for t in whole)
+    while len("\n".join(lines)) > 500:  # Play's limit; the head's lines come first
+        lines.pop()
+    if lines:
+        task["whatsnew"] = "\n".join(lines)
     return task
+
+
+def as_list(value) -> list[str]:
+    """A queue field written as a list, or as "P1, P4"."""
+    return [x.strip() for x in value.split(",") if x.strip()] if isinstance(value, str) else list(value or [])
 
 
 def _queue_task(q: dict, seq: int) -> dict:
@@ -307,6 +314,9 @@ def _queue_task(q: dict, seq: int) -> dict:
         # so it is where its store copy has to survive.
         **( {"whatsnew": str(q["whatsnew"]).strip()}
             if str(q.get("whatsnew") or "").strip() else {} ),
+        # The rule it serves, the clients it is for and the libraries it may add: the
+        # reviewer, the walk and the dependency gate each read theirs off this spec.
+        **{k: q[k] for k in ("law", "platforms", "dependencies_added") if q.get(k)},
     }
 
 
@@ -351,74 +361,3 @@ def _delivered_slugs_from_runs(state: dict) -> set[str]:
         if slug:
             out.add(slug)
     return out
-
-
-def next_task(project: Path, seq: int, supervised: bool = False) -> dict | None:
-    state = state_of(project)
-    profile = profile_of(project)
-    # GOAL GATE (owner directive 2026-10-18): a project nobody has aimed does not
-    # get a task. `pick` refuses with its own rc and owner-ask payload; this is the
-    # belt for every other caller.
-    if goals.vision_required(profile):
-        return None
-    # A queue entry whose label is already delivered is delivered work — never
-    # serve it again (label-level; a feature may legitimately re-touch a shipped
-    # path, so path matching stays out of this check). Both ledgers are consulted:
-    # the shipped ledger is authoritative, the run ledger catches the runs that
-    # were recorded without a task-spec. `already_delivered` is the ONE definition
-    # of that fact — the planner's review block asks the same predicate, so the
-    # handover it announces and the task this picking actually serves can no
-    # longer disagree (lesson 2026-10-22).
-    queue = state.get("queue") or []
-
-    def _eligible(q: dict) -> bool:
-        return (q.get("type") in ("bugfix", "feature", "motion", "visual")
-                and q.get("target")
-                and not already_delivered(q, state))
-
-    def _buildable(q: dict, surfaces: list[dict]) -> bool:
-        """Eligible AND not already obsolete: a motion entry whose surface has
-        since animated (or is missing) has nothing left to do, so it is skipped —
-        the planner's own impact review would have dropped it, this is the belt."""
-        if not _eligible(q):
-            return False
-        if q.get("risk") == "supervised" and not supervised:
-            return False
-        if q.get("type") != "motion":
-            return True
-        lab = _norm_label(q.get("label"))
-        for s in surfaces:
-            if _norm_label(s.get("label")) == lab:
-                return (s.get("status") == "unanimated"
-                        and not (s.get("risk") == "supervised" and not supervised))
-        return False
-
-    # Delivery-first escalation (owner decision 2026-10-16: the pipeline is
-    # self-healing — when the last run FAILED, restoring delivery (the research
-    # queue's executable head) outranks everything; the orchestrator reruns
-    # without re-asking, max 2 redelivery loops).
-    if (state.get("last_run", {}) or {}).get("result") == "failed":
-        for q in queue:
-            if _eligible(q) and q.get("type") in ("bugfix", "feature"):
-                return _queue_task(q, seq)
-    # THE PLANNER'S HANDOVER (owner decision 2026-10-18): the head of the queue is
-    # what this run builds. The planner re-reads reality and maintains the queue
-    # every cycle, so its order IS the decision — the un-animated-surface list
-    # below is only the fallback for when nothing queued is buildable. This holds
-    # whether or not the project declares a goal tree: a maintained queue that the
-    # runner ignored was dead weight (goal-less projects never built a queued
-    # task while any polish surface was left).
-    surfaces = scan_surfaces(project)
-    chain = declared_chain(queue, lambda q: _buildable(q, surfaces))
-    if chain:
-        # ONE run, ONE release: a head that cannot pay for its own release is
-        # clubbed with same-milestone followers (see run_chain), and the task
-        # spec names every entry so `record` closes them all.
-        return _chain_task(chain, seq)
-    for t in surfaces:
-        if t.get("status") != "unanimated":
-            continue
-        if t.get("risk") == "supervised" and not supervised:
-            continue
-        return task_for(profile, t, seq)
-    return None

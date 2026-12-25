@@ -11,6 +11,7 @@ in either: headless launches come from roles.<role>.command or DEVTEAM_AGENT_CMD
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -1827,223 +1828,22 @@ def _mail_owner_quietly(project: Path) -> None:
 
 
 def cmd_pick(args: argparse.Namespace) -> int:
+    """The graph's `pick` step for the old night script (`team/picker.py` does the work)."""
     project = resolve_project(args.project)
-    profile = profile_of(project)
-    state = state_of(project)
-    # The plan heals itself BEFORE it is read. `save_state` already reconciles on
-    # every write, so this is the second belt: a state written by a bypass (a hand
-    # edit, a newer command that saved differently) must not hand a delivered task
-    # to a run. It never refuses the pick — a stale queue is dropped, not a reason
-    # to stop.
-    try:
-        from team import queue as queue_mod
-        healed = queue_mod.reconcile(state)
-        if healed["changed"]:
-            save_state(project, state)
-            print(f"queue: reconciled — dropped {len(healed['dropped'])} entr"
-                  f"{'y' if len(healed['dropped']) == 1 else 'ies'} the ledgers "
-                  "already answer", file=sys.stderr, flush=True)
-    except Exception as e:  # healing must never block a pick
-        print(f"queue: reconcile skipped ({e})", file=sys.stderr, flush=True)
-    seq = len(state.get("runs", [])) + 1
-    # A dead session's leftovers are reclaimed by the NEXT run, not by the owner
-    # remembering (`worktree-prune` is the manual form). Safe by construction:
-    # a tree is only removed once its branch is at origin or its work landed.
-    # stderr, because `pick` prints machine-readable JSON on stdout.
-    try:
-        from team import worktrees as worktrees_mod
-        swept = worktrees_mod.prune(project, apply=True)
-        if swept["removed"] or swept["parked"]:
-            extra = (" · parked " + ", ".join(swept["parked"])) if swept["parked"] else ""
-            print(f"worktrees: reclaimed {len(swept['removed'])} tree(s) "
-                  f"(~{swept['reclaimable_mb']} MB){extra}",
-                  file=sys.stderr, flush=True)
-    except Exception as e:  # cleanup must never block a pick
-        print(f"worktrees: prune skipped ({e})", file=sys.stderr, flush=True)
-    # GOAL GATE — owner directive 2026-10-18 ("I should have been prompted to
-    # provide long term goals. There should not be no goal-less mode"). A project
-    # with no vision gets NO work picked: the run's terminal state is the OWNER
-    # ASK, handed back as a distinct rc so the orchestrator must put the question
-    # to the owner instead of building on an assumption nobody made.
-    if goals.vision_required(profile):
-        ask = goals.direction_ask(profile, state, project.name) or {}
-        print(json.dumps({"pick": None, "goal_required": True, "owner_ask": ask,
-                          "note": "no long-term goal — ask the owner for one sentence; "
-                                  "nothing is picked or built until it is set"},
-                         indent=2))
-        print_owner_asks(project)
-        print_page(project, "this project's plan (no goal yet)")
-        _mail_owner_quietly(project)
-        return 4
-    # THE PRODUCT LAW — a run may not start against a product nobody has said
-    # what it is (owner decision 2026-11-22: the law is mandatory, and the only
-    # other legal state is the owner's written waiver). rc=5 so the orchestrator
-    # can tell this apart from "no goal" (4) and "nothing to do" (2): the fix is
-    # one owner sentence, not a plan.
-    from team import law as law_mod
-    law_status, law_note = law_mod.readiness(project, profile)
-    if law_status == "blocked":
-        print(json.dumps({
-            "pick": None, "law_required": True,
-            "question": "what is this product, in clauses that must always stay true?",
-            "next": f'devteam law {project.name} --waive --requested-by "<owner words>"'
-                    "  |  write PRODUCT.md with the owner",
-            "note": law_note,
-        }, indent=2))
-        print_owner_asks(project)
-        print_page(project, "this project declares no product law")
-        _mail_owner_quietly(project)
-        return 5
-    # THE CHECK-UP (owner rule 2026-12-01, after one app shipped broken): until the app's core
-    # journeys have passed once on a device, only the fixes the check-up queued
-    # are built. rc=6: the next command is `devteam checkup <project>`.
-    from team import core_walk
-    head = (state_of(project).get("queue") or [None])[0]
-    # THE STRATEGY (owner rule 2026-12-08): while a competitor-parity app's plan
-    # is not yet rebuilt against the market, fixes keep shipping (pinned work and
-    # bugfixes are moved to the head) and only new features wait. rc=7 only when
-    # the queue holds nothing but feature work: the run re-plans instead.
-    from team import strategy as strategy_mod
-    rb = strategy_mod.rebuild_pick(project)
-    if rb.get("moved"):
-        print(f"strategy: parity rebuild owed — building the fix "
-              f"'{rb['moved']}' while new features wait", file=sys.stderr, flush=True)
-        head = (state_of(project).get("queue") or [None])[0]
-    if not rb["ok"]:
-        print(json.dumps({
-            "pick": None, "strategy_rebuild_required": True,
-            "stance": "parity",
-            "next": f"devteam plan {project.name}",
-            "note": "the plan must be rebuilt to competitor parity before new "
-                    "features are built, and the queue holds no fix to build "
-                    "meanwhile — re-plan (the result carries the parity matrix)",
-        }, indent=2))
-        return 7
-    refusal = core_walk.pick_refusal(project, head)
-    if refusal:
-        print(json.dumps({"pick": None, "checkup_required": True, **refusal},
-                         indent=2))
-        return 6
-    from team import scan
-    from team.scan import next_task, scan_surfaces
-    surfaces = scan_surfaces(project)
-    unsup_only = (not any(s["status"] == "unanimated" and s.get("risk") != "supervised"
-                          for s in surfaces)
-                  and any(s.get("risk") == "supervised" and s["status"] == "unanimated"
-                          for s in surfaces))
-    task = next_task(project, seq, supervised=getattr(args, "supervised", False))
-    if task is None and getattr(args, "auto_refill", False):
-        from team import refill
-        log = RunLog(project, "pick-refill-" + today())
-        r = refill.auto_refill(project, log=log)
-        if r.get("status") == "refilled":
-            task = next_task(project, seq, supervised=getattr(args, "supervised", False))
-    if task is not None and unsup_only and not getattr(args, "supervised", False):
-        print(json.dumps({"pick": None,
-                          "note": "only supervised tasks remain — needs a human present",
-                          "would_be": task["id"]}, indent=2))
-        return 3
-    if task is None:
-        print(json.dumps({"pick": None,
-                          "note": "nothing actionable: all targets shipped/animated "
-                                  "and no executable queue entry (motion/bugfix/feature)"},
-                         indent=2))
-        return 2
-    pdir = pipeline_dir(project) / "tasks"
-    pdir.mkdir(parents=True, exist_ok=True)
-    # Carry the queue entry's dependency declaration into the task spec: the
-    # verify gate REFUSES a new third-party dependency that the spec does not
-    # declare, and the spec is what the gate reads. Without this copy the
-    # declaration could never reach it and every dependency change would fail.
-    label = (task.get("surface") or {}).get("label")
-    # A QUEUED ENTRY MUST NAME ITS CLAUSE. `law.audit` reported this as a WARN;
-    # here it is the refusal, at the only moment that costs anything — a run
-    # about to write code. `release`/`store` are exempt (they deliver work that
-    # named its clause at admission).
-    picked = next((q for q in (state_of(project).get("queue") or [])
-                   if q.get("label") == label), {})
-    law_gap = law_mod.entry_block(project, picked, profile)
-    if law_gap:
-        print(json.dumps({
-            "pick": None, "law_required": True, "would_be": task.get("id"),
-            "label": label, "note": law_gap,
-            "next": (f"devteam law {project.name} --cite '{label}' --law <Pn> "
-                     '--why "<why it serves it>"   |   drop it'),
-        }, indent=2))
-        print_page(project, "the queue head names no product clause")
-        return 5
-    for entry in (state_of(project).get("queue") or []):
-        if entry.get("label") == label and entry.get("dependencies_added"):
-            task["dependencies_added"] = entry["dependencies_added"]
-            break
-    # The instruction layer (develop.md) tells the developer to read
-    # context.goal/conventions/build/design/journeys. It must therefore be ON the
-    # spec: the design answer is a gate, and the developer has to see the gate's
-    # question before writing UI, not at verify time after inventing the screen.
-    from team.spec import attach as attach_spec_context
-    task = attach_spec_context(project, task)
-    # The release gate asks the walk to SHOW the change (`verify` reads
-    # walk.flows / walk.observables). Putting the empty field on the spec is what
-    # makes the question visible at development time instead of at verify time,
-    # after a walk that proved a different thing passed: the progress card shipped
-    # unphotographed on 2026-11-21 because a green `search` walk was accepted as
-    # evidence about a change the search journey never touches.
-    task.setdefault("walk", {"flows": [], "observables": []})
-    # WHICH CLIENTS THIS RUN IS FOR (owner approval 2026-12-07): the developer
-    # builds and walks every platform named here; a browser client's walk is
-    # matched against `walk.web_observables` (falls back to `observables`).
-    # The clause this entry named at admission travels with the task: until
-    # 2026-12-25 it stopped here, so nobody building or judging it knew the rule.
-    if picked.get("law"):
-        task["law"] = picked["law"]
-    if picked.get("platforms"):
-        task["platforms"] = list(picked["platforms"])
-        if any(p != "android" for p in task["platforms"]):
-            task["walk"].setdefault("web_observables", [])
-    spec_path = pdir / f"{task['id']}.json"
-    spec_path.write_text(json.dumps(task, indent=2) + "\n")
-    run_info = task.get("run") or {"entries": 1,
-                                   "effort_min": int(task.get("effort_min") or 0),
-                                   "target_min": scan.RUN_TARGET_MIN}
-    closes = [c.get("label") for c in (task.get("closes") or [])]
-    # The run's shape is a FACT the orchestrator must relay, not a detail the
-    # owner has to reconstruct from the queue: one release ships one run, so
-    # "how much work is this run carrying" is the number that decides whether
-    # the release paid for itself.
-    thin = (run_info.get("entries", 1) == 1
-            and (run_info.get("effort_min") or 0) < scan.RUN_TARGET_MIN)
-    if thin:
-        print(f"run: THIN — {run_info.get('effort_min')} min of executable work; a release "
-              f"pays for itself at ~{scan.RUN_TARGET_MIN} min. The plan named no clubs and "
-              f"no entry on the same milestone was available to carry with it.",
-              file=sys.stderr, flush=True)
-    else:
-        print(f"run: {run_info['entries']} queue entr"
-              f"{'y' if run_info['entries'] == 1 else 'ies'} · ~{run_info.get('effort_min')} min"
-              + (" · clubbed: " + " | ".join(closes) if closes else ""),
-              file=sys.stderr, flush=True)
-    print(json.dumps({"pick": task, "spec": str(spec_path),
-                      "run": {**run_info, "closes": closes, "thin": thin},
-                      "worktree_cmd": f"python3 cli.py worktree-start {project.name} --task-id {task['id']}",
-                      # The instruction layer is one file: the skill the coding
-                      # agent reads before touching the tree. No prompt.
-                      "develop_skill": str(TEAM_ROOT / "skills" / "dev-team"
-                                           / "references" / "develop.md")},
-                     indent=2))
-    # The pick executes what the planner decided. Priority and batching are the
-    # planner's calls (it sees every signal); this only says whether THIS run was
-    # planned in this cycle, using the run number the plan was stamped with.
-    from team import research as research_mod
-    lv = state.get("plan_review") or {}
-    if lv.get("for_run") != seq:
-        print(f"note: {research_mod.plan_review_line(project)} — run {seq} was not "
-              "planned in this cycle, so priority and clubbing are the previous "
-              "plan's. Step 2 is `devteam plan <project>`.", file=sys.stderr)
-        if thin:
-            print("note: this run is THIN and unplanned — one small fix for a whole "
-                  "release, with no planner decision behind it.", file=sys.stderr)
-    # stdout above is a machine payload (the orchestrator parses it) — but the
-    # run should also hand the owner the page. stderr, so the JSON stays clean.
+    from team import picker
+    got = picker.pick(project, supervised=args.supervised)
+    for note in got["notes"]:
+        print(note, file=sys.stderr)
+    if got["go"] != "ok":
+        if got["go"] in ("goal", "law"):
+            with contextlib.redirect_stdout(sys.stderr):  # stdout is JSON for the script
+                print_owner_asks(project)
+            _mail_owner_quietly(project)
+        print(json.dumps({"pick": None, "why": got["go"], "note": got["why"]}, indent=2))
+        return {"goal": 4, "law": 5, "rebuild": 7, "checkup": 6, "supervised": 3, "none": 2}[got["go"]]
+    print(json.dumps({"pick": got["task"], "spec": got["spec"], "worktree_cmd":
+                      f"python3 cli.py worktree-start {project.name} --task-id {got['task']['id']}",
+                      "develop_skill": str(TEAM_ROOT / "skills/dev-team/references/develop.md")}, indent=2))
     print_page(project, "the queue this pick came from", file=sys.stderr)
     return 0
 
@@ -6668,7 +6468,7 @@ def main() -> None:
 
     o = sub.add_parser("onboard");     o.add_argument("project"); o.set_defaults(fn=cmd_onboard)
     s = sub.add_parser("status");      s.add_argument("project"); s.add_argument("--skip-gradle", action="store_true"); s.set_defaults(fn=cmd_status)
-    pk = sub.add_parser("pick"); pk.add_argument("project"); pk.add_argument("--supervised", action="store_true"); pk.add_argument("--auto-refill", action="store_true", help="synthesize next horizon and refill queue if empty"); pk.set_defaults(fn=cmd_pick)
+    pk = sub.add_parser("pick"); pk.add_argument("project"); pk.add_argument("--supervised", action="store_true"); pk.set_defaults(fn=cmd_pick)
     w = sub.add_parser("worktree-start"); w.add_argument("project"); w.add_argument("--task-id", required=True); w.set_defaults(fn=cmd_worktree_start)
     q = sub.add_parser("queue"); q.add_argument("project"); q.add_argument("--done")
     q.add_argument("action", nargs="?", choices=["add", "review"])

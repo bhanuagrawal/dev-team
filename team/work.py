@@ -47,6 +47,28 @@ def admit(project: Path, words: str, a: dict) -> dict:
     return {k: res.get(k) for k in ("ok", "who", "question", "verdict")}
 
 
+def pick(project: Path, supervised: bool = False) -> dict:
+    """What this run builds (`picker.pick`). Work that waits for the owner's word is mailed."""
+    from . import picker
+    got = picker.pick(project, supervised)
+    for note in got["notes"]:
+        print(note)
+    if got["go"] in ("goal", "law"):
+        mail_waiting(project)
+    task = got.pop("task", None)
+    return {**got, **({"id": task["id"], "title": picker.title(task)} if task else {})}
+
+
+def checkup(project: Path) -> dict:
+    """Walk the core journeys on the released app; each that fails becomes the next task."""
+    from . import core_walk
+    got = core_walk.checkup(project, log=_log(project, "checkup"))
+    return {"passed": got["status"] == "passed", "why": str(got.get("why") or ""),
+            "queued": got.get("queued") or [],
+            "failed": [f"{i}: {why}" for i, why in ((got.get("core") or {}).get("flows") or {}).items()
+                       if why != "ok"]}
+
+
 def order(project: Path, words: str, wanted: dict) -> str:
     from . import orders
     return orders.apply(project, words, wanted)

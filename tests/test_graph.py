@@ -36,6 +36,13 @@ def sh(cwd, *argv):
     return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=True).stdout
 
 
+PICKED = {"go": "ok", "why": "", "notes": [], "id": "t1", "title": "Dash"}
+
+
+def held(go):
+    return {"go": go, "why": f"because {go}", "notes": []}
+
+
 class Pure(unittest.TestCase):
     def test_reviewer_is_another_vendor_and_dead_ones_are_skipped(self):
         who = agents.choose({"claude-sub": "", "agy-sub": "quota", "opencode-sub": ""},
@@ -99,7 +106,8 @@ class Runs(unittest.TestCase):
         self.gone = False
         self.wrong, self.plan_says = {}, []
         well = {"ill": [], "text": "", "shell": [], "browser": []}
-        self.does = {"health": [well], "admit": {"ok": True}, "order": "saved it"}
+        self.does = {"health": [well], "admit": {"ok": True}, "order": "saved it",
+                     "pick": PICKED, "checkup": {"passed": False, "failed": ["core-one: no ink"], "why": ""}}
         self.due, self.planning, self.stale = ("due", "by hand"), (True, "old"), []
         self.designs, self.news, self.chores = [{"state": "answered"}], [], []
         self.rcs, self.health = {}, {"claude-sub": "", "agy-sub": ""}
@@ -121,8 +129,7 @@ class Runs(unittest.TestCase):
                 rc = queue.pop(0) if len(queue) > 1 else queue[0]
                 if isinstance(rc, Exception):
                     raise rc
-                out = {"pick": json.dumps({"pick": {"id": "t1"}, "spec": str(t.spec)}),
-                       "worktree-start": f"WORKTREE_PATH={t.tree}\nWORKTREE_BASE={t.base}\n",
+                out = {"worktree-start": f"WORKTREE_PATH={t.tree}\nWORKTREE_BASE={t.base}\n",
                        "release": json.dumps({"delivered": rc == 0, "version": "1.2",
                                               "commit": "abc"}), **t.says}.get(name, "text")
                 return rc, out, out
@@ -186,7 +193,7 @@ class Runs(unittest.TestCase):
                     got = got.pop(0) if len(got) > 1 else got[0]
                 if isinstance(got, Exception):
                     raise got
-                return got
+                return {**got, "spec": str(t.spec)} if name == "pick" else got
 
             def _did(self, name):
                 t.calls.append((name, (name,), ""))
@@ -604,7 +611,7 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.go(), 0)
         self.assertNotIn("save-plan", self.verbs())
         self.calls.clear()
-        self.rcs = {"pick": [2, 0]}  # the queue looked fine and nothing could be built
+        self.does["pick"] = [held("none"), PICKED]  # the queue looked fine and nothing could be built
         self.assertEqual(self.go(), 0)
         self.assertEqual(self.verbs().count("pick"), 2)
         self.assertIn("save-plan", self.verbs())
@@ -697,12 +704,12 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.verbs().count("release"), 1)
 
     def test_supervised_work_waits_for_a_person(self):
-        self.rcs = {"pick": [3, 0]}
+        self.does["pick"] = [held("supervised"), PICKED]
         self.assertEqual(self.go(), 3)
         self.assertEqual(self.go(answer="yes"), 0)
-        self.assertIn("--supervised", [c[1] for c in self.calls if c[0] == "pick"][-1])
+        self.assertEqual([c[1] for c in self.calls if c[0] == "pick"], [(False,), (True,)])
         self.calls.clear()
-        self.rcs = {"pick": [3]}
+        self.does["pick"] = [held("supervised")]
         self.assertEqual(self.go(unattended=True), 2)
 
     def test_what_the_coder_noticed_reaches_the_planner(self):
@@ -777,11 +784,11 @@ class Runs(unittest.TestCase):
         self.assertIn("still open", self.out)
 
     def test_checkup_and_replan_happen_once(self):
-        self.rcs = {"pick": [6, 7, 0]}
+        self.does["pick"] = [held("checkup"), held("rebuild"), PICKED]
         self.assertEqual(self.go(), 0)
         self.assertEqual((self.verbs().count("checkup"), self.verbs().count("pick")), (1, 3))
         self.calls.clear()
-        self.rcs = {"pick": [6]}
+        self.does["pick"] = [held("checkup")]
         self.assertEqual(self.go(), 2)
         self.assertEqual(self.verbs().count("checkup"), 1)
 

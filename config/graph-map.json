@@ -816,7 +816,11 @@
     },
     {
      "who": "code",
-     "what": "join small tasks of the same milestone into one release"
+     "what": "join the small tasks the plan named, each with its own problem, rule and 'done when'"
+    },
+    {
+     "who": "code",
+     "what": "leave out a joined task that has no rule, cannot be built now, or is for other clients"
     },
     {
      "who": "code",

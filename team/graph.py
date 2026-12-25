@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Any, Callable, NamedTuple, TypedDict
 
-from . import agents, design_direction, planner, rivals, strategy, review as review_mod, tools, work
+from . import agents, design_direction, picker, planner, rivals, strategy, review as review_mod, tools, work
 from .agents import ToolDown
 from .code_tests import TEST_DIRS
 from .core import TEAM_ROOT, git, load_json, now_iso, pipeline_dir, save_json
@@ -418,11 +418,14 @@ class Ops:
         status, note = law.readiness(self.project, profile_of(self.project))
         if status != "ready":
             return note, ids
+        for part in task.get("closes") or []:  # a joined task is held to the same rule
+            if gap := law.entry_block(self.project, part):
+                return gap, ids
         known = {c["id"] for c in law.clauses(self.project)}
         gone = [i for i in ids if i not in known]
         if known and gone:
             return f"the task names {', '.join(gone)}, which PRODUCT.md does not have", ids
-        return law.entry_block(self.project, {**task, "label": label, "law": " ".join(ids)}), ids
+        return law.entry_block(self.project, {**task, "label": label, "law": task.get("law")}), ids
 
     def flows(self, tree: Path) -> list[dict]:
         from . import ux_flow
@@ -797,27 +800,20 @@ class Steps:
                 if m["id"] != before["id"] else "same milestone: ") + m["title"]}
 
     def pick(self, s: RunState) -> dict:
-        name = self.ops.project.name
-        rc, stdout, out = self.ops.cli("pick", name, *(["--supervised"] if s.get("supervised")
-                                                       else []))
-        tries = dict(s.get("tries") or {})
-        why = {6: ("checkup", "the core journeys never passed on a phone"),
-               7: ("replan", "only new features are queued and the parity plan is still owed"),
-               2: ("replan", "nothing in the queue can be built")}.get(rc)
+        got, tries = self.ops.do("pick", bool(s.get("supervised"))), dict(s.get("tries") or {})
+        go, note = got["go"], "; ".join([got["why"] or got.get("title", ""), *got["notes"]])
+        if go == "ok":
+            return {"go": "ok", "task_id": got["id"], "spec": got["spec"], "note": note}
         planned = any(t["step"] == "think" for t in s.get("trail") or [])
-        if why and not tries.get(why[0]) and not (rc == 2 and planned):  # each once a run
-            return {"go": why[0], "tries": {**tries, why[0]: 1}, "note": why[1]}
-        if rc == 3 and not self.ops.unattended:
-            return {"go": "ask", "note": "only supervised work is left", "ask": {
-                "question": "Only tasks marked 'a person must be present' are left. "
-                            "Are you here, and should I start the next one?", "back": "pick"}}
-        if rc in (4, 5):  # `pick` has already mailed the owner the question
-            return {"go": "stop", "outcome": "blocked", "note": f"no goal or no product law: {out[:300]}"}
-        if rc:
-            return {"go": "stop", "outcome": "no_work", "note": f"pick rc={rc}: {out[:300]}"}
-        got = agents.extract_json(stdout)
-        task = got["pick"]
-        return {"go": "ok", "task_id": task["id"], "spec": got["spec"], "note": task["id"]}
+        back = {"checkup": "checkup", "rebuild": "replan", "none": "replan"}.get(go)
+        if back and not tries.get(back) and not (go == "none" and planned):  # each once a run
+            return {"go": back, "tries": {**tries, back: 1}, "note": note}
+        if go == "supervised" and not self.ops.unattended:
+            return {"go": "ask", "note": note, "ask": {"back": "pick", "question":
+                    f"All that is left needs a person present ({got['why']}). "
+                    "Are you here, and should I start it?"}}
+        # `work.pick` has mailed the owner a missing goal or missing rules
+        return {"go": "stop", "note": note, "outcome": "blocked" if go in ("goal", "law") else "no_work"}
 
     def rules(self, s: RunState) -> dict:
         """No work the product cannot justify: every task names the rule it serves."""
@@ -842,10 +838,9 @@ class Steps:
                                     + (", ".join(kept) or "none")}
 
     def checkup(self, s: RunState) -> dict:
-        rc, _, out = self.ops.cli("checkup", self.ops.project.name,
-                                  backend=self._eyes(s), timeout=5400)
-        return {"go": "ok", "note": "core journeys pass" if rc == 0 else
-                "core journeys fail; their fixes are queued first"}
+        got = self.ops.do("checkup", backend=self._eyes(s), limit=5400)
+        return {"go": "ok", "note": "core journeys pass" if got["passed"] else
+                f"not passed, fixes go first: {'; '.join(got['failed']) or got['why']}"[:300]}
 
     def worktree(self, s: RunState) -> dict:
         other = [p for p in self._task(s).get("platforms") or [] if p != "android"]
@@ -888,7 +883,7 @@ class Steps:
 
         def parse(text: str) -> dict:
             nonlocal tried_common
-            acc = review_mod.parse_acceptance(text, flows)
+            acc = review_mod.parse_acceptance(text, flows, len(picker.parts(task)))
             # Words the app already prints prove nothing about this change. Said
             # once; a second insistence stands (a bug can be about existing words).
             common = [o for o in acc["observables"]
@@ -1340,7 +1335,12 @@ def develop_prompt(s: RunState, tree: Path) -> str:
     if owed:
         fix += ("\nALSO PART OF THIS TASK (true before you started, and a gate refuses the change "
                 f"until it is fixed; do only this much of it):\n{owed}\n")
-    serves = ", ".join(review_mod.cited(json.loads(Path(s["spec"]).read_text())))
+    task = json.loads(Path(s["spec"]).read_text())
+    if joined := picker.parts(task)[1:]:
+        fix += ("\nTHIS CHANGE CARRIES MORE THAN ONE TASK. The spec's `closes` holds "
+                + "; ".join(f"'{t.get('label')}'" for t in joined) + ". Each is as binding as the first: "
+                "build all of them, each to its own problem, done_when and not_in_scope.\n")
+    serves = ", ".join(review_mod.cited(task))
     if serves:
         fix += (f"\nTHIS TASK SERVES PRODUCT RULE(S) {serves}. Read them in full with the tool `rules` "
                 "first. Every other rule must stay true too; a reviewer judges each one by name.\n")
