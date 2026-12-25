@@ -1083,6 +1083,10 @@ def cmd_graph(args: argparse.Namespace) -> int:
                              ".venv/bin/pip install -r requirements-graph.txt")
         os.execv(str(venv), [str(venv), str(TEAM_ROOT / "cli.py"), *sys.argv[1:]])
     from team import graph
+    if args.map is not None:
+        from team import graph_map
+        print(graph_map.text(args.map))
+        return 0
     if args.project == "new" or args.idea:
         return _graph_new(args)
     if args.diagram:
@@ -7053,6 +7057,9 @@ def main() -> None:
     gr.add_argument("--new", action="store_true", help="drop the open run and start another")
     gr.add_argument("--status", action="store_true", help="what each step did, and what is next")
     gr.add_argument("--diagram", action="store_true", help="print the graph as Mermaid")
+    gr.add_argument("--map", nargs="?", const="", metavar="STEP",
+                    help="every step, its parts, the data it reads and writes, what is missing; "
+                         "or one step or component")
     gr.add_argument("--unattended", action="store_true",
                     help="nobody can answer: a question is mailed and the run ends blocked")
     gr.add_argument("--coder", choices=["claude-sub", "agy-sub", "opencode-sub"])

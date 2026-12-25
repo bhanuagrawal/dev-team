@@ -16,6 +16,20 @@ devteam graph <project> --answer "<text>"      # answer its question ("stop" end
 devteam graph --diagram                        # the picture, drawn from the code
 ```
 
+## The map: every step, opened
+
+`devteam graph --map` prints every component, its steps and what is **missing**;
+`devteam graph --map <step>` prints one step: its parts in order, who does each, the data
+it reads and writes, and where each result leads. Read the step's map before you answer
+its question or repair it. The text is `config/graph-map.json`; the order comes from the
+code, and `tests/test_graph_map.py` fails when the two disagree, so a new step, route or
+command is mapped in the same commit. When you build something listed under `missing`,
+delete its row. `python3 -m team.graph_map > page.html` draws the whole map.
+
+`kind` records the decision. **graph**: it repeats or waits, so it gets its own loop and
+saved position (Plan, Build, Prove, Deliver, Launch, New app). **chain**: fixed order, no
+loop (Begin, Health, Pick, Store page, Close). `today` says how far the code is.
+
 ## The orchestrator
 
 Whoever drives the graph: Claude, OpenCode, Antigravity, or a person. Owner, 2026-12-25:

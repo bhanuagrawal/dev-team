@@ -1,0 +1,87 @@
+"""The map of `devteam graph`: every step, its parts, the data it reads and writes.
+
+`config/graph-map.json` is the text; the order comes from the code (`EDGES`). `problems`
+compares the two, so a step added, removed or re-routed without its map fails a test: an
+agent that reads the map in the middle of a run must be able to trust it.
+"""
+from __future__ import annotations
+
+import json
+
+from .core import TEAM_ROOT
+
+PATH = TEAM_ROOT / "config" / "graph-map.json"
+
+
+def load() -> dict:
+    return json.loads(PATH.read_text())
+
+
+def problems(m: dict | None = None) -> list[str]:
+    from . import graph, newapp, toolbox
+    m = m or load()
+    out = []
+    for key, edges, last in (("steps", graph.EDGES, "wrapup"), ("new_steps", newapp.EDGES, "ready")):
+        want = {**edges, last: {}}
+        out += [f"{n}: in the code, not on the map" for n in want if n not in m[key]]
+        for n, step in m[key].items():
+            if n not in want:
+                out.append(f"{n}: on the map, not in the code")
+                continue
+            if set(step["goes"]) != set(want[n]):
+                out.append(f"{n}: the map explains {sorted(step['goes'])}, the code has "
+                           f"{sorted(want[n])}")
+            if not step["parts"]:
+                out.append(f"{n}: has no parts")
+            out += [f"{n}: unknown data '{d}'" for d in step["reads"] + step["writes"]
+                    if d not in m["data"]]
+            out += [f"{n}: `devteam {v}` does not exist" for v in step["verbs"]
+                    if v not in toolbox.commands_in_cli()]
+    placed = [n for c in m["components"] for n in c["steps"]]
+    every = [*m["steps"], *m["new_steps"]]
+    out += [f"{n}: belongs to {placed.count(n)} components" for n in every if placed.count(n) != 1]
+    ids = {c["id"] for c in m["components"]}
+    out += [f"missing '{x['id']}': no component '{x['in']}'" for x in m["missing"]
+            if x["in"] not in ids]
+    return out
+
+
+def edges_of(name: str) -> dict[str, str]:
+    from . import graph, newapp
+    return graph.EDGES.get(name) or newapp.EDGES.get(name) or {}
+
+
+def text(name: str = "") -> str:
+    m = load()
+    steps = {**m["steps"], **m["new_steps"]}
+    if name in steps:
+        s, home = steps[name], next(c for c in m["components"] if name in c["steps"])
+        lines = [f"{name} (part of {home['title']}): {s['does']}"]
+        lines += [f"  {i}. {p['who']}: {p['what']}" for i, p in enumerate(s["parts"], 1)]
+        lines += [f"  reads {', '.join(s['reads']) or 'nothing'}; writes {', '.join(s['writes']) or 'nothing'}"]
+        lines += [f"  {r} -> {edges_of(name).get(r)}: {why}" for r, why in s["goes"].items()]
+        if s["verbs"]:
+            lines.append("  commands: " + ", ".join("devteam " + v for v in s["verbs"]))
+        return "\n".join(lines)
+    chosen = [c for c in m["components"] if not name or c["id"] == name]
+    if not chosen:
+        raise SystemExit(f"no step or component '{name}': "
+                         + ", ".join([*(c["id"] for c in m["components"]), *steps]))
+    lines = []
+    for c in chosen:
+        lines.append(f"{c['title']} [{c['kind']}] ({c['id']}) {c['why']}")
+        lines += [f"  {n:<11} {steps[n]['does']}" for n in c["steps"]]
+        lines += [f"  MISSING: {x['what']}. {x['build']}" for x in m["missing"] if x["in"] == c["id"]]
+    return "\n".join(lines)
+
+
+def page() -> str:
+    """The same map as one web page: `python3 -m team.graph_map > page.html`."""
+    m = load()
+    m["edges"] = {n: edges_of(n) for n in [*m["steps"], *m["new_steps"]]}
+    data = json.dumps(m, ensure_ascii=False).replace("</", "<\\/")
+    return (TEAM_ROOT / "team/templates/graph-map.html").read_text().replace("/*MAP*/null", data)
+
+
+if __name__ == "__main__":
+    print(page())

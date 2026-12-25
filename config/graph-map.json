@@ -1,0 +1,1836 @@
+{
+ "_comment": "The complete map of `devteam graph`. Shown by `devteam graph --map [step|component]`; tests/test_graph_map.py fails when it and the code disagree. `kind` is the decision: graph = own loop and own saved position, chain = fixed order inside one step. `missing` = known holes, delete a row when it is built.",
+ "components": [
+  {
+   "id": "begin",
+   "title": "Begin",
+   "kind": "chain",
+   "why": "A few questions in a fixed order; nothing repeats.",
+   "steps": [
+    "start",
+    "preflight",
+    "intake"
+   ],
+   "today": "built"
+  },
+  {
+   "id": "health",
+   "title": "Health",
+   "kind": "chain",
+   "why": "One look, one repair session, one look again.",
+   "steps": [
+    "blockers",
+    "unblock"
+   ],
+   "today": "partly"
+  },
+  {
+   "id": "plan",
+   "title": "Plan",
+   "kind": "graph",
+   "why": "It gathers, thinks, is refused and thinks again. It must be able to run and be tested alone, without building anything.",
+   "steps": [
+    "market",
+    "research",
+    "milestone",
+    "planning",
+    "screens",
+    "audit",
+    "data",
+    "plan"
+   ],
+   "today": "steps of the big graph"
+  },
+  {
+   "id": "pick",
+   "title": "Pick",
+   "kind": "chain",
+   "why": "Code only. The same data always gives the same task.",
+   "steps": [
+    "pick",
+    "checkup",
+    "rules"
+   ],
+   "today": "built"
+  },
+  {
+   "id": "build",
+   "title": "Build",
+   "kind": "graph",
+   "why": "Exam, code, checks and review go round until they agree. The most costly loop, so it keeps its own count of tries.",
+   "steps": [
+    "worktree",
+    "look",
+    "design",
+    "acceptance",
+    "develop",
+    "gates",
+    "review",
+    "obeys"
+   ],
+   "today": "steps of the big graph"
+  },
+  {
+   "id": "prove",
+   "title": "Prove on a phone",
+   "kind": "graph",
+   "why": "Each journey is a loop of look, tap, judge. It breaks most often, so it must continue at the journey that stopped, not at the first.",
+   "steps": [
+    "moved",
+    "rebase",
+    "walk",
+    "verify"
+   ],
+   "today": "one step with a hidden loop",
+   "inner": [
+    [
+     "phone ready",
+     "install"
+    ],
+    [
+     "install",
+     "next journey"
+    ],
+    [
+     "next journey",
+     "replay path"
+    ],
+    [
+     "replay path",
+     "judge",
+     "same screens"
+    ],
+    [
+     "replay path",
+     "choose a tap",
+     "screen differs"
+    ],
+    [
+     "choose a tap",
+     "choose a tap",
+     "not there yet"
+    ],
+    [
+     "choose a tap",
+     "judge",
+     "goal or stuck"
+    ],
+    [
+     "judge",
+     "check on the phone"
+    ],
+    [
+     "check on the phone",
+     "next journey",
+     "more left"
+    ],
+    [
+     "check on the phone",
+     "done",
+     "last one"
+    ]
+   ]
+  },
+  {
+   "id": "deliver",
+   "title": "Deliver",
+   "kind": "graph",
+   "why": "It waits for GitHub, repeats, changes the machine and may start a repair. Waiting must not lose the run.",
+   "steps": [
+    "release",
+    "finish"
+   ],
+   "today": "one step with a hidden loop",
+   "inner": [
+    [
+     "version and note",
+     "push to main"
+    ],
+    [
+     "push to main",
+     "fit to new main",
+     "refused"
+    ],
+    [
+     "fit to new main",
+     "push to main"
+    ],
+    [
+     "push to main",
+     "wait for GitHub"
+    ],
+    [
+     "wait for GitHub",
+     "testers have it",
+     "green"
+    ],
+    [
+     "wait for GitHub",
+     "same build again",
+     "red"
+    ],
+    [
+     "same build again",
+     "wait for GitHub"
+    ],
+    [
+     "wait for GitHub",
+     "build on this Mac",
+     "bill unpaid"
+    ],
+    [
+     "build on this Mac",
+     "testers have it"
+    ],
+    [
+     "same build again",
+     "plan the repair",
+     "3 times red"
+    ]
+   ]
+  },
+  {
+   "id": "store",
+   "title": "Store page",
+   "kind": "chain",
+   "why": "Draw, compare, check, upload, read back. No choices inside.",
+   "steps": [
+    "assets",
+    "publish"
+   ],
+   "today": "partly"
+  },
+  {
+   "id": "launch",
+   "title": "Launch",
+   "kind": "graph",
+   "why": "It lasts days, not minutes: send, wait for Google, watch the first users. It must wake by itself every day.",
+   "steps": [
+    "production",
+    "promote"
+   ],
+   "today": "only the sending is built",
+   "inner": [
+    [
+     "may it go?",
+     "send"
+    ],
+    [
+     "send",
+     "Google's answer"
+    ],
+    [
+     "Google's answer",
+     "Google's answer",
+     "still in review"
+    ],
+    [
+     "Google's answer",
+     "fix is first task",
+     "rejected"
+    ],
+    [
+     "Google's answer",
+     "watch crashes",
+     "live"
+    ],
+    [
+     "watch crashes",
+     "fix is first task",
+     "crashes rise"
+    ],
+    [
+     "watch crashes",
+     "all well",
+     "3 quiet days"
+    ]
+   ]
+  },
+  {
+   "id": "close",
+   "title": "Close",
+   "kind": "chain",
+   "why": "Always the same tidying, and the report.",
+   "steps": [
+    "ask",
+    "wrapup"
+   ],
+   "today": "partly"
+  },
+  {
+   "id": "new",
+   "title": "New app",
+   "kind": "graph",
+   "why": "Already its own graph: 14 steps, each checked before the next.",
+   "steps": [
+    "idea",
+    "rivals",
+    "concept",
+    "confirm",
+    "scaffold",
+    "designs",
+    "repo",
+    "sign",
+    "services",
+    "server",
+    "backend",
+    "firstbuild",
+    "connect",
+    "ready"
+   ],
+   "today": "built, tested only with stand-ins after the yes"
+  }
+ ],
+ "steps": {
+  "start": {
+   "does": "Decides whether this app runs today.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "is the app retired?"
+    },
+    {
+     "who": "code",
+     "what": "started by hand, or is it the app's day (every 3 days)?"
+    }
+   ],
+   "reads": [
+    "schedule",
+    "profile"
+   ],
+   "writes": [
+    "schedule"
+   ],
+   "goes": {
+    "due": "it is the app's day, or somebody started it",
+    "not_due": "not its day: only the production question is asked",
+    "retired": "you retired the app"
+   },
+   "verbs": []
+  },
+  "preflight": {
+   "does": "Finds which AIs answer and brings the app's files up to the team's format.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "ask every AI for one word"
+    },
+    {
+     "who": "code",
+     "what": "choose the coder, then a reviewer from another company"
+    },
+    {
+     "who": "code",
+     "what": "repair old settings and dead links in the plan"
+    },
+    {
+     "who": "code",
+     "what": "note which emulators are already open"
+    }
+   ],
+   "reads": [
+    "profile",
+    "plan"
+   ],
+   "writes": [
+    "profile",
+    "plan"
+   ],
+   "goes": {
+    "ok": "a normal run",
+    "given": "a task was named by hand",
+    "request": "you asked for something in your own words",
+    "stop": "the app's files cannot be repaired"
+   },
+   "verbs": [
+    "adapt",
+    "emulators"
+   ]
+  },
+  "intake": {
+   "does": "Turns your words into a task, or refuses with the reason.",
+   "parts": [
+    {
+     "who": "reviewer AI",
+     "what": "what kind of work is it, which milestone and which product rule"
+    },
+    {
+     "who": "code",
+     "what": "does a rule forbid it? does the milestone exist?"
+    },
+    {
+     "who": "code",
+     "what": "put it first in the queue"
+    }
+   ],
+   "reads": [
+    "rules",
+    "plan"
+   ],
+   "writes": [
+    "plan"
+   ],
+   "goes": {
+    "ok": "it fits: it is first in the queue",
+    "stop": "it breaks a rule, or no milestone covers it"
+   },
+   "verbs": [
+    "admit"
+   ]
+  },
+  "blockers": {
+   "does": "Health check of the app's connections and accounts.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "run every health check"
+    },
+    {
+     "who": "code",
+     "what": "sort open problems into 'a machine can' and 'only you can'"
+    }
+   ],
+   "reads": [
+    "profile",
+    "plan"
+   ],
+   "writes": [
+    "run"
+   ],
+   "goes": {
+    "due": "the team can fix something itself",
+    "not_due": "healthy, or only you can fix it"
+   },
+   "verbs": [
+    "doctor",
+    "asks"
+   ]
+  },
+  "unblock": {
+   "does": "Fixes what a machine can fix, 20 minutes at most.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "one session with a shell, no browser"
+    },
+    {
+     "who": "code",
+     "what": "run the health check again as proof"
+    }
+   ],
+   "reads": [
+    "run"
+   ],
+   "writes": [
+    "profile"
+   ],
+   "goes": {
+    "ok": "always goes on; what is left is listed"
+   },
+   "verbs": [
+    "doctor",
+    "asks"
+   ]
+  },
+  "market": {
+   "does": "Is the competitor research old?",
+   "parts": [
+    {
+     "who": "code",
+     "what": "does this app compete at all?"
+    },
+    {
+     "who": "code",
+     "what": "is the research over 30 days old?"
+    }
+   ],
+   "reads": [
+    "profile",
+    "rivals"
+   ],
+   "writes": [],
+   "goes": {
+    "due": "it competes and the research is old or missing",
+    "not_due": "fresh enough, or a passion project"
+   },
+   "verbs": []
+  },
+  "research": {
+   "does": "Reads the competitors again, live.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "search Google Play with the app's words"
+    },
+    {
+     "who": "code",
+     "what": "open each app's page: installs, price, rating, last update"
+    },
+    {
+     "who": "code",
+     "what": "rank them by signs of earning; fewer than 5 is a failure"
+    },
+    {
+     "who": "planner AI",
+     "what": "list each app's features with a quote"
+    },
+    {
+     "who": "code",
+     "what": "check every quote is really in the text"
+    },
+    {
+     "who": "code",
+     "what": "compare with last time: what moved?"
+    }
+   ],
+   "reads": [
+    "profile",
+    "rivals"
+   ],
+   "writes": [
+    "rivals"
+   ],
+   "goes": {
+    "ok": "always goes on; a failure is listed and the old research stands"
+   },
+   "verbs": [
+    "competition"
+   ]
+  },
+  "milestone": {
+   "does": "Is the goal the app works toward finished?",
+   "parts": [
+    {
+     "who": "code",
+     "what": "which milestone is open?"
+    },
+    {
+     "who": "code",
+     "what": "is one that waited for user numbers due to be judged?"
+    }
+   ],
+   "reads": [
+    "plan",
+    "profile"
+   ],
+   "writes": [],
+   "goes": {
+    "open": "still working toward it",
+    "finished": "none is open, or one is due to be judged: plan now"
+   },
+   "verbs": []
+  },
+  "planning": {
+   "does": "Is a new plan needed at all?",
+   "parts": [
+    {
+     "who": "code",
+     "what": "did the last run fail or notice another problem?"
+    },
+    {
+     "who": "code",
+     "what": "is nothing ready in the queue?"
+    },
+    {
+     "who": "code",
+     "what": "did somebody else change the main code?"
+    },
+    {
+     "who": "code",
+     "what": "is the plan over 7 days old, or the research new?"
+    }
+   ],
+   "reads": [
+    "plan",
+    "code"
+   ],
+   "writes": [],
+   "goes": {
+    "due": "one of these is true",
+    "not_due": "the plan still stands, or your own request is first"
+   },
+   "verbs": []
+  },
+  "screens": {
+   "does": "Did a screen change since somebody last looked at it?",
+   "parts": [
+    {
+     "who": "code",
+     "what": "compare each screen's look and behaviour with the last check"
+    }
+   ],
+   "reads": [
+    "screens",
+    "code"
+   ],
+   "writes": [],
+   "goes": {
+    "due": "yes: look before planning",
+    "not_due": "no screen changed"
+   },
+   "verbs": []
+  },
+  "audit": {
+   "does": "A first-time user's reaction to every changed screen.",
+   "parts": [
+    {
+     "who": "phone",
+     "what": "build, install, take the picture"
+    },
+    {
+     "who": "code",
+     "what": "skip blank pictures"
+    },
+    {
+     "who": "AI that can see",
+     "what": "react as a first-time user"
+    },
+    {
+     "who": "code",
+     "what": "give each complaint a number; mark the ones that are gone"
+    }
+   ],
+   "reads": [
+    "code",
+    "screens"
+   ],
+   "writes": [
+    "screens"
+   ],
+   "goes": {
+    "ok": "always goes on; a failure is listed"
+   },
+   "verbs": [
+    "ux-audit"
+   ]
+  },
+  "data": {
+   "does": "Collects everything the planner may read.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "make connections that need only a setting"
+    },
+    {
+     "who": "code",
+     "what": "Google Analytics, crashes, reviews, installs"
+    },
+    {
+     "who": "code",
+     "what": "rivals, market, screen complaints"
+    },
+    {
+     "who": "code",
+     "what": "last build, last runs, new commits, queue, open questions"
+    },
+    {
+     "who": "code",
+     "what": "Play launch rules and what Play last said"
+    },
+    {
+     "who": "code",
+     "what": "write the planner's question"
+    }
+   ],
+   "reads": [
+    "profile",
+    "plan",
+    "rivals",
+    "screens",
+    "code",
+    "outside"
+   ],
+   "writes": [
+    "signals",
+    "profile"
+   ],
+   "goes": {
+    "ok": "always goes on; a source that is not connected is named"
+   },
+   "verbs": [
+    "plan"
+   ]
+  },
+  "plan": {
+   "does": "Decides what the app needs next.",
+   "parts": [
+    {
+     "who": "planner AI",
+     "what": "judge the milestone, order the queue, write each task with 'done when'"
+    },
+    {
+     "who": "code",
+     "what": "is every task sized, tied to a milestone and a product rule?"
+    },
+    {
+     "who": "code",
+     "what": "do broken builds, crashes and broken screens come first?"
+    },
+    {
+     "who": "code",
+     "what": "too few users: no new milestone"
+    },
+    {
+     "who": "code",
+     "what": "refused: tell the planner why, once"
+    },
+    {
+     "who": "code",
+     "what": "save the plan, publish the plan page, prepare your mail"
+    }
+   ],
+   "reads": [
+    "signals",
+    "rules"
+   ],
+   "writes": [
+    "plan",
+    "profile"
+   ],
+   "goes": {
+    "ok": "saved; or refused twice and the old queue stands"
+   },
+   "verbs": [
+    "plan"
+   ]
+  },
+  "pick": {
+   "does": "Takes the first task and writes its full brief.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "drop tasks that are already delivered"
+    },
+    {
+     "who": "code",
+     "what": "clean up old work folders"
+    },
+    {
+     "who": "code",
+     "what": "is there a goal, and product rules?"
+    },
+    {
+     "who": "code",
+     "what": "did the core journeys ever pass on a phone?"
+    },
+    {
+     "who": "code",
+     "what": "join small tasks of the same milestone into one release"
+    },
+    {
+     "who": "code",
+     "what": "add goal, conventions, design and journeys to the brief"
+    }
+   ],
+   "reads": [
+    "plan",
+    "rules",
+    "profile",
+    "walks"
+   ],
+   "writes": [
+    "task",
+    "plan"
+   ],
+   "goes": {
+    "ok": "a task is ready",
+    "checkup": "the core journeys never passed on a phone",
+    "replan": "nothing can be built, or only new features while the plan owes a rebuild",
+    "ask": "only work that needs a person is left",
+    "stop": "no goal, no rules, or no work"
+   },
+   "verbs": [
+    "pick"
+   ]
+  },
+  "checkup": {
+   "does": "Walks the core journeys on the released app.",
+   "parts": [
+    {
+     "who": "phone",
+     "what": "build the released code and walk each core journey"
+    },
+    {
+     "who": "code",
+     "what": "check the result on the phone"
+    },
+    {
+     "who": "code",
+     "what": "queue one fix for each journey that fails"
+    }
+   ],
+   "reads": [
+    "code",
+    "journeys"
+   ],
+   "writes": [
+    "walks",
+    "plan"
+   ],
+   "goes": {
+    "ok": "always back to pick"
+   },
+   "verbs": [
+    "checkup"
+   ]
+  },
+  "rules": {
+   "does": "No work without a product rule behind it.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "does the task name a rule that exists?"
+    }
+   ],
+   "reads": [
+    "task",
+    "rules"
+   ],
+   "writes": [],
+   "goes": {
+    "ok": "yes",
+    "stop": "no rule covers it: blocked"
+   },
+   "verbs": []
+  },
+  "worktree": {
+   "does": "A separate copy of the code for this task.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "phone-only task?"
+    },
+    {
+     "who": "code",
+     "what": "new branch from the newest main"
+    },
+    {
+     "who": "code",
+     "what": "what will a check refuse later? tell the coder now"
+    }
+   ],
+   "reads": [
+    "task",
+    "code"
+   ],
+   "writes": [
+    "code"
+   ],
+   "goes": {
+    "ok": "ready",
+    "stop": "it needs a website too, or the copy failed"
+   },
+   "verbs": [
+    "worktree-start"
+   ]
+  },
+  "look": {
+   "does": "Does this change need a screen design first?",
+   "parts": [
+    {
+     "who": "code",
+     "what": "does it change a screen?"
+    },
+    {
+     "who": "code",
+     "what": "is its design answered and still current?"
+    }
+   ],
+   "reads": [
+    "task",
+    "design"
+   ],
+   "writes": [
+    "task"
+   ],
+   "goes": {
+    "due": "a screen changes and has no design",
+    "not_due": "no screen, or already designed"
+   },
+   "verbs": []
+  },
+  "design": {
+   "does": "The screen is decided before its code.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "reuse, adjust or create the screen in Stitch"
+    },
+    {
+     "who": "code",
+     "what": "export picture and HTML, record the answer"
+    }
+   ],
+   "reads": [
+    "task",
+    "design"
+   ],
+   "writes": [
+    "design"
+   ],
+   "goes": {
+    "ok": "always goes on; if still open the coder answers it first"
+   },
+   "verbs": [
+    "design-consult"
+   ]
+  },
+  "acceptance": {
+   "does": "The exam is written before the code, by another AI.",
+   "parts": [
+    {
+     "who": "reviewer AI",
+     "what": "2 to 6 checks, exact words that must appear, the journey to walk"
+    },
+    {
+     "who": "code",
+     "what": "do those words already exist? then ask again"
+    },
+    {
+     "who": "code",
+     "what": "lock the exam"
+    }
+   ],
+   "reads": [
+    "task",
+    "rules",
+    "journeys"
+   ],
+   "writes": [
+    "exam"
+   ],
+   "goes": {
+    "ok": "locked"
+   },
+   "verbs": []
+  },
+  "develop": {
+   "does": "Writes the code.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "one full session, at most 80 minutes"
+    },
+    {
+     "who": "code",
+     "what": "another AI takes over if it did nothing"
+    },
+    {
+     "who": "code",
+     "what": "put the exam back, undo unit tests"
+    },
+    {
+     "who": "coder AI",
+     "what": "could this build go to users? what else is broken?"
+    }
+   ],
+   "reads": [
+    "task",
+    "exam",
+    "rules",
+    "design"
+   ],
+   "writes": [
+    "code",
+    "run"
+   ],
+   "goes": {
+    "ok": "done",
+    "dispute": "the coder says the exam is wrong, once",
+    "ask": "the coder is stuck",
+    "stop": "it changed nothing"
+   },
+   "verbs": []
+  },
+  "gates": {
+   "does": "All checks that need no phone.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "allowed files, product rules on screens, translations"
+    },
+    {
+     "who": "code",
+     "what": "brand, design, own look, no copied look"
+    },
+    {
+     "who": "code",
+     "what": "release note, store words and pictures"
+    },
+    {
+     "who": "code",
+     "what": "does the live server carry what the app needs?"
+    },
+    {
+     "who": "code",
+     "what": "compile every version of the app"
+    }
+   ],
+   "reads": [
+    "code",
+    "task",
+    "design",
+    "rules"
+   ],
+   "writes": [
+    "run"
+   ],
+   "goes": {
+    "ok": "all pass",
+    "fix": "back to the coder, at most twice",
+    "stop": "out of tries"
+   },
+   "verbs": [
+    "verify"
+   ]
+  },
+  "review": {
+   "does": "A different AI reads the change.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "collect the change with 20 lines around it"
+    },
+    {
+     "who": "reviewer AI",
+     "what": "every check, every product rule by name, every bug"
+    },
+    {
+     "who": "code",
+     "what": "unreadable answer: ask again, then another AI"
+    }
+   ],
+   "reads": [
+    "code",
+    "exam",
+    "rules"
+   ],
+   "writes": [
+    "verdict"
+   ],
+   "goes": {
+    "ok": "ship it",
+    "fix": "bugs found: back to the coder",
+    "ask": "needs a decision",
+    "stop": "out of tries"
+   },
+   "verbs": []
+  },
+  "obeys": {
+   "does": "One broken product rule stops the change.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "read the verdict rule by rule"
+    }
+   ],
+   "reads": [
+    "verdict",
+    "rules"
+   ],
+   "writes": [],
+   "goes": {
+    "ok": "every rule holds",
+    "fix": "a rule is broken: change the code, never the rule",
+    "stop": "out of tries"
+   },
+   "verbs": []
+  },
+  "moved": {
+   "does": "Did the main code change meanwhile?",
+   "parts": [
+    {
+     "who": "code",
+     "what": "compare with today's main"
+    }
+   ],
+   "reads": [
+    "code"
+   ],
+   "writes": [],
+   "goes": {
+    "due": "yes",
+    "not_due": "no"
+   },
+   "verbs": []
+  },
+  "rebase": {
+   "does": "Puts the change on today's main.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "move it; if it does not fit, put it back exactly"
+    }
+   ],
+   "reads": [
+    "code"
+   ],
+   "writes": [
+    "code"
+   ],
+   "goes": {
+    "ok": "always goes on"
+   },
+   "verbs": []
+  },
+  "walk": {
+   "does": "Uses the changed app on a real screen, like a person.",
+   "parts": [
+    {
+     "who": "phone",
+     "what": "start it, build, install, sign in to the real server"
+    },
+    {
+     "who": "code",
+     "what": "replay the known path where the screen is the same"
+    },
+    {
+     "who": "AI that can see",
+     "what": "choose the next tap"
+    },
+    {
+     "who": "AI that can see",
+     "what": "judge the journey"
+    },
+    {
+     "who": "code",
+     "what": "check words on screen, files, ink; note dead taps and crashes"
+    },
+    {
+     "who": "code",
+     "what": "core journeys first, this change's journey last"
+    }
+   ],
+   "reads": [
+    "code",
+    "exam",
+    "journeys"
+   ],
+   "writes": [
+    "walks"
+   ],
+   "goes": {
+    "ok": "all journeys reached their goal",
+    "fix": "a journey failed: back to the coder",
+    "ask": "a wall only a person can pass",
+    "stop": "out of tries"
+   },
+   "verbs": [
+    "ux-flow"
+   ]
+  },
+  "verify": {
+   "does": "The complete check, on exactly what will ship.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "did the walk show this change, after the last edit?"
+    },
+    {
+     "who": "code",
+     "what": "did every core journey pass on this build?"
+    },
+    {
+     "who": "code",
+     "what": "all checks of 'gates' again"
+    }
+   ],
+   "reads": [
+    "code",
+    "task",
+    "walks"
+   ],
+   "writes": [
+    "run"
+   ],
+   "goes": {
+    "ok": "pass",
+    "fix": "back to the coder",
+    "stop": "out of tries"
+   },
+   "verbs": [
+    "verify"
+   ]
+  },
+  "release": {
+   "does": "Gets the build to testers.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "already pushed? then only wait for it"
+    },
+    {
+     "who": "code",
+     "what": "may it go to users? coder's yes, no objection from others"
+    },
+    {
+     "who": "code",
+     "what": "version number, release note"
+    },
+    {
+     "who": "code",
+     "what": "push to main and tag"
+    },
+    {
+     "who": "GitHub",
+     "what": "build, sign, send to Play testers and Firebase testers"
+    },
+    {
+     "who": "code",
+     "what": "red? run the same build again, up to 3 times"
+    },
+    {
+     "who": "code",
+     "what": "GitHub bill unpaid? build on this Mac"
+    }
+   ],
+   "reads": [
+    "code",
+    "task",
+    "verdict",
+    "walks"
+   ],
+   "writes": [
+    "code",
+    "plan",
+    "outside"
+   ],
+   "goes": {
+    "ok": "testers have it",
+    "verify": "the check is out of date: check again, once",
+    "stop": "not delivered"
+   },
+   "verbs": [
+    "release"
+   ]
+  },
+  "ask": {
+   "does": "The one place that asks. It asks the orchestrator.",
+   "parts": [
+    {
+     "who": "orchestrator",
+     "what": "decide, or bring you in for money, a password, a legal tick or your phone"
+    },
+    {
+     "who": "another AI",
+     "what": "decides when nobody is driving, twice at most"
+    }
+   ],
+   "reads": [
+    "task",
+    "rules"
+   ],
+   "writes": [
+    "run"
+   ],
+   "goes": {
+    "develop": "decided: go on coding",
+    "walk": "unblocked: walk again",
+    "pick": "somebody is here: take the task",
+    "stop": "stop"
+   },
+   "verbs": []
+  },
+  "finish": {
+   "does": "Writes down what happened.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "result, version and what else was noticed"
+    },
+    {
+     "who": "code",
+     "what": "save unfinished work on its branch"
+    },
+    {
+     "who": "code",
+     "what": "mark an urgent fix"
+    },
+    {
+     "who": "code",
+     "what": "build went red? plan the repair, twice at most"
+    }
+   ],
+   "reads": [
+    "run",
+    "verdict"
+   ],
+   "writes": [
+    "plan"
+   ],
+   "goes": {
+    "shipped": "testers have a new build",
+    "again": "pushed but red: plan the repair",
+    "other": "nothing shipped"
+   },
+   "verbs": [
+    "record",
+    "rc",
+    "mail"
+   ]
+  },
+  "assets": {
+   "does": "Do the Play pictures still match the app?",
+   "parts": [
+    {
+     "who": "code",
+     "what": "draw the framed screens again"
+    },
+    {
+     "who": "code",
+     "what": "did a picture or word visibly change?"
+    }
+   ],
+   "reads": [
+    "code",
+    "store"
+   ],
+   "writes": [
+    "store"
+   ],
+   "goes": {
+    "due": "yes",
+    "not_due": "no, or a first set is needed: listed"
+   },
+   "verbs": [
+    "storefront-scenes"
+   ]
+  },
+  "publish": {
+   "does": "Updates the Play page.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "check the listing standard"
+    },
+    {
+     "who": "code",
+     "what": "upload, then read it back"
+    }
+   ],
+   "reads": [
+    "store"
+   ],
+   "writes": [
+    "outside",
+    "store"
+   ],
+   "goes": {
+    "ok": "always goes on; a refusal is listed"
+   },
+   "verbs": [
+    "store-publish"
+   ]
+  },
+  "production": {
+   "does": "Should users get a new version?",
+   "parts": [
+    {
+     "who": "code",
+     "what": "read the live version and its age from Google Play"
+    },
+    {
+     "who": "code",
+     "what": "is there a release candidate with proven core journeys?"
+    },
+    {
+     "who": "code",
+     "what": "over 7 days old, urgent, or always-on for this app?"
+    }
+   ],
+   "reads": [
+    "plan",
+    "walks",
+    "outside"
+   ],
+   "writes": [],
+   "goes": {
+    "due": "yes",
+    "not_due": "no candidate, too early, or not proven"
+   },
+   "verbs": [
+    "autopromote"
+   ]
+  },
+  "promote": {
+   "does": "Sends it to users.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "move the tested build to production"
+    },
+    {
+     "who": "code",
+     "what": "Google reviews it"
+    }
+   ],
+   "reads": [
+    "plan"
+   ],
+   "writes": [
+    "outside",
+    "plan"
+   ],
+   "goes": {
+    "ok": "always goes on"
+   },
+   "verbs": [
+    "autopromote"
+   ]
+  },
+  "wrapup": {
+   "does": "Leaves everything tidy.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "is the app silent, starved or failing again and again? open an issue"
+    },
+    {
+     "who": "code",
+     "what": "bring your copy of the code up to date"
+    },
+    {
+     "who": "code",
+     "what": "stop emulators this run started"
+    },
+    {
+     "who": "code",
+     "what": "list what is still open"
+    }
+   ],
+   "reads": [
+    "plan",
+    "run"
+   ],
+   "writes": [
+    "code"
+   ],
+   "goes": {},
+   "verbs": [
+    "alarm",
+    "emulators"
+   ]
+  }
+ },
+ "new_steps": {
+  "idea": {
+   "does": "Your sentence becomes a name, a package id and search words.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "name, one job, search words, does it need a server?"
+    },
+    {
+     "who": "code",
+     "what": "is the name, id and repository free?"
+    }
+   ],
+   "reads": [],
+   "writes": [
+    "new"
+   ],
+   "goes": {
+    "ok": "free",
+    "stop": "no usable idea after 3 tries"
+   },
+   "verbs": []
+  },
+  "rivals": {
+   "does": "Real apps, live from Google Play.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "search and open every page"
+    }
+   ],
+   "reads": [
+    "new"
+   ],
+   "writes": [
+    "new"
+   ],
+   "goes": {
+    "ok": "5 or more real apps",
+    "again": "too few: other words, once",
+    "stop": "still too few"
+   },
+   "verbs": []
+  },
+  "concept": {
+   "does": "What the app is, before any code.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "concept, product rules, core journey, feature list"
+    },
+    {
+     "who": "code",
+     "what": "5 questions answered, 3 rules, a journey for a brand-new user, features traced to rivals"
+    }
+   ],
+   "reads": [
+    "new"
+   ],
+   "writes": [
+    "new"
+   ],
+   "goes": {
+    "ok": "complete"
+   },
+   "verbs": []
+  },
+  "confirm": {
+   "does": "The last stop before anything exists.",
+   "parts": [
+    {
+     "who": "orchestrator",
+     "what": "yes, stop or change"
+    },
+    {
+     "who": "another AI",
+     "what": "decides when nobody is driving"
+    }
+   ],
+   "reads": [
+    "new"
+   ],
+   "writes": [
+    "new"
+   ],
+   "goes": {
+    "yes": "create it",
+    "change": "write it again",
+    "stop": "nothing was made"
+   },
+   "verbs": []
+  },
+  "scaffold": {
+   "does": "The app's code from the official template.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "set up the template"
+    },
+    {
+     "who": "code",
+     "what": "right shape, and it compiles"
+    }
+   ],
+   "reads": [
+    "new"
+   ],
+   "writes": [
+    "code"
+   ],
+   "goes": {
+    "ok": "it compiles"
+   },
+   "verbs": []
+  },
+  "designs": {
+   "does": "Every screen of the journeys is drawn.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "draw them in Stitch"
+    },
+    {
+     "who": "code",
+     "what": "count the exported screens"
+    }
+   ],
+   "reads": [
+    "journeys"
+   ],
+   "writes": [
+    "design"
+   ],
+   "goes": {
+    "ok": "every place has its screen"
+   },
+   "verbs": []
+  },
+  "repo": {
+   "does": "A private repository and the team's files.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "create it"
+    },
+    {
+     "who": "code",
+     "what": "goal, stance, competitor data"
+    }
+   ],
+   "reads": [
+    "new"
+   ],
+   "writes": [
+    "code",
+    "profile",
+    "plan"
+   ],
+   "goes": {
+    "ok": "made"
+   },
+   "verbs": [
+    "onboard",
+    "vision",
+    "strategy",
+    "competition"
+   ]
+  },
+  "sign": {
+   "does": "The signing key.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "random password"
+    },
+    {
+     "who": "code",
+     "what": "secrets to GitHub, backup made and checked"
+    },
+    {
+     "who": "code",
+     "what": "only then the first push"
+    }
+   ],
+   "reads": [],
+   "writes": [
+    "outside",
+    "code"
+   ],
+   "goes": {
+    "ok": "backed up"
+   },
+   "verbs": [
+    "keystore-backup",
+    "ci"
+   ]
+  },
+  "services": {
+   "does": "Analytics and crash reports that really send.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "Firebase, events, Crashlytics"
+    },
+    {
+     "who": "code",
+     "what": "measure each one, and compile"
+    }
+   ],
+   "reads": [
+    "code"
+   ],
+   "writes": [
+    "code",
+    "profile"
+   ],
+   "goes": {
+    "ok": "goes on; browser work is listed"
+   },
+   "verbs": []
+  },
+  "server": {
+   "does": "Does the core job need a server?",
+   "parts": [
+    {
+     "who": "code",
+     "what": "read the answer given at the idea"
+    }
+   ],
+   "reads": [
+    "new"
+   ],
+   "writes": [],
+   "goes": {
+    "due": "yes",
+    "not_due": "no"
+   },
+   "verbs": []
+  },
+  "backend": {
+   "does": "Builds and starts the server.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "build and deploy it"
+    },
+    {
+     "who": "code",
+     "what": "does its public address answer?"
+    }
+   ],
+   "reads": [
+    "new"
+   ],
+   "writes": [
+    "outside",
+    "code"
+   ],
+   "goes": {
+    "ok": "it answers"
+   },
+   "verbs": []
+  },
+  "firstbuild": {
+   "does": "GitHub builds version 1.0.0.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "tag it, once"
+    },
+    {
+     "who": "GitHub",
+     "what": "build and sign"
+    }
+   ],
+   "reads": [
+    "code"
+   ],
+   "writes": [
+    "outside"
+   ],
+   "goes": {
+    "ok": "green"
+   },
+   "verbs": []
+  },
+  "connect": {
+   "does": "Counts every connection.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "14 connections measured"
+    },
+    {
+     "who": "code",
+     "what": "add the app to the schedule"
+    }
+   ],
+   "reads": [
+    "profile",
+    "code"
+   ],
+   "writes": [
+    "profile",
+    "schedule"
+   ],
+   "goes": {
+    "ok": "open ones are listed"
+   },
+   "verbs": [
+    "schedules"
+   ]
+  },
+  "ready": {
+   "does": "Hands over to the first regular run.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "list what is still open"
+    }
+   ],
+   "reads": [],
+   "writes": [
+    "new"
+   ],
+   "goes": {},
+   "verbs": []
+  }
+ },
+ "data": {
+  "plan": "goals, milestones, queue, what shipped (state.json)",
+  "profile": "the app's settings and connections (profile.json)",
+  "rules": "product rules (PRODUCT.md)",
+  "signals": "everything collected for the planner (research.json)",
+  "rivals": "competitors and their features",
+  "screens": "complaints about each screen",
+  "journeys": "the journeys a phone walks (docs/ux-flows.json)",
+  "walks": "results of every phone walk",
+  "task": "the brief of one task",
+  "exam": "checks and words the change must show",
+  "verdict": "the review, rule by rule",
+  "design": "exported Stitch screens and design system",
+  "store": "Play pictures and text",
+  "code": "the code on GitHub and this task's copy",
+  "run": "this run's log and saved position",
+  "schedule": "run days",
+  "new": "a new app's draft before it exists",
+  "outside": "Google Play, Firebase, Analytics, GitHub, the live server"
+ },
+ "missing": [
+  {
+   "id": "night",
+   "in": "begin",
+   "what": "The nightly run does not use the graph",
+   "proof": "scripts/nightly.sh still starts one AI session that follows a long written page. Coder and reviewer are the same AI there.",
+   "build": "Start `devteam graph <app> --unattended` from the nightly script, one app first."
+  },
+  {
+   "id": "fires",
+   "in": "plan",
+   "what": "Trouble does not wake the planner",
+   "proof": "The question 'is a new plan needed?' never looks at crashes, a red build, a broken screen or a rejection by Play. They are only read after the answer is yes.",
+   "build": "Collect first; ask 'is something on fire?' before 'is the plan old?'."
+  },
+  {
+   "id": "second-task",
+   "in": "build",
+   "what": "The second task in a release loses its 'done when'",
+   "proof": "When two tasks share a release, the tester and reviewer get only the second one's title.",
+   "build": "Carry problem, done_when and rules of every joined task into the brief."
+  },
+  {
+   "id": "server",
+   "in": "build",
+   "what": "A server change has no step",
+   "proof": "Nothing deploys a server change. The check that would notice only runs when a task's brief says what it needs from the server, and no step writes that.",
+   "build": "A step between review and phone: deploy from the server's main, then ask it what it carries."
+  },
+  {
+   "id": "web",
+   "in": "prove",
+   "what": "Website tasks are refused",
+   "proof": "BookSwap also ships a website. The graph stops on a task that names it, and the final check fails when a change touches the web folder, because no step opens a browser.",
+   "build": "Add the browser walk beside the phone walk; the command exists (`web-walk`)."
+  },
+  {
+   "id": "play-answer",
+   "in": "launch",
+   "what": "Nobody reads Google's answer",
+   "proof": "No step asks Play whether it accepted a build. BookSwap's note still says 'in review' after 34 days.",
+   "build": "A daily read of Play Console by the orchestrator's browser."
+  },
+  {
+   "id": "watch",
+   "in": "launch",
+   "what": "Nobody watches after a launch",
+   "proof": "Once users have a version, its crashes are only seen at the next plan.",
+   "build": "Compare crash rate for 3 days; a rise becomes the first task."
+  },
+  {
+   "id": "browser",
+   "in": "health",
+   "what": "Browser work is only listed",
+   "proof": "The repair session has a shell but no browser. Play and Firebase console work waits for somebody.",
+   "build": "Pause with a list for the orchestrator, then prove it with `devteam connections`."
+  },
+  {
+   "id": "store-first",
+   "in": "store",
+   "what": "A new app gets no store page",
+   "proof": "Icon, pictures, text and Play's questionnaires are not a step anywhere. A first set of pictures is only listed.",
+   "build": "A first-listing chain at the end of the new-app graph."
+  },
+  {
+   "id": "report",
+   "in": "close",
+   "what": "The report stays in a log file",
+   "proof": "What to test, the links and the open questions are printed into run.log. Mail to you is sent only by the nightly script.",
+   "build": "Print the handover at the end and send the mail from the graph."
+  }
+ ]
+}
