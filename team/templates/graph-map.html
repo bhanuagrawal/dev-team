@@ -34,6 +34,7 @@ table{border-collapse:collapse;width:100%;margin-top:16px;font-size:15px}td,th{t
 <div><h2>What is missing</h2><ul class="miss" id="miss"></ul></div></div>
 <div id="parts"></div>
 <section id="data"><h2>What data moves where</h2><table><thead><tr><th>Data</th><th>Written by</th><th>Read by</th></tr></thead><tbody id="stores"></tbody></table></section>
+<section id="commands"><h2>Where every command goes</h2><p class="kind">Each old command ends inside a step, then it is deleted.</p><table><thead><tr><th>Step</th><th>Commands it takes over</th></tr></thead><tbody id="cmds"></tbody></table></section>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dagre/0.8.5/dagre.min.js"></script>
 <script>{
@@ -63,6 +64,9 @@ const holes=c=>M.missing.filter(x=>x.in===c);
 $('over').innerHTML=draw(M.components.map(c=>({id:c.id,label:c.title,style:c.kind,href:c.id,badge:holes(c.id).length||0})),over,{name:'The components and the order between them',h:44,gap:34,frame:'The orchestrator starts it, answers, unblocks, reports'});
 const G=M.components.filter(c=>c.kind==='graph').length;
 $('sum').textContent=`${M.components.length} components, ${Object.keys(all).length} steps. Each component is a graph of its own; ${G} of them repeat or wait, ${M.components.length-G} run in a fixed order. ${M.missing.length} things are still missing.`;
+{const by={};for(const [v,to] of Object.entries(M.commands))(by[to]??=[]).push(v);
+const names=[...Object.keys(all),...Object.keys(M.homes)].filter(n=>by[n]);
+$('cmds').innerHTML=names.map(n=>`<tr><td><b>${E({order:'orders (new step)',graph:'the graph itself',delete:'none, deleted'}[n]||n)}</b>${M.homes[n]?'<br>'+E(M.homes[n]):''}</td><td>${E(by[n].join(', '))}</td></tr>`).join('')}
 $('miss').innerHTML=M.missing.map(x=>`<li><b>${E(x.what)}</b> <a href="#${E(x.in)}">${E(M.components.find(c=>c.id===x.in).title)}</a><p>${E(x.proof)}</p></li>`).join('');
 $('parts').innerHTML=M.components.map(c=>{
   const inside=new Set(c.steps), ns=c.steps.map(n=>({id:n,label:n,style:'chain',href:c.id+'-'+n})), es=[], ext={};

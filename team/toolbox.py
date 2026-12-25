@@ -45,8 +45,6 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
      "nothing", "nothing (read-only)", True),
     ("takeover", "orient", "the same facts joined, ending in ONE next command",
      "nothing", "nothing (read-only)", True),
-    ("scan", "orient", "surface inventory of the delivery ref",
-     ".pipeline/scan worktree", "nothing", True),
     ("tree", "orient", "the plan as a tree (vision → goals → milestones → queue)",
      "nothing; --open writes .pipeline/goals.html", "no vision", True),
     ("doctor", "orient", "every gate the team can check, as READY/BLOCKED",
@@ -61,8 +59,6 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
      "declared event with 0 users while the app has traffic", True),
     ("adapt", "orient", "bring the project up to the current team (shape, tree, CI)",
      "profile/state shape, .pipeline/*", "a project it cannot read", True),
-    ("coverage", "orient", "unit + UI coverage against the 100% floor",
-     "nothing", "nothing", True),
     ("law", "orient", "the product's own clauses (PRODUCT.md) — one sentence each, plus an indented detail block where the sentence needs a screen-level spec — who cites them, whether the surface a diff opens still cites them; the owner acts (--waive, --amend, --add, --show), and --cite which ties an already-queued entry to the clause it serves",
      "profile.json law_waiver; PRODUCT.md (--amend, --add); state law_amendments, law_citations",
      "an undeclared law (exit 1); a waiver, amendment or new clause with no --requested-by owner words; an --add of an id that already exists; a --cite of a label not in the queue, a clause not declared, an effect other than obeys, or no --why", True),
@@ -93,8 +89,6 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
      ".pipeline/competitors/{market,features,changes}.json, snapshots/, docs/COMPETITION_RESEARCH.md; "
      "profile.market_terms (--terms)",
      "no market terms; fewer than 5 real earning rivals (nothing is invented)", True),
-    ("refill", "plan", "refill an empty queue from the milestone horizon",
-     "state.queue", "no active milestone", True),
     ("queue", "plan", "queue add/drop/focus, one entry at a time",
      "state.queue", "no goal tree (needs --advances)", True),
     ("reconcile", "plan", "heal the plan: drop the queue entries the ledgers already "
@@ -137,9 +131,6 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
                         "the next feature",
      "nothing; --require exits 1 instead of reporting",
      "nothing — it reports", True),
-    ("loop", "plan", "N cycles of plan review + refill, printing each next task "
-                     "(inspection — the agent executes)",
-     ".pipeline/runs/ log", "nothing", True),
     # ---- build ------------------------------------------------------------- #
     ("pick", "build", "the queue head → task spec + worktree command",
      ".pipeline/tasks/<id>.json", "empty queue; queue not planned since admission", True),
@@ -233,8 +224,6 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
      "state", "no shipped release", True),
     ("alarm", "deliver", "print what is still open (asks, parked, dirty refs)",
      "the checkout (fast-forward only)", "nothing", True),
-    ("poll", "deliver", "tail the last run log",
-     "nothing", "nothing", True),
     ("firebase", "deliver",
      "declare the App Distribution target (app id + group) the release workflow's QA job ships the "
      "debug apk to — one per app, written by the team, never hand-edited; also decides whether "
@@ -280,8 +269,6 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
      "an earlier brand change is still unpublished", True),
     ("gemini-auth", "assets", "sign the browser in to Gemini for the paint step",
      "browser session", "no headless profile or host browser control", True),
-    ("stitch-prompt", "assets", "compile a project-generic, anti-generic screen prompt for Stitch MCP",
-     "nothing (prints prompt)", "unknown project", True),
     ("stitch-screen", "assets", "generate a new Stitch screen and export to docs/stitch (refuses if screen exists unless --force)",
      "docs/stitch/**, .pipeline/stitch_manifest.json (with --generate)", "existing screen matches without --force; no MCP connection", True),
     ("stitch-tweak", "assets", "apply a surgical in-place tweak to an existing Stitch screen (edit_screens / REFINE variants)",
@@ -297,15 +284,11 @@ _RAW: list[tuple[str, str, str, str, str, bool]] = [
      "unknown screen; --replaced-by is not canonical", True),
     ("stitch-curate", "assets", "curate Stitch canvases into a canonical manifest vs stale candidates",
      "docs/stitch/manifest.json, .pipeline/stitch_manifest.json", "unknown project", True),
-    ("validate-design", "assets", "audit Stitch screens or tweaks for drift, overstepping, and misses",
-     "nothing", "no exported screen HTML found; drift/overstepping FAIL", True),
     # ---- ops --------------------------------------------------------------- #
     ("site", "ops", "build/serve the report page for every app",
      "site/", "nothing", True),
     ("schedules", "ops", "register or inspect the nightly launchd jobs",
      "launchd plists", "macOS only", True),
-    ("console", "ops", "plan or drive Google Play Console setup",
-     "Play console, state", "no browser session", True),
     ("ads", "ops", "paid acquisition: plan then create (paused); --images has Gemini paint the ad pictures (no text, exact-ratio crops, preview sheet), --push-images attaches them to the App ad",
      "docs/ads-plan.json, distribution/ads/**, Play", "no account; no --commit", True),
     ("publish", "ops", "publish the goal page to GitHub Pages",

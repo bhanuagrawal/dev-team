@@ -33,13 +33,16 @@
     "market",
     "research",
     "milestone",
+    "trouble",
     "planning",
     "screens",
     "audit",
     "data",
-    "plan"
+    "think",
+    "judge",
+    "save"
    ],
-   "today": "its own graph"
+   "today": "its own graph; every step runs its own code, no command"
   },
   {
    "id": "picker",
@@ -495,9 +498,7 @@
    "goes": {
     "ok": "always goes on; a failure is listed and the old research stands"
    },
-   "verbs": [
-    "competition"
-   ]
+   "verbs": []
   },
   "milestone": {
    "does": "Is the goal the app works toward finished?",
@@ -517,8 +518,48 @@
    ],
    "writes": [],
    "goes": {
-    "open": "still working toward it",
+    "open": "still working toward it: ask about trouble",
     "finished": "none is open, or one is due to be judged: plan now"
+   },
+   "verbs": []
+  },
+  "trouble": {
+   "does": "Did something go wrong since the last plan?",
+   "parts": [
+    {
+     "who": "code",
+     "what": "did users' phones crash or freeze?"
+    },
+    {
+     "who": "code",
+     "what": "is the last release build red?"
+    },
+    {
+     "who": "code",
+     "what": "is a screen broken?"
+    },
+    {
+     "who": "code",
+     "what": "did Play reject the app?"
+    },
+    {
+     "who": "code",
+     "what": "is a finished goal still unproven?"
+    },
+    {
+     "who": "code",
+     "what": "leave out trouble the last plan already knew"
+    }
+   ],
+   "reads": [
+    "signals",
+    "screens",
+    "outside"
+   ],
+   "writes": [],
+   "goes": {
+    "due": "something new is wrong: plan now",
+    "not_due": "nothing new; ask whether the plan is old"
    },
    "verbs": []
   },
@@ -602,9 +643,7 @@
    "goes": {
     "ok": "always goes on; a failure is listed"
    },
-   "verbs": [
-    "ux-audit"
-   ]
+   "verbs": []
   },
   "data": {
    "does": "Collects everything the planner may read.",
@@ -649,17 +688,32 @@
    "goes": {
     "ok": "always goes on; a source that is not connected is named"
    },
-   "verbs": [
-    "plan"
-   ]
+   "verbs": []
   },
-  "plan": {
+  "think": {
    "does": "Decides what the app needs next.",
    "parts": [
     {
      "who": "planner AI",
      "what": "judge the milestone, order the queue, write each task with 'done when'"
-    },
+    }
+   ],
+   "reads": [
+    "signals",
+    "rules"
+   ],
+   "writes": [
+    "run"
+   ],
+   "goes": {
+    "ok": "answered",
+    "stop": "nothing was collected: the old queue stands"
+   },
+   "verbs": []
+  },
+  "judge": {
+   "does": "Code decides whether that answer may be the plan.",
+   "parts": [
     {
      "who": "code",
      "what": "is every task sized, tied to a milestone and a product rule?"
@@ -671,30 +725,48 @@
     {
      "who": "code",
      "what": "too few users: no new milestone"
-    },
-    {
-     "who": "code",
-     "what": "refused: tell the planner why, once"
-    },
-    {
-     "who": "code",
-     "what": "save the plan, publish the plan page, prepare your mail"
     }
    ],
    "reads": [
+    "run",
     "signals",
     "rules"
+   ],
+   "writes": [],
+   "goes": {
+    "ok": "every rule holds",
+    "again": "refused: think again with the reason, once",
+    "stop": "refused twice: the old queue stands"
+   },
+   "verbs": []
+  },
+  "save": {
+   "does": "Makes it the plan.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "save the queue and the goals"
+    },
+    {
+     "who": "code",
+     "what": "remember which trouble this plan knew"
+    },
+    {
+     "who": "code",
+     "what": "publish the plan page, prepare your mail"
+    }
+   ],
+   "reads": [
+    "run"
    ],
    "writes": [
     "plan",
     "profile"
    ],
    "goes": {
-    "ok": "saved; or refused twice and the old queue stands"
+    "ok": "saved"
    },
-   "verbs": [
-    "plan"
-   ]
+   "verbs": []
   },
   "pick": {
    "does": "Takes the first task and writes its full brief.",
@@ -1775,15 +1847,8 @@
    "id": "commands",
    "in": "begin",
    "what": "Steps still call the old commands",
-   "proof": "The graphs run 26 separate commands and read what they print.",
+   "proof": "85 commands exist; the graph itself still runs 24 of them and reads what they print. The planner runs none.",
    "build": "Move each command's work into its step, graph by graph, then delete the command."
-  },
-  {
-   "id": "fires",
-   "in": "planner",
-   "what": "Trouble does not wake the planner",
-   "proof": "The question 'is a new plan needed?' never looks at crashes, a red build, a broken screen or a rejection by Play. They are only read after the answer is yes.",
-   "build": "Collect first; ask 'is something on fire?' before 'is the plan old?'."
   },
   {
    "id": "second-task",
@@ -1841,5 +1906,97 @@
    "proof": "What to test, the links and the open questions are printed into run.log. Mail to you is sent only by the nightly script.",
    "build": "Print the handover at the end and send the mail from the graph."
   }
- ]
+ ],
+ "commands": {
+  "adapt": "preflight",
+  "admit": "intake",
+  "ads": "order",
+  "alarm": "wrapup",
+  "align": "intake",
+  "analytics": "blockers",
+  "asks": "blockers",
+  "autopromote": "promote",
+  "brand": "design",
+  "capabilities": "preflight",
+  "checkup": "checkup",
+  "ci": "preflight",
+  "closure": "blockers",
+  "competition": "research",
+  "connections": "connect",
+  "design-consult": "design",
+  "design-direction": "design",
+  "design-system": "design",
+  "digest": "wrapup",
+  "docs-audit": "delete",
+  "doctor": "blockers",
+  "due": "start",
+  "emulators": "preflight",
+  "firebase": "unblock",
+  "flow-peer": "walk",
+  "gemini-auth": "unblock",
+  "goal": "save",
+  "graph": "graph",
+  "keystore-backup": "unblock",
+  "law": "order",
+  "mail": "wrapup",
+  "market": "research",
+  "onboard": "repo",
+  "parity": "gates",
+  "pick": "pick",
+  "plan": "save",
+  "platform": "order",
+  "promote": "promote",
+  "publish": "save",
+  "queue": "intake",
+  "rc": "finish",
+  "reconcile": "preflight",
+  "record": "finish",
+  "release": "release",
+  "replan": "preflight",
+  "research": "data",
+  "retire": "order",
+  "revamp": "design",
+  "run-orchestrator": "graph",
+  "runner": "unblock",
+  "schedules": "start",
+  "setup": "unblock",
+  "site": "finish",
+  "status": "graph",
+  "stitch-adopt": "design",
+  "stitch-curate": "design",
+  "stitch-export": "design",
+  "stitch-retire": "design",
+  "stitch-screen": "design",
+  "stitch-tweak": "design",
+  "stitch-write": "design",
+  "store-assets": "assets",
+  "store-publish": "publish",
+  "store-readiness": "data",
+  "store-status": "production",
+  "storefront-brand": "assets",
+  "storefront-build": "assets",
+  "storefront-direction": "assets",
+  "storefront-scenes": "assets",
+  "storefront-status": "assets",
+  "strategy": "order",
+  "takeover": "graph",
+  "tools": "graph",
+  "tree": "save",
+  "unretire": "order",
+  "usage": "blockers",
+  "ux-audit": "audit",
+  "ux-flow": "walk",
+  "ux-plan": "data",
+  "ux-video": "walk",
+  "verify": "verify",
+  "vision": "order",
+  "web-walk": "walk",
+  "worktree-prune": "preflight",
+  "worktree-start": "worktree"
+ },
+ "homes": {
+  "order": "A new step in Begin: you tell the graph to change a rule, the goal, or an app's standing. It is saved, and nothing is built.",
+  "graph": "The one start: run, answer, or look at a run.",
+  "delete": "Only checks the team's own documents; it becomes a test."
+ }
 }

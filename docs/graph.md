@@ -38,9 +38,12 @@ up to whoever started the main graph; no inner graph talks to the owner. `--answ
 down to the step that asked, and nothing before it runs again. A new node that is itself
 complex becomes a graph by getting its own entry in `GROUPS`; its questions need nothing extra.
 
-**Where this is going (owner, 2026-12-25): one graph to run, no other commands.** Steps still
-call old `devteam` verbs. When you touch a step, move the verb's work into it; delete the verb
-once nothing calls it. Add no new verb for a graph step.
+**Where this is going (owner, 2026-12-25): one graph to run, no other commands.** Every
+command goes. `commands` in `config/graph-map.json` names the step that takes over each one
+(`devteam graph --map <step>` prints it), and a test fails when a command has no destination.
+The planner graph is done: its steps call `team/planner.py` directly through `Ops.call`, which
+keeps the output in the run's log. When you touch another step, do the same; delete the
+command once nothing calls it, the nightly included. Add no new command.
 
 `kind` in the map: **graph** repeats or waits, **chain** is a fixed order.
 
@@ -93,7 +96,8 @@ it. A step already finished is not done twice.
 | step | done by | on failure |
 |---|---|---|
 | preflight | code asks every AI for one word | a dead one is skipped; all dead = nothing starts |
-| plan, pick, worktree | the existing verbs; one planner call | the previous queue stands |
+| data, think, judge, save | `team/planner.py`; one planner call, one correction | the previous queue stands |
+| pick, worktree | the existing verbs | the run stops and says why |
 | acceptance | the reviewer's AI, from the task and the law, **before any code** | one correction, then another AI |
 | develop | the coding AI, a full session in the worktree | another AI takes over if it did nothing |
 | gates | `verify --skip-walks` | back to develop |
@@ -114,6 +118,7 @@ finding above low, a review by the coder's own vendor, or a change nobody saw on
 | blockers: is the project healthy? | `doctor` runs, and `asks` lists items a machine can do | a 20-minute shell session; the rest is listed |
 | market: research the rivals? | the app competes and the research is over 30 days old | `competition` |
 | milestone: is it finished? | none is open, or one that waited for user numbers is due to be judged | plan, which opens the next one and mails you |
+| trouble: did something go wrong? | phones crash or freeze, the release build is red, a screen is broken, Play rejected the app, or a finished goal is unproven, and the last plan did not know it | plan, whatever its age |
 | planning: plan at all? | the last run failed or noticed another problem, nothing ready is queued, somebody outside the team changed main, the research is new, or the plan is over 7 days old. Your own request at the head: no | plan; otherwise straight to pick |
 | screens: look at the app first? | planning, and a screen's look or behaviour changed | `ux-audit`, then plan |
 | data: what can the planner read? | always collected before a plan | Google Analytics, crash data, reviews, installs, rivals, market, screens, commits; a source not connected is named and never blocks; one that needed only a setting is connected first |

@@ -43,6 +43,12 @@ def problems(m: dict | None = None) -> list[str]:
             if n != "ask" and placed.count(n) != 1]
     out += [f"{c['id']}: the map has {c['steps']}, the code has {graph.GROUPS.get(c['id'])}"
             for c in m["components"] if c["id"] != "new" and c["steps"] != graph.GROUPS.get(c["id"])]
+    verbs = set(toolbox.commands_in_cli())
+    out += [f"`devteam {v}`: say in 'commands' which step takes over its work"
+            for v in sorted(verbs - set(m["commands"]))]
+    out += [f"`devteam {v}` is gone; take it off 'commands'" for v in sorted(set(m["commands"]) - verbs)]
+    out += [f"`devteam {v}`: no step '{to}'" for v, to in m["commands"].items()
+            if to not in every and to not in m["homes"]]
     ids = {c["id"] for c in m["components"]}
     out += [f"missing '{x['id']}': no component '{x['in']}'" for x in m["missing"]
             if x["in"] not in ids]
@@ -64,6 +70,9 @@ def text(name: str = "") -> str:
         lines += [f"  {i}. {p['who']}: {p['what']}" for i, p in enumerate(s["parts"], 1)]
         lines += [f"  reads {', '.join(s['reads']) or 'nothing'}; writes {', '.join(s['writes']) or 'nothing'}"]
         lines += [f"  {r} -> {edges_of(name).get(r)}: {why}" for r, why in s["goes"].items()]
+        taking = [v for v, to in m["commands"].items() if to == name and v not in s["verbs"]]
+        if taking:
+            lines.append("  will take over: " + ", ".join(taking))
         if s["verbs"]:
             lines.append("  commands: " + ", ".join("devteam " + v for v in s["verbs"]))
         return "\n".join(lines)

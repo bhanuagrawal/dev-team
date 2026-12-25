@@ -13,7 +13,9 @@ is continued by running the same command again.
 """
 from __future__ import annotations
 
+import contextlib
 import fcntl
+import io
 import json
 import os
 import re
@@ -24,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Any, Callable, NamedTuple, TypedDict
 
-from . import agents, design_direction, rivals, strategy, review as review_mod
+from . import agents, design_direction, planner, rivals, strategy, review as review_mod
 from .agents import ToolDown
 from .code_tests import TEST_DIRS
 from .core import TEAM_ROOT, git, load_json, now_iso, pipeline_dir, save_json
@@ -39,12 +41,15 @@ EDGES: dict[str, dict[str, str]] = {
     "unblock":    {"ok": "market"},
     "market":     {"due": "research", "not_due": "milestone"},
     "research":   {"ok": "milestone"},
-    "milestone":  {"open": "planning", "finished": "screens"},
+    "milestone":  {"open": "trouble", "finished": "screens"},
+    "trouble":    {"due": "screens", "not_due": "planning"},
     "planning":   {"due": "screens", "not_due": "pick"},
     "screens":    {"due": "audit", "not_due": "data"},
     "audit":      {"ok": "data"},
-    "data":       {"ok": "plan"},
-    "plan":       {"ok": "pick"},
+    "data":       {"ok": "think"},
+    "think":      {"ok": "judge", "stop": "pick"},
+    "judge":      {"ok": "save", "again": "think", "stop": "pick"},
+    "save":       {"ok": "pick"},
     "pick":       {"ok": "rules", "checkup": "checkup", "replan": "data", "ask": "ask",
                    "stop": "finish"},
     "checkup":    {"ok": "pick"},
@@ -79,7 +84,8 @@ STEPS = [*EDGES, "wrapup"]
 GROUPS: dict[str, list[str]] = {
     "begin":   ["start", "preflight", "intake"],
     "health":  ["blockers", "unblock"],
-    "planner": ["market", "research", "milestone", "planning", "screens", "audit", "data", "plan"],
+    "planner": ["market", "research", "milestone", "trouble", "planning", "screens",
+                "audit", "data", "think", "judge", "save"],
     "picker":  ["pick", "checkup", "rules", "ask"],
     "build":   ["worktree", "look", "design", "acceptance", "develop", "gates", "review",
                 "obeys", "ask"],
@@ -119,6 +125,7 @@ class RunState(TypedDict, total=False):
     undelivered: bool
     acceptance: dict
     dispute: str
+    plan_refused: str
     feedback: list[str]
     findings: list[dict]
     verdict: dict
@@ -137,6 +144,11 @@ class RunState(TypedDict, total=False):
     brief: dict
     market: list[dict]
     path: str
+
+
+class StepFailed(ToolDown):
+    """A node's own work broke. A step that can live without it says so; otherwise the
+    run stops there and continues at the same node next time."""
 
 
 class Ops:
@@ -173,6 +185,25 @@ class Ops:
         with self.log_path.open("a") as f:
             f.write(f"\n$ devteam {' '.join(argv)}  (rc={r.returncode})\n{both}\n")
         return r.returncode, r.stdout, both
+
+    def call(self, name: str, fn: Callable, *args, backend: str = "") -> Any:
+        """Run a node's work here, not as a command. What it prints goes to the run's log;
+        what it returns or raises comes back to the step."""
+        old, out = os.environ.get("LLM_BACKEND"), io.StringIO()
+        if backend:
+            os.environ["LLM_BACKEND"] = backend
+        try:
+            with contextlib.redirect_stdout(out):
+                return fn(*args)
+        except ToolDown:
+            raise
+        except (Exception, SystemExit) as exc:
+            raise StepFailed(f"{name}: {exc or type(exc).__name__}"[:600]) from exc
+        finally:
+            if backend:
+                os.environ.pop("LLM_BACKEND") if old is None else os.environ.update(LLM_BACKEND=old)
+            with self.log_path.open("a") as f:
+                f.write(f"\n— {name}\n{out.getvalue()}\n")
 
     def probe(self) -> dict[str, str]:
         return agents.probe()
@@ -225,6 +256,24 @@ class Ops:
 
     def planning_due(self) -> tuple[bool, str]:
         return planning_due(self.project, int(self.cfg.get("plan_max_age_days") or 7))
+
+    def troubles(self) -> tuple[dict[str, str], list[str]]:
+        return self.call("trouble", planner.new_troubles, self.project)
+
+    def research_rivals(self) -> None:
+        self.call("rivals", planner.rivals, self.project)
+
+    def audit_screens(self, eyes: str) -> None:
+        self.call("screen audit", planner.audit, self.project, backend=eyes)
+
+    def collect(self) -> None:
+        self.call("collect", planner.collect, self.project)
+
+    def judge_plan(self, answer: Path) -> str:
+        return self.call("judge the plan", planner.judge, self.project, answer)
+
+    def save_plan(self, answer: Path) -> None:
+        self.say(self.call("save the plan", planner.save, self.project, answer))
 
     def milestone(self) -> dict:
         """{id, title, finished, why}: the outcome this app is working toward now."""
@@ -604,11 +653,20 @@ class Steps:
         return {"go": "due" if due else "not_due", "note": why}
 
     def research(self, s: RunState) -> dict:
-        rc, out = self._side("competition", self.ops.project.name)
-        if rc:  # an old picture of the market is still a plan; a missing one is said
-            note = "competitor research failed: " + out.strip()[-200:]
+        try:
+            self.ops.research_rivals()
+        except Exception as exc:  # an old picture of the market is still a plan
+            note = f"competitor research failed: {exc}"[:300]
             return {"go": "ok", "note": note, "left": [note]}
         return {"go": "ok", "refreshed": True, "note": "rivals re-read from Google Play"}
+
+    def trouble(self, s: RunState) -> dict:
+        """Asked before "is the plan old?": a crash, a red build, a broken screen, a
+        rejection by Play or a goal nobody proved needs a new plan, once each."""
+        found, silent = self.ops.troubles()
+        note = "; ".join(found.values())[:400] or "nothing new is wrong"
+        return {"go": "due" if found else "not_due", "note": note + (
+            f" (no answer about {', '.join(silent)})" if silent else "")}
 
     def planning(self, s: RunState) -> dict:
         """A plan stands until something it was built on changes."""
@@ -626,9 +684,13 @@ class Steps:
         """Collect everything the planner may read, in code. A source that is not
         connected is named and never blocks the run."""
         made = self.ops.connect()
-        self.ops.cli("plan", self.ops.project.name, "--no-llm")
+        left = []
+        try:
+            self.ops.collect()
+        except StepFailed as exc:
+            left = [f"collecting broke, the planner reads the last collection: {exc}"[:300]]
         have, missing = self.ops.sources()
-        return {"go": "ok", "note": "reads " + (", ".join(have) or "code and commits only")
+        return {"go": "ok", "left": left, "note": "reads " + (", ".join(have) or "code and commits only")
                 + (f"; not connected: {', '.join(missing)}" if missing else "")
                 + (f"; connected just now: {', '.join(made)}" if made else "")}
 
@@ -639,31 +701,42 @@ class Steps:
                 else "no screen changed"}
 
     def audit(self, s: RunState) -> dict:
-        rc, out = self._side("ux-audit", self.ops.project.name, backend=self._eyes(s),
-                             timeout=5400)
-        note = "screen audit failed: " + out.strip()[-200:]
-        return {"go": "ok", "note": note, "left": [note]} if rc else \
-            {"go": "ok", "note": "reactions stored for the planner"}
+        try:
+            self.ops.audit_screens(self._eyes(s))
+        except Exception as exc:
+            note = f"screen audit failed: {exc}"[:300]
+            return {"go": "ok", "note": note, "left": [note]}
+        return {"go": "ok", "note": "reactions stored for the planner"}
 
-    def plan(self, s: RunState) -> dict:
-        """Think once over the collected data, let the plan gate judge the answer. A plan
-        that fails leaves the previous queue standing, which is still a plan."""
-        name = self.ops.project.name
-        before = self.ops.milestone()
+    def think(self, s: RunState) -> dict:
+        """One AI reads everything collected and answers with a whole plan."""
         prompt_file = pipeline_dir(self.ops.project) / "research-prompt.txt"
         if not prompt_file.is_file():
-            return {"go": "ok", "note": "no planner prompt; using the queue as it stands"}
-        prompt = extra = prompt_file.read_text()
-        answer = self.ops.dir / "plan.json"
-        for _ in range(2):
-            answer.write_text(self.ops.ask(s["coder"], extra, "thinker"))
-            rc, _, out = self.ops.cli("plan", name, "--apply-result", str(answer))
-            if rc == 0:
-                m = self.ops.milestone()
-                return {"go": "ok", "note": ("opened a new milestone, you are mailed: "
-                        if m["id"] != before["id"] else "same milestone: ") + m["title"]}
-            extra = f"{prompt}\n\nYour previous plan was refused:\n{out[-1500:]}\nFix it."
-        return {"go": "ok", "note": "new plan refused twice; using the previous queue"}
+            return {"go": "stop", "note": "nothing was collected; the queue stands as it is"}
+        refused = s.get("plan_refused") or ""
+        (self.ops.dir / "plan.json").write_text(self.ops.ask(
+            s["coder"], prompt_file.read_text() + (
+                f"\n\nYour previous plan was refused:\n{refused}\nFix it." if refused else ""),
+            "thinker"))
+        return {"go": "ok", "note": "answered again" if refused else "answered"}
+
+    def judge(self, s: RunState) -> dict:
+        """Code decides whether that answer may be the plan. It gets one correction;
+        after that the previous queue stands, which is still a plan."""
+        why = self.ops.judge_plan(self.ops.dir / "plan.json")
+        if not why:
+            return {"go": "ok", "plan_refused": "", "note": "every rule holds"}
+        if s.get("plan_refused"):
+            note = f"the new plan was refused twice: {why[:300]}"
+            return {"go": "stop", "plan_refused": "", "note": note, "left": [note]}
+        return {"go": "again", "plan_refused": why[-1500:], "note": why[:300]}
+
+    def save(self, s: RunState) -> dict:
+        before = self.ops.milestone()
+        self.ops.save_plan(self.ops.dir / "plan.json")
+        m = self.ops.milestone()
+        return {"go": "ok", "note": ("opened a new milestone, you are mailed: "
+                if m["id"] != before["id"] else "same milestone: ") + m["title"]}
 
     def pick(self, s: RunState) -> dict:
         name = self.ops.project.name
@@ -673,7 +746,7 @@ class Steps:
         why = {6: ("checkup", "the core journeys never passed on a phone"),
                7: ("replan", "only new features are queued and the parity plan is still owed"),
                2: ("replan", "nothing in the queue can be built")}.get(rc)
-        planned = any(t["step"] == "plan" for t in s.get("trail") or [])
+        planned = any(t["step"] == "think" for t in s.get("trail") or [])
         if why and not tries.get(why[0]) and not (rc == 2 and planned):  # each once a run
             return {"go": why[0], "tries": {**tries, why[0]: 1}, "note": why[1]}
         if rc == 3 and not self.ops.unattended:

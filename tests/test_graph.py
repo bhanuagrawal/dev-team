@@ -96,6 +96,7 @@ class Runs(unittest.TestCase):
         self.gap = ""
         self.stones = [{"id": "m1", "title": "One", "finished": False, "why": "One"}]
         self.market, self.says = False, {}
+        self.wrong, self.plan_says = {}, []
         self.due, self.planning, self.stale = ("due", "by hand"), (True, "old"), []
         self.designs, self.news, self.chores = [{"state": "answered"}], [], []
         self.rcs, self.health = {}, {"claude-sub": "", "agy-sub": ""}
@@ -168,6 +169,30 @@ class Runs(unittest.TestCase):
             def planning_due(self):
                 return t.planning
 
+            def _did(self, name):
+                t.calls.append((name, (name,), ""))
+                if (t.rcs.get(name) or [0])[0]:
+                    raise graph.StepFailed("no")
+
+            def troubles(self):
+                return t.wrong, []
+
+            def research_rivals(self):
+                self._did("competition")
+
+            def audit_screens(self, eyes):
+                self._did("ux-audit")
+
+            def collect(self):
+                self._did("collect")
+
+            def judge_plan(self, answer):
+                t.calls.append(("judge", ("judge",), ""))
+                return t.plan_says.pop(0) if t.plan_says else ""
+
+            def save_plan(self, answer):
+                self._did("save-plan")
+
             def milestone(self):
                 return t.stones.pop(0) if len(t.stones) > 1 else t.stones[0]
 
@@ -239,7 +264,7 @@ class Runs(unittest.TestCase):
     def test_a_clean_run_ships_and_no_ai_marks_its_own_work(self):
         self.assertEqual(self.go(coder="claude-sub"), 0)
         self.assertEqual(self.verbs(), [
-            "adapt", "emulators", "doctor", "asks", "plan", "plan", "pick", "worktree-start",
+            "adapt", "emulators", "doctor", "asks", "collect", "judge", "save-plan", "pick", "worktree-start",
             "verify --skip-walks", "ux-flow", "ux-flow", "verify", "release", "record",
                                         "storefront-scenes", "autopromote", "alarm", "emulators"])
         self.assertEqual({b for b, _ in self.coded}, {"claude-sub"})
@@ -461,7 +486,7 @@ class Runs(unittest.TestCase):
     def test_new_saves_the_dropped_run(self):
         self.go(stop_before="release")
         self.parked = 0
-        self.go(new=True, stop_before="plan")
+        self.go(new=True, stop_before="think")
         self.assertEqual(self.parked, 1)
 
     def test_the_candidate_call_needs_an_independent_ship(self):
@@ -516,16 +541,54 @@ class Runs(unittest.TestCase):
     def test_the_planner_runs_only_when_needed(self):
         self.planning = (False, "3 tasks ready")
         self.assertEqual(self.go(), 0)
-        self.assertNotIn("plan", self.verbs())
+        self.assertNotIn("save-plan", self.verbs())
         self.calls.clear()
         self.rcs = {"pick": [2, 0]}  # the queue looked fine and nothing could be built
         self.assertEqual(self.go(), 0)
         self.assertEqual(self.verbs().count("pick"), 2)
-        self.assertIn("plan", self.verbs())
+        self.assertIn("save-plan", self.verbs())
         self.calls.clear()
         self.rcs, self.market = {}, True  # new research always reaches the planner
         self.assertEqual(self.go(), 0)
-        self.assertIn("plan", self.verbs())
+        self.assertIn("save-plan", self.verbs())
+
+    def test_trouble_wakes_the_planner_even_when_the_plan_is_young(self):
+        self.planning, self.wrong = (False, "3 tasks ready"), {"screen:1": "broken screen 'offers'"}
+        self.assertEqual(self.go(), 0)
+        self.assertIn("save-plan", self.verbs())
+        self.assertIn("broken screen 'offers'", self.out)
+
+    def test_a_refused_plan_is_corrected_once_then_the_old_queue_stands(self):
+        self.plan_says = ["no head task"]
+        self.assertEqual(self.go(), 0)
+        self.assertEqual((self.verbs().count("judge"), self.verbs().count("save-plan")), (2, 1))
+        self.calls.clear()
+        self.plan_says = ["no head task", "still none"]
+        self.assertEqual(self.go(), 0)
+        self.assertNotIn("save-plan", self.verbs())
+        self.assertIn("refused twice: still none", self.out)
+
+    def test_what_counts_as_trouble(self):
+        from team import planner
+        found = planner.troubles_in({
+            "vitals": {"flagged": ["10191"]},
+            "ci": {"last_conclusion": "failure", "runs": [{"databaseId": 7, "headBranch": "v1"}]},
+            "ux": {"p0_blunders": [{"id": "UX-1", "screen": "offers", "line": "dead end"}]},
+            "store_status": {"state": "rejected", "observed_at": "d", "note": "policy"}}, ["traction"])
+        self.assertEqual(list(found), ["crash:10191", "ci:7", "screen:UX-1", "store:rejected:d",
+                                       "unproven:traction"])
+        self.assertEqual(planner.troubles_in({"ci": {"last_conclusion": "success"},
+                                              "store_status": {"state": "in-review"}}, []), {})
+
+    def test_a_node_that_breaks_is_named_and_its_words_reach_the_log(self):
+        real = graph.Ops(self.project, "r")
+
+        def broken():
+            print("half way")
+            raise SystemExit("no key")
+        with self.assertRaisesRegex(graph.StepFailed, "collect: no key"):
+            real.call("collect", broken, backend="agy-sub")
+        self.assertIn("half way", real.log_path.read_text())
 
     def test_a_day_that_is_not_its_day_still_asks_about_production(self):
         self.due = ("not_due", "next run Friday")
@@ -643,7 +706,7 @@ class Runs(unittest.TestCase):
                      "autopromote": "AUTOPROMOTE: dry run — v1.2 would go to production"}
         self.assertEqual(self.go(), 0)
         v = self.verbs()
-        self.assertLess(v.index("competition"), v.index("plan"))
+        self.assertLess(v.index("competition"), v.index("collect"))
         self.assertLess(v.index("record"), v.index("store-publish"))
         self.assertTrue(any("--yes" in c[1] for c in self.calls if c[0] == "autopromote"))
 

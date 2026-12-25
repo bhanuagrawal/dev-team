@@ -2676,20 +2676,6 @@ def cmd_status(args: argparse.Namespace) -> None:
     print_page(project)
 
 
-def cmd_scan(args: argparse.Namespace) -> None:
-    cmd_status(args)
-
-
-def cmd_poll(args: argparse.Namespace) -> None:
-    project = resolve_project(args.project)
-    logs = sorted((pipeline_dir(project) / "runs").glob("*.log"))
-    if not logs:
-        print("no run logs yet")
-        return
-    lines = logs[-1].read_text().splitlines()
-    print("\n".join(lines[-args.tail:]))
-
-
 def cmd_firebase(args: argparse.Namespace) -> int:
     """Declare an app's Firebase App Distribution target — the QA channel the
     release workflow ships the DEBUG apk to.
@@ -3019,33 +3005,6 @@ def cmd_analytics(args: argparse.Namespace) -> int:
         return 1
     print("\n   the contract holds")
     return 0
-
-
-def cmd_coverage(args: argparse.Namespace) -> int:
-    """Unit and UI test coverage over the SHIPPED tree — the numbers the planner gates on.
-
-    Deterministic and cheap: file-level reach of the test sets, with real JaCoCo line
-    coverage substituted when the project already produces a report. Reads origin/main
-    (the scan worktree), never the owner's checkout.
-    """
-    project = resolve_project(args.project)
-    from team import coverage as coverage_mod
-    from team import scan as scan_mod
-    from team.core import profile_of
-    tree = scan_mod.origin_tree(project)
-    sig = coverage_mod.collect(tree, profile_of(project))
-    if getattr(args, "json", False):
-        print(json.dumps(sig, indent=2))
-        return 0 if not sig.get("below_floor") else 1
-    print(f"== {project.name} ==")
-    print("  " + coverage_mod.summary_line(sig))
-    for leg in ("unit", "ui"):
-        d = sig.get(leg) or {}
-        if d.get("missing_examples"):
-            print(f"  {leg}: not reached by any test (e.g.) " + ", ".join(d["missing_examples"]))
-    if sig.get("status") != "ok":
-        print(f"  status: {sig.get('status')} — {sig.get('note')}")
-    return 0 if not sig.get("below_floor") else 1
 
 
 def cmd_ux_plan(args: argparse.Namespace) -> int:
@@ -3561,81 +3520,6 @@ def cmd_revamp(args: argparse.Namespace) -> int:
     print("\nNext Steps:")
     for ns in res.get("next_steps", []):
         print(f"  {ns}")
-    return 0
-
-
-def cmd_refill(args: argparse.Namespace) -> int:
-    """Scan market/competitor horizon and refill the queue when active tasks are exhausted."""
-    project = resolve_project(args.project)
-    log = RunLog(project, "refill-" + today())
-    from team import refill
-    res = refill.auto_refill(project, topic=getattr(args, "topic", "") or "",
-                             force=getattr(args, "force", False), log=log)
-    if res.get("status") == "refilled":
-        print(f"\nAutonomous Horizon Refilled:")
-        print(f"  Milestone: {res.get('milestone')}")
-        print(f"  Tasks Added: {res.get('tasks_added')}")
-        print(f"  Active Queue Total: {res.get('total_queued')}")
-        print_page(project, "horizon refilled")
-        return 0
-    elif res.get("status") == "not_needed":
-        print("refill: queue already has actionable tasks (use --force to override)")
-        return 0
-    elif res.get("status") == "no_vision":
-        print("refill: cannot formulate next horizon without profile.goals.vision set")
-        return 1
-    else:
-        print(f"refill: status={res.get('status')}")
-        return 1
-
-
-def cmd_loop(args: argparse.Namespace) -> int:
-    """Inspect and run autonomous workflow cycles back-to-back."""
-    project = resolve_project(args.project)
-    cycles = getattr(args, "cycles", 1) or 1
-    auto_refill = not getattr(args, "no_auto_refill", False)
-    log = RunLog(project, "loop-" + today())
-    from team import refill, scan
-    print(f"\n=== Autonomous Dev-Team Loop: {project.name} ({cycles} cycle{'s' if cycles > 1 else ''}) ===")
-
-    for i in range(1, cycles + 1):
-        print(f"\n--- Cycle {i}/{cycles} ---")
-        # THE PLANNER DECIDES EVERY CYCLE. Clubbing and priority are its calls —
-        # it is the only component that sees every signal — so the loop re-runs it
-        # here instead of only refilling an empty queue. When no synthesis path is
-        # configured the collection still happens and the prompt is written for
-        # the host agent; `pick` then serves the queue as it stands.
-        if not getattr(args, "no_plan", False):
-            print("Plan review (priority + batching)...")
-            try:
-                from team import research as _research
-                _research.research_run(project, log,
-                                       use_llm=not getattr(args, "no_llm", False),
-                                       focus=getattr(args, "focus", None))
-            except SystemExit as e:
-                print(f"  planner: {e}")
-            except Exception as e:      # a planner failure must not kill delivery
-                print(f"  planner: could not run ({e}) — the queue stands as planned")
-        if auto_refill and refill.needs_refill(project):
-            print("Queue empty — triggering auto-refill from market & competitor horizon...")
-            r = refill.auto_refill(project, log=log)
-            if r.get("status") == "refilled":
-                print(f"  Refilled milestone: {r.get('milestone')} (+{r.get('tasks_added')} tasks)")
-            else:
-                print(f"  Refill result: {r.get('status')}")
-
-        state = state_of(project)
-        seq = len(state.get("runs", [])) + 1
-        task = scan.next_task(project, seq, supervised=getattr(args, "supervised", False))
-        if not task:
-            print("No actionable tasks in queue. Cycle halted.")
-            break
-        print(f"Next Task: [{task.get('id')}] {task.get('surface', {}).get('label')}")
-        from team import queue as _queue
-        print(f"  Type: {task.get('type')} · Effort: {task.get('effort_min', _queue.DEFAULT_EFFORT_MIN)} min · Priority: {task.get('priority', '-')}")
-        print(f"  Targets: {task.get('surface', {}).get('targets')}")
-        print(f"  Worktree: dt/{task.get('id')}")
-
     return 0
 
 
@@ -5985,19 +5869,6 @@ def _resolve_stitch_screen_entry(project: Path, screen_ref: str, *,
     return None
 
 
-def cmd_stitch_prompt(args: argparse.Namespace) -> int:
-    project = resolve_project(args.project)
-    from team.design import compile_stitch_screen_prompt
-    screen_type = getattr(args, "screen", "main")
-    prompt = compile_stitch_screen_prompt(project, screen_type=screen_type,
-                                          device=getattr(args, "device", "MOBILE"))
-    print(f"STITCH MCP SCREEN PROMPT ({project.name.upper()} • {screen_type.upper()}):")
-    print("=" * 65)
-    print(prompt)
-    print("=" * 65)
-    return 0
-
-
 def cmd_stitch_screen(args: argparse.Namespace) -> int:
     project = resolve_project(args.project)
     from team.design import compile_stitch_screen_prompt
@@ -6637,123 +6508,6 @@ def cmd_stitch_curate(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_validate_design(args: argparse.Namespace) -> int:
-    project = resolve_project(args.project)
-    from team.design import compile_stitch_screen_prompt
-    from team.design_validator import audit_design_drift, audit_tweak_drift, format_drift_report
-
-    screen_type = getattr(args, "screen", "main")
-    content = ""
-    resolved_path: Path | None = None
-    resolved_title = screen_type
-    target_file = getattr(args, "file", None)
-
-    if target_file:
-        p = Path(target_file)
-        if p.is_file():
-            resolved_path = p
-            content = p.read_text(errors="ignore")
-    else:
-        entry = _resolve_stitch_screen_entry(project, screen_type)
-        if entry:
-            sid = str(entry.get("id") or "")
-            resolved_title = str(entry.get("title") or sid or screen_type)
-            cand = project / "docs" / "stitch" / "screens" / sid / "index.html"
-            if cand.is_file():
-                resolved_path = cand
-                content = cand.read_text(errors="ignore")
-        if not content:
-            for candidate in (
-                project / f".pipeline/stitch_screens/{screen_type}.html",
-                project / f".pipeline/storefront_templates/{screen_type}.html",
-                project / ".pipeline/storefront_templates/01_hero.html",
-            ):
-                if candidate.is_file():
-                    resolved_path = candidate
-                    content = candidate.read_text(errors="ignore")
-                    break
-
-    if not content.strip():
-        print(f"  ✗ No exported Stitch HTML found for '{screen_type}' in {project.name}.")
-        print("    Pass --file <path> or export screens via `devteam stitch-export`.")
-        return 1
-
-    change = getattr(args, "change", None)
-    baseline_file = getattr(args, "baseline", None)
-    if change or baseline_file:
-        baseline_html = ""
-        if baseline_file and Path(baseline_file).is_file():
-            baseline_html = Path(baseline_file).read_text(errors="ignore")
-        elif resolved_path is not None:
-            import subprocess as _sp
-            try:
-                rel = resolved_path.resolve().relative_to(project.resolve()).as_posix()
-                r = _sp.run(["git", "show", f"HEAD:{rel}"], cwd=project, capture_output=True, text=True)
-                if r.returncode == 0:
-                    baseline_html = r.stdout
-            except Exception:
-                pass
-        report = audit_tweak_drift(
-            project,
-            baseline_html=baseline_html,
-            tweaked_html=content,
-            change_request=str(change or ""),
-            screen_name=resolved_title,
-        )
-    else:
-        prompt = ""
-        prompt_file = getattr(args, "prompt_file", None)
-        if prompt_file and Path(prompt_file).is_file():
-            prompt = Path(prompt_file).read_text(errors="ignore")
-        else:
-            p_cand = project / f".pipeline/stitch-prompt-{screen_type}.txt"
-            if p_cand.is_file():
-                prompt = p_cand.read_text(errors="ignore")
-        report = audit_design_drift(project, prompt_text=prompt, generated_content=content, screen_name=resolved_title)
-
-    print(format_drift_report(report))
-    return 0 if report.get("verdict") in ("PASS", "WARNING") else 1
-
-
-def cmd_console(args: argparse.Namespace) -> int:
-    project = resolve_project(args.project)
-    from team.console import generate_console_setup_plan, generate_playwright_script
-    if getattr(args, "script", False):
-        print(generate_playwright_script(project))
-        return 0
-
-    plan = generate_console_setup_plan(project)
-    print(f"GOOGLE PLAY CONSOLE SETUP PLAN: {plan.get('project')}")
-    print("=" * 60)
-    print("\n[STORE LISTING PAYLOAD]")
-    sl = plan.get("store_listing", {})
-    print(f"  Title:              {sl.get('title') or '(not set)'}")
-    print(f"  Short description:  {sl.get('short_description') or '(not set)'}")
-    print(f"  Full description:   {sl.get('full_description_length', 0)} chars")
-    print(f"  Icon (512x512):     {'✓ Present' if sl.get('icon_present') else '✗ Missing'}")
-    print(f"  Banner (1024x500):  {'✓ Present' if sl.get('feature_graphic_present') else '✗ Missing'}")
-    print(f"  Screenshots:        {sl.get('screenshots_count', 0)} present")
-
-    print("\n[MANDATORY APP CONTENT DECLARATIONS]")
-    for dec in plan.get("declarations", []):
-        mark = "✓" if dec.get("status") == "ready" else "!"
-        print(f"  {mark} {dec.get('id'):<22}: {dec.get('value')}")
-
-    print("\n[CLOSED TESTING REQUIREMENT]")
-    ct = plan.get("closed_testing", {})
-    print(f"  Track:        {ct.get('track')}")
-    print(f"  Rule:         {ct.get('requirement')}")
-    print(f"  Google Group: {ct.get('group_email')}")
-
-    print("\n[AUTHENTICATION & OWNER INTERVENTION]")
-    for act in plan.get("owner_actions", []):
-        print(f"  {act.get('type')}: {act.get('title')}")
-        print(f"    Trigger:     {act.get('trigger')}")
-        print(f"    Instruction: {act.get('instruction')}")
-    print("=" * 60)
-    return 0
-
-
 def cmd_ads(args: argparse.Namespace) -> int:
     """Paid acquisition for one app: plan first, then create — never the other way.
 
@@ -6998,7 +6752,6 @@ def main() -> None:
 
     o = sub.add_parser("onboard");     o.add_argument("project"); o.set_defaults(fn=cmd_onboard)
     s = sub.add_parser("status");      s.add_argument("project"); s.add_argument("--skip-gradle", action="store_true"); s.set_defaults(fn=cmd_status)
-    sc = sub.add_parser("scan");       sc.add_argument("project"); sc.add_argument("--skip-gradle", action="store_true"); sc.set_defaults(fn=cmd_scan)
     pk = sub.add_parser("pick"); pk.add_argument("project"); pk.add_argument("--supervised", action="store_true"); pk.add_argument("--auto-refill", action="store_true", help="synthesize next horizon and refill queue if empty"); pk.set_defaults(fn=cmd_pick)
     w = sub.add_parser("worktree-start"); w.add_argument("project"); w.add_argument("--task-id", required=True); w.set_defaults(fn=cmd_worktree_start)
     q = sub.add_parser("queue"); q.add_argument("project"); q.add_argument("--done")
@@ -7049,10 +6802,7 @@ def main() -> None:
     gr.add_argument("--request", help="the owner's words for this app: judged against its rules, "
                                       "then built first")
     gr.add_argument("--task-spec", help="build this spec instead of planning and picking")
-    gr.add_argument("--stop-before", help="stop before this step (e.g. release)",
-                    choices=["plan", "pick", "worktree", "acceptance", "develop", "gates",
-                             "review", "walk", "verify", "release", "finish",
-                             "scaffold", "repo", "services", "firstbuild"])
+    gr.add_argument("--stop-before", help="stop before this step (e.g. release)")
     gr.add_argument("--answer", help="answer the question the run is waiting on ('stop' ends it)")
     gr.add_argument("--new", action="store_true", help="drop the open run and start another")
     gr.add_argument("--status", action="store_true", help="what each step did, and what is next")
@@ -7101,7 +6851,6 @@ def main() -> None:
     rcp.add_argument("--owner", action="store_true",
                      help="mark this as the owner's own call rather than the agent's")
     rcp.set_defaults(fn=cmd_rc)
-    po = sub.add_parser("poll");       po.add_argument("project"); po.add_argument("--tail", type=int, default=60); po.set_defaults(fn=cmd_poll)
     fb = sub.add_parser("firebase",
                         help="declare the Firebase App Distribution target (app id + group) "
                              "the release workflow's QA job ships debug builds to")
@@ -7167,22 +6916,6 @@ def main() -> None:
     m.add_argument("--depth", choices=["basic", "advanced"], default="advanced")
     m.add_argument("--results", type=int, default=5)
     m.set_defaults(fn=cmd_market)
-    rf = sub.add_parser("refill", help="scan market/competitor horizon and refill queue with next milestone tasks")
-    rf.add_argument("project")
-    rf.add_argument("--topic", help="optional topic or focus area (defaults to project vision)")
-    rf.add_argument("--force", action="store_true", help="refill even if queue still has pending tasks")
-    rf.set_defaults(fn=cmd_refill)
-    lp = sub.add_parser("loop", help="autonomous multi-cycle runner with auto-refill")
-    lp.add_argument("project")
-    lp.add_argument("--cycles", type=int, default=1, help="number of cycles to execute (default: 1)")
-    lp.add_argument("--supervised", action="store_true", help="allow picking supervised tasks")
-    lp.add_argument("--no-auto-refill", action="store_true", help="do not auto-refill when queue empties")
-    lp.add_argument("--no-plan", action="store_true",
-                    help="skip the per-cycle plan review (priority + batching is then stale)")
-    lp.add_argument("--no-llm", action="store_true",
-                    help="collect signals and write the planner prompt instead of calling a model")
-    lp.add_argument("--focus", help="scoped review request for this cycle's planner")
-    lp.set_defaults(fn=cmd_loop)
     se = sub.add_parser("stitch-export",
                         help="download every Stitch screen (HTML + screenshot) into docs/stitch — the design spec")
     se.add_argument("project")
@@ -7348,11 +7081,6 @@ def main() -> None:
                     help="drop connections.ga4 for an app that must send nothing "
                          "(mode 'none' only) — a silent app must not declare a property")
     an.set_defaults(fn=cmd_analytics)
-    cv = sub.add_parser("coverage", help="unit and UI test coverage over the shipped tree "
-                                         "(the numbers the planner gates on)")
-    cv.add_argument("project")
-    cv.add_argument("--json", action="store_true")
-    cv.set_defaults(fn=cmd_coverage)
     up = sub.add_parser("ux-plan", help="which screens need a UX audit now "
                                         "(fingerprint-driven; unchanged screens cost nothing)")
     up.add_argument("project"); up.add_argument("--json", action="store_true")
@@ -7928,15 +7656,6 @@ def main() -> None:
     ads_p.add_argument("--campaign", help="with --push-images: campaign name (default: the plan's)")
     ads_p.add_argument("--customer", help="with --push-images: 10-digit customer id (default: the plan's)")
     ads_p.set_defaults(fn=cmd_ads)
-    cs = sub.add_parser("console", help="plan or drive Google Play Console setup")
-    cs.add_argument("project")
-    cs.add_argument("--script", action="store_true", help="output automated Playwright JS script")
-    cs.set_defaults(fn=cmd_console)
-    stp = sub.add_parser("stitch-prompt", help="compile specific, pre-locked, anti-generic screen prompt for Stitch MCP")
-    stp.add_argument("project")
-    stp.add_argument("--screen", default="main", help="screen name or target label (e.g. main, detail, settings)")
-    stp.add_argument("--device", default="MOBILE", help="target device: MOBILE, DESKTOP, TABLET")
-    stp.set_defaults(fn=cmd_stitch_prompt)
     sscr = sub.add_parser("stitch-screen", help="generate a new Stitch screen (when no existing screen covers the surface)")
     sscr.add_argument("project")
     sscr.add_argument("--screen", default="main", help="screen name or target label")
@@ -8011,14 +7730,6 @@ def main() -> None:
     sre.add_argument("--no-commit", action="store_true", help="do not auto-commit docs/stitch")
     sre.add_argument("--worktree", help="optional worktree path to write docs/stitch into")
     sre.set_defaults(fn=cmd_stitch_retire)
-    vd = sub.add_parser("validate-design", help="audit Stitch-generated or tweaked screens for drift, overstepping, and misses")
-    vd.add_argument("project")
-    vd.add_argument("--screen", default="main", help="screen id, title, or target label to audit")
-    vd.add_argument("--file", help="path to generated screen HTML, DOM, or text file")
-    vd.add_argument("--prompt-file", help="optional path to compiled Stitch prompt to verify CTAs/telemetry against")
-    vd.add_argument("--baseline", help="optional baseline HTML path to audit tweak preservation against")
-    vd.add_argument("--change", help="optional tweak request to audit preservation + realization against")
-    vd.set_defaults(fn=cmd_validate_design)
 
     args = ap.parse_args()
     _refuse_retired(args)
