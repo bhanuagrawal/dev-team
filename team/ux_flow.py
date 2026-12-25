@@ -665,6 +665,20 @@ def _screen_size(serial: str) -> tuple[int, int]:
     return (1080, 2400)
 
 
+_WALL_WORDS = re.compile(
+    r"password|passcode|sign[ -]?in|log[ -]?in|e-?mail|captcha|verification|\botp\b|card number",
+    re.I)
+
+
+def _is_a_persons_wall(texts: list[str]) -> bool:
+    """True when the words on screen ask for something only a person holds.
+
+    A focusable control is not a wall by itself: a slider counts as "editable", so a
+    walker lost on an editor screen was reported as `needs_credentials` (2026-12-25).
+    """
+    return any(_WALL_WORDS.search(t) for t in texts)
+
+
 def _screen_texts(xml: str, pkg: str = "") -> list[str]:
     """Every word that was actually on screen, from the accessibility tree.
 
@@ -1249,7 +1263,8 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
             # judge turn "I have no password" into "the app is broken".
             needs_a_person = (
                 not (flow.get("credentials") or {}).get("password")
-                and any(x.get("editable") for x in targets))
+                and any(x.get("editable") for x in targets)
+                and _is_a_persons_wall(_screen_texts(xml, pkg)))
             outcome = "needs_credentials" if needs_a_person else "stuck"
             reason = str(decision.get("why") or "")
             steps.append({"n": step, "did": "stopped", "then": reason,
