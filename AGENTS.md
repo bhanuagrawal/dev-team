@@ -193,6 +193,8 @@ page or a dead link, so the map above cannot rot.
 The app's core journeys pass on the build (`status` prints `core: ✅`) →
 `verify` PASS → `release` delivered → `record` + `rc` printed → the run's
 `autopromote --run` (per-app provision + the weekly rule, decided from live Play
-data) printed its decision → `alarm` printed → worktrees pruned → the report
+data) printed its decision → `alarm` printed → the project's checkout caught up
+(`record` and `alarm` print `checkout: …`; owner, 2026-12-25 — fast-forward only,
+and a `NOT updated` line goes in the report with its reason) → worktrees pruned → the report
 quotes the handover and the page URLs. No `uncommitted: WARN` from `doctor`, no
 `⏸ parked` attempt the report forgot.

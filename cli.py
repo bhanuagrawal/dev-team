@@ -1776,6 +1776,8 @@ def cmd_record(args: argparse.Namespace) -> None:
     from team import publish as publish_mod
     published = publish_mod.publish(project)
     print_page(project, "refreshed by this record", published=published)
+    from team import checkout as checkout_mod
+    print(checkout_mod.sync(project))
     # Housekeeping: a run's tree is a CACHE, never the record. `record` is the
     # moment a run ends, so it is the moment to reclaim the tree: merge what
     # landed, park what did not (commit + push its branch) and delete only what
@@ -4064,6 +4066,9 @@ def cmd_mail(args: argparse.Namespace) -> int:
 def cmd_alarm(args: argparse.Namespace) -> int:
     project = resolve_project(args.project)
     log = RunLog(project, "alarm-" + today())
+    # The run's last step: anything pushed after `record` reaches the checkout too.
+    from team import checkout as checkout_mod
+    print(checkout_mod.sync(project))
     return alarm.check(project, log)
 
 
