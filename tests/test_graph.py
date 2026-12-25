@@ -107,6 +107,8 @@ class Runs(unittest.TestCase):
         self.wrong, self.plan_says = {}, []
         well = {"ill": [], "text": "", "shell": [], "browser": []}
         self.does = {"health": [well], "admit": {"ok": True}, "order": "saved it",
+                     "worktree": {"tree": str(self.tree), "base": self.base, "server": {}},
+                     "gates": [[]], "verify": [[]], "deploy": {"live": "rev-2 is live"},
                      "pick": PICKED, "checkup": {"passed": False, "failed": ["core-one: no ink"], "why": ""}}
         self.due, self.planning, self.stale = ("due", "by hand"), (True, "old"), []
         self.designs, self.news, self.chores = [{"state": "answered"}], [], []
@@ -129,8 +131,7 @@ class Runs(unittest.TestCase):
                 rc = queue.pop(0) if len(queue) > 1 else queue[0]
                 if isinstance(rc, Exception):
                     raise rc
-                out = {"worktree-start": f"WORKTREE_PATH={t.tree}\nWORKTREE_BASE={t.base}\n",
-                       "release": json.dumps({"delivered": rc == 0, "version": "1.2",
+                out = {"release": json.dumps({"delivered": rc == 0, "version": "1.2",
                                               "commit": "abc"}), **t.says}.get(name, "text")
                 return rc, out, out
 
@@ -150,7 +151,7 @@ class Runs(unittest.TestCase):
                     raise a
                 return a if isinstance(a, str) else json.dumps(a)
 
-            def session(self, backend, cwd, job, prompt, result, minutes, spec="", resume=""):
+            def session(self, backend, cwd, job, prompt, result, minutes, spec="", resume="", srv=None):
                 if job != "develop":
                     t.chores.append(job)
                     return ""
@@ -187,13 +188,16 @@ class Runs(unittest.TestCase):
                 return t.planning
 
             def do(self, name, *args, backend="", limit=0):
+                if name == "gates":
+                    name = "verify" if args[3] else "gates"
                 t.calls.append((name, args, backend))
                 got = t.does.get(name)
                 if isinstance(got, list):
                     got = got.pop(0) if len(got) > 1 else got[0]
                 if isinstance(got, Exception):
                     raise got
-                return {**got, "spec": str(t.spec)} if name == "pick" else got
+                return {**got, "spec": str(t.spec)} if name == "pick" else \
+                    {**got, "base": t.base} if name == "worktree" else got
 
             def _did(self, name):
                 t.calls.append((name, (name,), ""))
@@ -290,8 +294,8 @@ class Runs(unittest.TestCase):
     def test_a_clean_run_ships_and_no_ai_marks_its_own_work(self):
         self.assertEqual(self.go(coder="claude-sub"), 0)
         self.assertEqual(self.verbs(), [
-            "adapt", "phones_before", "health", "collect", "judge", "save-plan", "pick", "worktree-start",
-            "verify --skip-walks", "ux-flow", "ux-flow", "verify", "release", "record",
+            "adapt", "phones_before", "health", "collect", "judge", "save-plan", "pick", "worktree",
+            "gates", "ux-flow", "ux-flow", "verify", "release", "record",
                                         "storefront-scenes", "autopromote", "alarm", "phones_after"])
         self.assertEqual({b for b, _ in self.coded}, {"claude-sub"})
         self.assertEqual({b for _, b, _ in self.asked}, {"agy-sub"})
@@ -395,7 +399,7 @@ class Runs(unittest.TestCase):
         self.assertIn("failed", self.recorded())
 
     def test_all_failures_together_share_one_total(self):
-        self.rcs = {"verify --skip-walks": [1, 0], "ux-flow": [1], "verify": [0]}
+        self.does["gates"], self.rcs = [["no string"], []], {"ux-flow": [1]}
         self.walk_data = {"outcome": "stuck", "goal_reached": False, "reason": "no button"}
         self.answers["review"] = [FIX, FIX, SHIP]
         self.assertEqual(self.go(), 1)
@@ -457,7 +461,7 @@ class Runs(unittest.TestCase):
         self.answers["review"] = [SHIP]
         self.assertEqual(self.go(), 0)
         self.assertEqual(len(self.coded), 1, "the code was not written again")
-        self.assertEqual(self.verbs().count("worktree-start"), 1)
+        self.assertEqual(self.verbs().count("worktree"), 1)
 
     def test_a_dead_coder_is_replaced_and_the_reviewer_moves_away(self):
         self.coder_does = [None, {"status": "done"}]
@@ -802,6 +806,49 @@ class Runs(unittest.TestCase):
         for name, routes in graph.EDGES.items():
             self.assertTrue(set(routes.values()) <= set(graph.STEPS), name)
 
+    def with_server(self, *changes, sql=()):
+        """The coder's change also touches the server; `changes` is what git says each time."""
+        t, base = self, self.ops()
+        t.landed, left = [], list(changes)
+
+        class Two(base):
+            def server_change(self, srv):
+                return left.pop(0) if len(left) > 1 else left[0]
+
+            def fingerprint(self, s, tree):
+                return str(len(t.coded))
+
+            def migrations(self, srv):
+                return list(sql), "m1" if sql else ""
+
+            def land(self, srv, title):
+                t.landed.append(title)
+                return ""
+
+            def close_server(self, srv):
+                return ""
+        self.ops = lambda: Two
+        self.does["worktree"] = {"tree": str(self.tree), "base": self.base,
+                                 "server": {"tree": str(self.tree), "base": self.base, "repo": "r"}}
+
+    def test_a_server_change_is_reviewed_and_live_before_the_phone_is_walked(self):
+        self.with_server(["main.py"])
+        self.does["deploy"] = [{"failed": "no image"}, {"live": "rev-2"}]
+        self.assertEqual(self.go(coder="claude-sub"), 0)
+        v = self.verbs()
+        self.assertEqual((v.count("deploy"), v.index("deploy") < v.index("ux-flow")), (2, True))
+        self.assertIn("no image", self.coded[1][1])
+        self.assertIn("THE APP'S SERVER", self.coded[0][1])
+        self.assertIn("PART OF THIS CHANGE IS THE APP'S SERVER", self.asked[-1][2])
+
+    def test_database_changes_wait_for_a_hand_and_a_failed_one_goes_back(self):
+        self.with_server(["m/1.sql"], sql=["m/1.sql"])
+        self.assertEqual(self.go(coder="claude-sub"), 3)
+        self.assertNotIn("deploy", self.verbs())
+        self.assertEqual(self.go(answer="the column exists"), 3)
+        self.assertIn("the column exists", self.coded[1][1])
+        self.assertEqual(self.go(answer="applied"), 0)
+        self.assertEqual(self.verbs().count("deploy"), 1)
 
 if __name__ == "__main__":
     unittest.main()

@@ -70,9 +70,10 @@ class Session:
         return "OK: it compiles" if ok else why
 
     def check(self) -> str:
-        out = self._cli("verify", self.project.name, "--worktree", str(self.tree),
-                        "--task-spec", self.ctx["spec"], "--skip-walks")
-        return out.split("GATES WITHOUT WALKS:", 1)[-1].strip()
+        from . import verify, work
+        refused = work.gates(self.project, str(self.tree), verify.base_of(self.tree), self.ctx["spec"], False,
+                             json.loads(self.ctx.get("server") or "{}"))
+        return "FAIL\n" + "\n".join(refused) if refused else "PASS"
 
     # -- the design
 

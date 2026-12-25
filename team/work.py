@@ -10,7 +10,7 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .core import RunLog, load_json, pipeline_dir, profile_of, save_json, state_of
+from .core import RunLog, load_json, now_iso, pipeline_dir, profile_of, save_json, save_state, state_of
 
 
 def _log(project: Path, name: str) -> RunLog:
@@ -68,6 +68,50 @@ def checkup(project: Path) -> dict:
             "failed": [f"{i}: {why}" for i, why in ((got.get("core") or {}).get("flows") or {}).items()
                        if why != "ok"]}
 
+
+# -- build
+
+def worktree(project: Path, task_id: str, spec: str) -> dict:
+    """{tree, base, server}: a fresh tree of main for this task, and one of the app's server."""
+    from . import revamp, server, worktrees
+    log = _log(project, "worktree-" + task_id)
+    made = worktrees.prepare(project, task_id, log)
+    if not made:
+        raise RuntimeError("no work folder: another session owns it, or main could not be read (see the log)")
+    tree, base = made
+    revamp.purge_when_asked(project, tree, json.loads(Path(spec).read_text()), log)
+    return {"tree": str(tree), "base": base, "server": server.prepare(project, task_id, tree, log)}
+
+
+def gates(project: Path, tree: str, base: str, spec: str, walked: bool = False, srv: dict | None = None) -> list[str]:
+    """What refuses this change, [] when nothing does. `walked`: the full check before a
+    release, whose verdict is recorded with the exact tree it judged."""
+    from . import emulator, server, verify
+    log, folder = _log(project, "verify"), Path(tree)
+    ok, failures = True, []
+    if verify.changed_files(folder, base):
+        ok, failures = verify.verify_all(project, folder, base, log, walks=walked,
+                                         spec=json.loads(Path(spec).read_text()))
+    if srv and not walked and server.files(srv) and (why := server.check(project, srv)):
+        ok, failures = False, [*failures, why]
+    if walked:
+        state = state_of(project)
+        state["last_verify"] = {"worktree": tree, "ok": bool(ok), "base": base, "at": now_iso(),
+                                "fingerprint": verify.tree_fingerprint(folder), "gate": "verify",
+                                "failures": [str(f)[:300] for f in failures][:6]}
+        save_state(project, state)
+        emulator.leak_check(project, log)
+    for f in failures:
+        print(f)
+    return [] if ok else [str(f) for f in failures] or ["the check failed without a reason (see the log)"]
+
+
+def deploy(project: Path, srv: dict, title: str) -> dict:
+    from . import server
+    return server.deploy(project, srv, title)
+
+
+# -- the owner
 
 def order(project: Path, words: str, wanted: dict) -> str:
     from . import orders

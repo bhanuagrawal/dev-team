@@ -73,9 +73,11 @@
     "gates",
     "review",
     "obeys",
+    "live",
+    "deploy",
     "ask"
    ],
-   "today": "its own graph"
+   "today": "its own graph; every step runs its own code; a server change is part of the task"
   },
   {
    "id": "prove",
@@ -899,7 +901,7 @@
    "verbs": []
   },
   "worktree": {
-   "does": "A separate copy of the code for this task.",
+   "does": "A separate copy of the code for this task, and of the app's server when it has one.",
    "parts": [
     {
      "who": "code",
@@ -908,6 +910,10 @@
     {
      "who": "code",
      "what": "new branch from the newest main"
+    },
+    {
+     "who": "code",
+     "what": "the same branch in the server's repository, inside the copy and never in the app's change"
     },
     {
      "who": "code",
@@ -925,9 +931,7 @@
     "ok": "ready",
     "stop": "it needs a website too, or the copy failed"
    },
-   "verbs": [
-    "worktree-start"
-   ]
+   "verbs": []
   },
   "look": {
    "does": "Does this change need a screen design first?",
@@ -1069,6 +1073,10 @@
     {
      "who": "code",
      "what": "compile every version of the app"
+    },
+    {
+     "who": "code",
+     "what": "did the server change? its own tests; only a failure its main does not have counts"
     }
    ],
    "reads": [
@@ -1085,13 +1093,15 @@
     "fix": "back to the coder, at most twice",
     "stop": "out of tries"
    },
-   "verbs": [
-    "verify"
-   ]
+   "verbs": []
   },
   "review": {
    "does": "A different AI reads the change.",
    "parts": [
+    {
+     "who": "code",
+     "what": "put the app's change and the server's change in one text"
+    },
     {
      "who": "code",
      "what": "collect the change with 20 lines around it"
@@ -1137,6 +1147,69 @@
    "goes": {
     "ok": "every rule holds",
     "fix": "a rule is broken: change the code, never the rule",
+    "stop": "out of tries"
+   },
+   "verbs": []
+  },
+  "live": {
+   "does": "Did this task change the server?",
+   "parts": [
+    {
+     "who": "code",
+     "what": "compare the server copy with its main"
+    },
+    {
+     "who": "code",
+     "what": "is an earlier deploy still owed?"
+    }
+   ],
+   "reads": [
+    "code",
+    "backend"
+   ],
+   "writes": [],
+   "goes": {
+    "due": "yes: it goes live before the phone is walked",
+    "not_due": "no"
+   },
+   "verbs": []
+  },
+  "deploy": {
+   "does": "Puts the server change live, from its main only.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "new database files? stop and ask for a hand in the database's editor"
+    },
+    {
+     "who": "code",
+     "what": "put the change on the newest server main; test again if main had moved"
+    },
+    {
+     "who": "code",
+     "what": "deploy from a clean copy of main, never from your folder"
+    },
+    {
+     "who": "code",
+     "what": "ask the live server: does it answer the new routes?"
+    },
+    {
+     "who": "code",
+     "what": "write the deploy into the server's own record"
+    }
+   ],
+   "reads": [
+    "code",
+    "backend"
+   ],
+   "writes": [
+    "code",
+    "backend"
+   ],
+   "goes": {
+    "ok": "live",
+    "fix": "it does not build, does not fit main, or does not answer",
+    "ask": "a database change needs a hand",
     "stop": "out of tries"
    },
    "verbs": []
@@ -1253,9 +1326,7 @@
     "fix": "back to the coder",
     "stop": "out of tries"
    },
-   "verbs": [
-    "verify"
-   ]
+   "verbs": []
   },
   "release": {
    "does": "Gets the build to testers.",
@@ -1333,7 +1404,8 @@
     "walk": "unblocked: walk again",
     "pick": "somebody is here: take the task",
     "stop": "stop",
-    "market": "the browser work was done, or left for later"
+    "market": "the browser work was done, or left for later",
+    "deploy": "the database change was applied, or what went wrong"
    },
    "verbs": []
   },
@@ -1865,7 +1937,8 @@
   "run": "this run's log and saved position",
   "schedule": "run days",
   "new": "a new app's draft before it exists",
-  "outside": "Google Play, Firebase, Analytics, GitHub, the live server"
+  "outside": "Google Play, Firebase, Analytics, GitHub, the live server",
+  "backend": "the app's server: its own repository, and the service that is live"
  },
  "missing": [
   {
@@ -1881,20 +1954,6 @@
    "what": "Steps still call the old commands",
    "proof": "85 commands exist; the graph itself still runs 24 of them and reads what they print. The planner runs none.",
    "build": "Move each command's work into its step, graph by graph, then delete the command."
-  },
-  {
-   "id": "second-task",
-   "in": "build",
-   "what": "The second task in a release loses its 'done when'",
-   "proof": "When two tasks share a release, the tester and reviewer get only the second one's title.",
-   "build": "Carry problem, done_when and rules of every joined task into the brief."
-  },
-  {
-   "id": "server",
-   "in": "build",
-   "what": "A server change has no step",
-   "proof": "Nothing deploys a server change. The check that would notice only runs when a task's brief says what it needs from the server, and no step writes that.",
-   "build": "A step between review and phone: deploy from the server's main, then ask it what it carries."
   },
   {
    "id": "web",

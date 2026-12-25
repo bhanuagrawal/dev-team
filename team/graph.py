@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Any, Callable, NamedTuple, TypedDict
 
-from . import agents, design_direction, picker, planner, rivals, strategy, review as review_mod, tools, work
+from . import agents, design_direction, picker, planner, rivals, server, strategy, review as review_mod, tools, work
 from .agents import ToolDown
 from .code_tests import TEST_DIRS
 from .core import TEAM_ROOT, git, load_json, now_iso, pipeline_dir, save_json
@@ -63,14 +63,16 @@ EDGES: dict[str, dict[str, str]] = {
     "develop":    {"ok": "gates", "dispute": "acceptance", "ask": "ask", "stop": "finish"},
     "gates":      {"ok": "review", "fix": "develop", "stop": "finish"},
     "review":     {"ok": "obeys", "fix": "develop", "ask": "ask", "stop": "finish"},
-    "obeys":      {"ok": "moved", "fix": "develop", "stop": "finish"},
+    "obeys":      {"ok": "live", "fix": "develop", "stop": "finish"},
+    "live":       {"due": "deploy", "not_due": "moved"},
+    "deploy":     {"ok": "moved", "fix": "develop", "ask": "ask", "stop": "finish"},
     "moved":      {"due": "rebase", "not_due": "walk"},
     "rebase":     {"ok": "walk"},
     "walk":       {"ok": "verify", "fix": "develop", "ask": "ask", "stop": "finish"},
     "verify":     {"ok": "release", "fix": "develop", "stop": "finish"},
     "release":    {"ok": "finish", "verify": "verify", "stop": "finish"},
-    "ask":        {"develop": "develop", "walk": "walk", "pick": "pick", "market": "market",
-                   "stop": "finish"},
+    "ask":        {"develop": "develop", "deploy": "deploy", "walk": "walk", "pick": "pick",
+                   "market": "market",                    "stop": "finish"},
     "finish":     {"shipped": "assets", "again": "data", "other": "production"},
     "assets":     {"due": "publish", "not_due": "production"},
     "publish":    {"ok": "production"},
@@ -91,7 +93,7 @@ GROUPS: dict[str, list[str]] = {
                 "audit", "data", "think", "judge", "save"],
     "picker":  ["pick", "checkup", "rules", "ask"],
     "build":   ["worktree", "look", "design", "acceptance", "develop", "gates", "review",
-                "obeys", "ask"],
+                "obeys", "live", "deploy", "ask"],
     "prove":   ["moved", "rebase", "walk", "verify", "ask"],
     "deliver": ["release", "finish"],
     "store":   ["assets", "publish"],
@@ -120,6 +122,7 @@ class RunState(TypedDict, total=False):
     spec: str
     worktree: str
     base: str
+    server: dict  # the app's server as this task sees it (team/server.py)
     owed: list[str]
     supervised: bool
     refreshed: bool
@@ -241,13 +244,13 @@ class Ops:
         return text
 
     def session(self, backend: str, cwd: Path, job: str, prompt: str, result: Path,
-                minutes: int, spec: str = "", resume: str = "") -> str:
+                minutes: int, spec: str = "", resume: str = "", srv: dict | None = None) -> str:
         """An AI session with a shell, the files and the tools its job needs (`tools.JOBS`).
         What it says at its end is in `result`. Returns its id, to continue it later."""
         done = result.with_suffix(".done")
         for old in (result, done):
             old.unlink(missing_ok=True)
-        given = tools.config(self.dir, job, project=self.project, tree=cwd, spec=spec,
+        given = tools.config(self.dir, job, project=self.project, tree=cwd, spec=spec, server=json.dumps(srv or {}),
                              result=result, done=done)
         _, report = agents.code_session(
             backend, cwd, f"dev-team graph {self.project.name} {job}", prompt, done,
@@ -393,9 +396,31 @@ class Ops:
         return rivals.due(self.project), ("never researched" if age is None else
                                           f"{age:.0f} days old, limit {limit}")
 
-    def fingerprint(self, tree: Path) -> str:
+    def fingerprint(self, s: RunState, tree: Path) -> str:
         from .verify import tree_fingerprint
-        return tree_fingerprint(tree)
+        srv = s.get("server")
+        return tree_fingerprint(tree) + (tree_fingerprint(Path(srv["tree"])) if srv else "")
+
+    def server_change(self, srv: dict | None) -> list[str]:
+        return server.files(srv or {})
+
+    def migrations(self, srv: dict) -> tuple[list[str], str]:
+        return server.migrations(srv)
+
+    def land(self, srv: dict, title: str) -> str:
+        """Put the server change on its main. Returns why it could not, or ""."""
+        sha, moved = server.land(srv, title)
+        if not sha:
+            return (f"The server's main changed in the same place. In {srv['tree']} run `git rebase "
+                    "origin/main`, settle the conflicts and finish the rebase.")
+        why = server.check(self.project, srv) if moved else ""
+        if not why:
+            server.push(srv)
+        return why
+
+    def close_server(self, srv: dict | None) -> str:
+        """The branch that holds unfinished server work, or ""."""
+        return self.call("server tree", server.close, srv or {})
 
     def law(self) -> list[dict]:
         from . import law
@@ -468,6 +493,7 @@ class Ops:
                 raise ToolDown(f"cannot restore {branch}: {(r.stdout + r.stderr)[-200:]}")
             worktrees.copy_machine_local_inputs(self.project, tree, self.say)
         git(["branch", "-f", "dt-base", s["base"]], cwd=self.project, timeout=60)
+        server.restore(s.get("server") or {})
         return tree
 
     def park(self, s: dict) -> str:
@@ -476,6 +502,8 @@ class Ops:
         tree = Path(s.get("worktree") or "/nonexistent")
         if not tree.is_dir():
             return ""
+        if left := self.close_server(s.get("server")):
+            self.say(f"the server's part is on {left}")
         branch = f"dt/{s['task_id']}"
         res = worktrees.park(self.project, tree, branch, self.say)
         return branch if res["ok"] else f"NOT SAVED: {res['why']}"
@@ -848,15 +876,10 @@ class Steps:
             return {"go": "stop", "outcome": "no_work",
                     "note": f"task also needs {', '.join(other)}; the graph walks phones only "
                             "for now, use the normal run"}
-        rc, stdout, out = self.ops.cli("worktree-start", self.ops.project.name,
-                                       "--task-id", s["task_id"])
-        found = dict(line.split("=", 1) for line in stdout.splitlines()
-                     if line.startswith("WORKTREE_"))
-        if rc or "WORKTREE_PATH" not in found:
-            return {"go": "stop", "outcome": "failed", "note": "worktree: " + out[-300:]}
-        return {"go": "ok", "worktree": found["WORKTREE_PATH"],
-                "base": found["WORKTREE_BASE"], "note": found["WORKTREE_PATH"],
-                "owed": self.ops.owed(Path(found["WORKTREE_PATH"]))}
+        made = self.ops.do("worktree", s["task_id"], s["spec"])
+        return {"go": "ok", "worktree": made["tree"], "base": made["base"], "server": made["server"],
+                "note": made["tree"] + (" and its server" if made["server"] else ""),
+                "owed": self.ops.owed(Path(made["tree"]))}
 
     def look(self, s: RunState) -> dict:
         d = self.ops.design(s["spec"], self.ops.ensure_tree(s))
@@ -914,18 +937,18 @@ class Steps:
         # An answer goes back into the conversation that asked. A fix round starts a new one:
         # by then the old one is long, and all of it would be read again at every step.
         last, asked = s.get("session") or {}, (s.get("trail") or [{}])[-1].get("step") == "ask"
-        before = self.ops.fingerprint(tree)
+        before = self.ops.fingerprint(s, tree)
         down = set(s.get("down") or [])
         order = [s["coder"], *(b for b in agents.BACKENDS if b not in down)]
         for coder in dict.fromkeys(order):
             for resume in dict.fromkeys([last.get("id") if asked and last.get("ai") == coder else "", ""]):
                 session = self.ops.session(
                     coder, tree, "develop", continue_prompt(s) if resume else develop_prompt(s, tree),
-                    result, int(self.cfg.get("coder_timeout_s") or 4800) // 60, s["spec"], resume or "")
+                    result, int(self.cfg.get("coder_timeout_s") or 4800) // 60, s["spec"], resume or "", s.get("server"))
                 said = load_json(result, {}) or {}
-                if said or self.ops.fingerprint(tree) != before:
+                if said or self.ops.fingerprint(s, tree) != before:
                     break
-            if said or self.ops.fingerprint(tree) != before:
+            if said or self.ops.fingerprint(s, tree) != before:
                 break
             down.add(coder)
             self.ops.say(f"  {coder} wrote nothing and left no result; trying another")
@@ -953,7 +976,7 @@ class Steps:
                     "question": f"The coder says the acceptance test is wrong: {text}",
                     "back": "develop"}}
             return {**base, "go": "dispute", "tries": tries, "dispute": text}
-        if self.ops.fingerprint(tree) == before and not s.get("feedback"):
+        if self.ops.fingerprint(s, tree) == before and not s.get("feedback"):
             return {**base, "go": "stop", "outcome": "failed", "note": "the coder changed nothing"}
         put_back = self._freeze(s, tree) + [
             f"unit test {Path(t).name}" for t in self._undo_tests(s, tree)]
@@ -963,18 +986,21 @@ class Steps:
 
     def gates(self, s: RunState) -> dict:
         tree = self.ops.ensure_tree(s)
-        rc, _, out = self.ops.cli("verify", self.ops.project.name, "--worktree", str(tree),
-                                  "--task-spec", s["spec"], "--skip-walks")
-        if rc == 0:
+        refused = self.ops.do("gates", str(tree), s["base"], s["spec"], False, s.get("server") or {}, limit=5400)
+        if not refused:
             return {"go": "ok", "note": "all gates before the device pass"}
-        return self._fix(s, "gates", [_tail(out, "GATES WITHOUT WALKS")])
+        return self._fix(s, "gates", ["\n".join(refused)[:4000]])
 
     def review(self, s: RunState) -> dict:
         tree = self.ops.ensure_tree(s)
         diff, cut = review_mod.collect_diff(tree, s["base"])
+        both = self.ops.server_change(s.get("server"))
+        if both:
+            more, cut_too = review_mod.collect_diff(Path(s["server"]["tree"]), server.base(s["server"]))
+            diff, cut = f"{diff}\n\n=== THE SERVER (its own repository) ===\n{more}", cut or cut_too
         verdict, who = self._judge(s, review_mod.review_prompt(
             self._task(s), self.ops.law(), s["acceptance"]["checks"], diff, cut,
-            s.get("findings") or [], s.get("owed") or []),
+            s.get("findings") or [], s.get("owed") or [], bool(both)),
             lambda text: review_mod.parse_verdict(text, self.ops.law()))
         verdict["cut"] = cut
         n = sum(1 for t in s.get("trail") or [] if t["step"] == "review") + 1
@@ -992,6 +1018,35 @@ class Steps:
                             + " ".join(lines)[:600], "back": "develop"}}
         return {**base, "note": note, **self._fix(
             s, "review", ["An independent reviewer found:\n" + "\n".join(lines)])}
+
+    def live(self, s: RunState) -> dict:
+        """The phone is walked against the real server, so a server change goes live first."""
+        srv = s.get("server") or {}
+        changed = self.ops.server_change(srv)
+        return {"go": "due" if changed or srv.get("pending") else "not_due",
+                "note": f"the server changed: {', '.join(changed[:4]) or 'its deploy is still owed'}"
+                if changed or srv.get("pending") else "the server did not change"}
+
+    def deploy(self, s: RunState) -> dict:
+        srv, title = dict(s["server"]), picker.title(self._task(s))
+        sql, mark = self.ops.migrations(srv)
+        if sql and srv.get("applied") != mark:
+            answer = ((s.get("decided") or [""])[-1] if (s.get("trail") or [{}])[-1].get("step") == "ask" else "")
+            if not answer:
+                return {"go": "ask", "note": "the database changes first", "ask": {
+                    "question": "Apply these database files in this order, in the database's own SQL editor, and "
+                                "read the result back: " + ", ".join(f"{srv['tree']}/{f}" for f in sql)
+                                + ". Answer `applied`, or what went wrong.", "back": "deploy"}}
+            if not answer.lower().startswith("applied"):
+                return self._fix(s, "deploy", [f"The database change could not be applied: {answer}"])
+            srv["applied"] = mark
+        if why := self.ops.land(srv, title):
+            return {**self._fix(s, "deploy", [why]), "server": srv}
+        srv["pending"] = True
+        got = self.ops.do("deploy", srv, title, limit=3000)
+        if got.get("failed"):
+            return {**self._fix(s, "deploy", [got["failed"]]), "server": srv}
+        return {"go": "ok", "server": {**srv, "pending": False}, "feedback": [], "note": got["live"]}
 
     def moved(self, s: RunState) -> dict:
         new = self.ops.moved(s["base"], self.ops.ensure_tree(s))
@@ -1036,11 +1091,10 @@ class Steps:
 
     def verify(self, s: RunState) -> dict:
         tree = self.ops.ensure_tree(s)
-        rc, _, out = self.ops.cli("verify", self.ops.project.name, "--worktree", str(tree),
-                                  "--task-spec", s["spec"])
-        if rc == 0:
-            return {"go": "ok", "note": "VERIFY: PASS"}
-        return self._fix(s, "verify", [_tail(out, "VERIFY: FAIL")])
+        refused = self.ops.do("gates", str(tree), s["base"], s["spec"], True, limit=5400)
+        if not refused:
+            return {"go": "ok", "note": "the full check passes"}
+        return self._fix(s, "verify", ["\n".join(refused)[:4000]])
 
     def release(self, s: RunState) -> dict:
         tree = self.ops.ensure_tree(s)
@@ -1102,6 +1156,7 @@ class Steps:
 
     def finish(self, s: RunState) -> dict:
         outcome = s.get("outcome") or "failed"
+        kept = self.ops.close_server(s.get("server"))  # before `record` removes the app's tree
         if s.get("worktree") and outcome in ("shipped", "failed", "blocked"):
             argv = ["record", self.ops.project.name, "--result", outcome,
                     "--task-spec", s["spec"], "--note", (
@@ -1128,8 +1183,9 @@ class Steps:
                     "tries": {"again": loops + 1}, "outcome": "", "undelivered": False,
                     "worktree": "", "spec": "", "task_id": "", "version": "", "commit": "",
                     "acceptance": {}, "verdict": {}, "findings": [], "feedback": [],
-                    "noticed": [], "candidate": {}, "dispute": ""}
-        return {"go": "shipped" if outcome == "shipped" else "other", "outcome": outcome,
+                    "noticed": [], "candidate": {}, "dispute": "", "server": {}}
+        return {"go": "shipped" if outcome == "shipped" else "other", "outcome": outcome, "server": {},
+                "left": [f"unfinished server work is on {kept}"] if kept else [],
                 "note": s.get("note") or ""}
 
     # -- after the build: each question has a recorded rule, and code asks it.
@@ -1344,6 +1400,12 @@ def develop_prompt(s: RunState, tree: Path) -> str:
     if serves:
         fix += (f"\nTHIS TASK SERVES PRODUCT RULE(S) {serves}. Read them in full with the tool `rules` "
                 "first. Every other rule must stay true too; a reviewer judges each one by name.\n")
+    if srv := s.get("server"):
+        fix += (f"\nTHE APP'S SERVER is another repository: your copy is {srv['tree']} (read its AGENTS.md). "
+                "Change it only if this task needs it, and leave that change uncommitted there too; never "
+                "deploy and never touch the database. It goes live before the app does, for the app versions "
+                "people already have: add, and keep every route, field and column they use. A database "
+                "change is a new file in its migrations folder that is safe to apply before the new code.\n")
     return f"""You are the developer for one task. Work only inside {tree}.
 Read {TEAM_ROOT}/skills/dev-team/references/develop.md and the task spec {s['spec']}, then implement it.
 The tree may hold unfinished work from an interrupted session: check `git status` and continue it.

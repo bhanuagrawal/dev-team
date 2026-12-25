@@ -310,3 +310,54 @@ def run_revamp(project: Path,
     if log:
         log(f"✓ Revamp preparation complete for {project.name}")
     return res
+
+
+# ------------------------------------------------------- a rebuild asked for in words --
+
+def _intent(*texts: str) -> bool:
+    """True only when the words ASK for a rebuild, not when they mention one.
+
+    2026-11-08: a P0 bugfix spec whose reason read "since the revamp deleted the
+    screen-time code" matched the substring "revamp", so `worktree-start` wiped
+    and archived the whole worktree it had just cut. A reference to a past or
+    future revamp is narration; only an explicit rebuild phrase is a request.
+    """
+    blob = " ".join(t for t in texts if t).lower()
+    blob = re.sub(r"\b(?:pre|post|non|anti)[- ]revamp\w*", " ", blob)
+    blob = re.sub(r"\b(?:before|after|since|previous|last|old|current)\s+(?:the\s+)?revamp\b", " ", blob)
+    return any(p in blob for p in _REVAMP_PHRASES)
+
+
+# Phrases a request to rebuild actually uses. Deliberately narrow: a bare
+# "revamp"/"rebuild" anywhere in prose is exactly the false positive above.
+_REVAMP_PHRASES = (
+    "rebuild from scratch", "rebuild from the ground up", "ground-up rebuild",
+    "rebuild the app", "rebuild the ui", "rebuild the codebase", "rebuild this app",
+    "revamp the app", "revamp the ui", "revamp this app", "full revamp", "ui revamp",
+    "design revamp", "ground-up revamp", "complete redesign", "redesign from scratch",
+    "delete the codebase", "delete codebase", "delete the ui", "delete ui",
+    "purge the codebase", "purge codebase", "wipe the codebase", "start from scratch",
+    "scrap the existing design", "scrap the design",
+)
+
+DELETE_WORDS = ("delete the codebase", "delete codebase", "from scratch", "entire codebase",
+                "full codebase", "all code", "delete ui", "delete the ui",
+                "recreate the ui", "recreate ui", "ui layer")
+
+
+def purge_when_asked(project: Path, tree: Path, task: dict, log) -> int:
+    """Empty the old code out of a task's tree, only when the owner's own words ask for the
+    code to be deleted. A look-only redesign called "revamp" once lost its build files here."""
+    words = str(task.get("owner_request") or "").lower()
+    kind = str(task.get("kind") or task.get("type") or "").lower()
+    named = any(k in str(task.get("id") or "").lower() for k in ("revamp", "rebuild", "ground-up"))
+    if kind == "bugfix" or not any(k in words for k in DELETE_WORDS) or not (
+            named or kind == "revamp" or _intent(str(task.get("label") or "").lower(), words)):
+        return 0
+    everything = any(k in words for k in ("delete codebase", "delete the codebase", "entire codebase",
+                                          "full codebase", "all code"))
+    ui_only = not everything and any(k in words for k in ("ui layer", "delete ui", "delete the ui",
+                                                          "recreate the ui", "recreate ui"))
+    gone = purge_codebase(project, target_tree=tree, full_codebase=not ui_only, log=log)
+    log(f"rebuild asked for: {len(gone)} old files archived and removed from the task's tree")
+    return len(gone)

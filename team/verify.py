@@ -212,6 +212,17 @@ def ensure_wrapper_distribution(worktree: Path, log=None) -> str:
                 "letting the wrapper try with its own 10s timeout")
 
 
+def base_of(worktree: Path) -> str:
+    """The commit this tree was cut from. The branch is asked for by its full name: an old
+    TAG called dt-base once won over it and blamed the run for months of other work."""
+    for ref in ("refs/heads/dt-base", "dt-base^{commit}"):
+        r = subprocess.run(["git", "rev-parse", "--verify", "--quiet", ref], cwd=worktree,
+                           capture_output=True, text=True)
+        if r.stdout.strip():
+            return r.stdout.strip()
+    return ""
+
+
 def changed_files(worktree: Path, base: str) -> list[str]:
     """Every file this worktree changed against [base] — committed, staged, unstaged or new.
 

@@ -98,10 +98,10 @@ it. A step already finished is not done twice.
 | preflight | code asks every AI for one word | a dead one is skipped; all dead = nothing starts |
 | data, think, judge, save | `team/planner.py`; one planner call, one correction | the previous queue stands |
 | pick | `team/picker.py`: the first task that can be built, plus the ones the plan joined to it | the run stops and says why |
-| worktree | the existing verb | the run stops and says why |
+| worktree | `work.worktree`: a fresh tree of main, and one of the app's server when the profile names it | the run stops and says why |
 | acceptance | the reviewer's AI, from the task and the law, **before any code** | one correction, then another AI |
 | develop | the coding AI, a full session in the worktree | another AI takes over if it did nothing |
-| gates | `verify --skip-walks` | back to develop |
+| gates | `work.gates`: every gate but the walks, and the server's own check | back to develop |
 | review | a fresh session that sees the diff and never the author's reasoning | `fix` goes back, `block` asks the orchestrator |
 | walk | `ux-flow`, judged by the reviewer's AI where it can see pictures | back to develop; a broken phone stops the run |
 | verify, release, record | the existing verbs, unchanged | back to develop, or `failed` |
@@ -128,6 +128,7 @@ finding above low, a review by the coder's own vendor, or a change nobody saw on
 | pick: a person needed? | only supervised work is left | asks the orchestrator; unattended: no work |
 | look: design first? | a screen changes and its design is not answered | a design session, then the acceptance test |
 | rules: does the task name a product rule? | it names clauses `PRODUCT.md` has | build it; no: blocked, also for a task you name by hand |
+| live: did the server change? | its copy differs from its main, or a deploy is still owed | `deploy`: database files wait for a hand, then main, then live, then ask the live server; no: go on |
 | obeys: does the change keep every rule? | the reviewer judged each clause by name and none is broken | go on; no: back to the coder with the rule |
 | moved: did main change meanwhile? | main gained commits since the task began | rebase, then the walk |
 | release: repair the delivery? | pushed, the build went red, and it is not a bill | plan again, at most twice |
@@ -144,6 +145,12 @@ The reviewer marks a bugfix critical; code only listens when the build is a cand
 
 - The order is the `EDGES` table in `team/graph.py`. The limits are `max_tries` in
   `config/graph.json`: two fixes per kind of failure, four in all.
+- **The server** (`team/server.py`) is a second tree at `<worktree>/.server`, on the same branch
+  name in its own repository. It goes live before the phone is walked, because the walk uses the
+  real one, so a change may only add: installed versions keep calling it. The profile's `backend`
+  names `repo`, `deploy`, `check` and `cloud_project`. A deploy runs from a clean copy of the
+  server's main (`.pipeline/server-main`), never from the owner's checkout. Its `check` refuses
+  only failures main does not have. Unfinished work stays pushed on `dt/<task>` there.
 - A joined task is carried whole (`closes` on the spec): its problem, rules, clients, libraries and
   `done_when` reach the exam, the coder and the reviewer, and the exam must show each one on
   screen. One without a rule, not buildable now, or for other clients is left in the queue.

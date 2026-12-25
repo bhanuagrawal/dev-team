@@ -956,121 +956,26 @@ def cmd_worktree_prune(args: argparse.Namespace) -> None:
     print_page(project, "shows the queue", file=sys.stderr)
 
 
-def _revamp_intent(*texts: str) -> bool:
-    """True only when the words ASK for a rebuild, not when they mention one.
-
-    2026-11-08: a P0 bugfix spec whose reason read "since the revamp deleted the
-    screen-time code" matched the substring "revamp", so `worktree-start` wiped
-    and archived the whole worktree it had just cut. A reference to a past or
-    future revamp is narration; only an explicit rebuild phrase is a request.
-    """
-    blob = " ".join(t for t in texts if t).lower()
-    blob = re.sub(r"\b(?:pre|post|non|anti)[- ]revamp\w*", " ", blob)
-    blob = re.sub(r"\b(?:before|after|since|previous|last|old|current)\s+(?:the\s+)?revamp\b", " ", blob)
-    return any(p in blob for p in _REVAMP_PHRASES)
-
-
-# Phrases a request to rebuild actually uses. Deliberately narrow: a bare
-# "revamp"/"rebuild" anywhere in prose is exactly the false positive above.
-_REVAMP_PHRASES = (
-    "rebuild from scratch", "rebuild from the ground up", "ground-up rebuild",
-    "rebuild the app", "rebuild the ui", "rebuild the codebase", "rebuild this app",
-    "revamp the app", "revamp the ui", "revamp this app", "full revamp", "ui revamp",
-    "design revamp", "ground-up revamp", "complete redesign", "redesign from scratch",
-    "delete the codebase", "delete codebase", "delete the ui", "delete ui",
-    "purge the codebase", "purge codebase", "wipe the codebase", "start from scratch",
-    "scrap the existing design", "scrap the design",
-)
-
-
 def cmd_worktree_start(args: argparse.Namespace) -> None:
+    """The graph's worktree step, by hand. Prints what a session needs to start."""
+    from team import work
     project = resolve_project(args.project)
     if not args.task_id:
         raise SystemExit("--task-id required")
-    from team.worktrees import prepare
-    log = RunLog(project, "worktree-" + args.task_id)
-    prepared = prepare(project, args.task_id, log)
-    if not prepared:
-        raise SystemExit("worktree prep failed (see log)")
-    wt, base = prepared
-
-    # CODE-ENFORCED PURGE FOR REVAMP / REBUILD TASKS
-    is_revamp = any(k in args.task_id.lower() for k in ("revamp", "rebuild", "ground-up"))
-    req_text = ""
-    try:
-        spec = task_spec_path(project, args.task_id)
-        if spec and spec.is_file():
-            task_data = json.loads(spec.read_text())
-            kind = str(task_data.get("kind") or task_data.get("type") or "").lower()
-            label = str(task_data.get("label", "")).lower()
-            req_text = str(task_data.get("owner_request", "") or "")
-            # A bugfix is never a rebuild, whatever its prose mentions.
-            is_revamp = kind != "bugfix" and (
-                is_revamp
-                or kind == "revamp"
-                or _revamp_intent(label, req_text)
-            )
-    except (Exception, SystemExit):
-        # This lookup is a probe for the revamp purge, never a gate: a spec
-        # this command cannot find must not kill a worktree it just prepared.
-        pass
-
-    # A restyle called "revamp" is not a licence to wipe the tree: the purge ran on
-    # a look-only redesign (2026-12-17) and deleted build-logic and the test suites.
-    # Purge only when the owner's own words ask for the code to be deleted/rebuilt.
-    _purge_words = ("delete the codebase", "delete codebase", "from scratch", "entire codebase",
-                    "full codebase", "all code", "delete ui", "delete the ui",
-                    "recreate the ui", "recreate ui", "ui layer")
-    if is_revamp and not any(k in req_text.lower() for k in _purge_words):
-        is_revamp = False
-    if is_revamp:
-        from team import revamp
-        is_ui_only = (
-            any(k in req_text for k in ("ui layer", "delete ui", "delete the ui", "recreate the ui", "recreate ui"))
-            and not any(k in req_text for k in ("delete codebase", "delete the codebase", "entire codebase", "full codebase", "all code"))
-        )
-        purged = revamp.purge_codebase(project, target_tree=wt, full_codebase=not is_ui_only, log=log)
-        if purged:
-            scope_str = "legacy UI source/test" if is_ui_only else "legacy source/test"
-            log(f"revamp auto-purge: wiped and archived {len(purged)} {scope_str} files from worktree")
-            print(f"REVAMP AUTO-PURGE: {len(purged)} {scope_str} files archived to .pipeline/archived_codebase and purged from worktree.")
-
-    print(f"WORKTREE_PATH={wt}")
-    print(f"WORKTREE_BRANCH=dt/{args.task_id}")
-    print(f"WORKTREE_BASE={base}")
-    # The instruction layer: one skill file and the task spec. No prompt, no
-    # template, no second copy of rules a gate already enforces.
-    skill = TEAM_ROOT / "skills" / "dev-team" / "references" / "develop.md"
-    try:
-        spec = task_spec_path(project, args.task_id)
-    except SystemExit:
-        spec = None
-    print(f"DEVELOP_SKILL={skill}")
-    design_blocked = False
-    if spec:
-        print(f"TASK_SPEC={spec}")
-        # The design answer is a gate; say so BEFORE the developer starts, not at
-        # verify time. A spec with no context block (an older spec) simply skips.
-        try:
-            data = json.loads(spec.read_text())
-            design = ((data.get("context") or {}).get("design") or {})
-            if design:
-                print("DESIGN=" + str(design.get("state") or "unknown")
-                      + (f" decision={design.get('decision')}" if design.get("decision") else "")
-                      + (f" screen={design.get('screens_dir')}" if design.get("screens_dir") else ""))
-                if design.get("blocked"):
-                    design_blocked = True
-                    print(f"DESIGN_BLOCKED={design.get('instruction')}")
-                    print(f"DESIGN_COMMAND={design.get('command')}")
-        except Exception as exc:
-            print(f"DESIGN=unreadable ({exc})")
-    if design_blocked:
-        print("NEXT=run DESIGN_COMMAND first, record the answer with --record and "
-              f"export the screen — THEN read {skill.name} and implement inside "
-              "WORKTREE_PATH")
+    spec = task_spec_path(project, args.task_id)
+    made = work.worktree(project, args.task_id, str(spec))
+    print(f"WORKTREE_PATH={made['tree']}\nWORKTREE_BRANCH=dt/{args.task_id}\nWORKTREE_BASE={made['base']}")
+    if made["server"]:
+        print(f"SERVER_TREE={made['server']['tree']}")
+    print(f"DEVELOP_SKILL={TEAM_ROOT / 'skills/dev-team/references/develop.md'}\nTASK_SPEC={spec}")
+    design = (json.loads(spec.read_text()).get("context") or {}).get("design") or {}
+    if design:
+        print(f"DESIGN={design.get('state') or 'unknown'}")
+    if design.get("blocked"):
+        print(f"DESIGN_BLOCKED={design.get('instruction')}\nDESIGN_COMMAND={design.get('command')}\n"
+              "NEXT=answer the design first (DESIGN_COMMAND, then --record), then read develop.md")
     else:
-        print(f"NEXT=read {skill.name} and the task spec, then implement inside "
-              f"WORKTREE_PATH — leave the work uncommitted; devteam verify decides")
+        print("NEXT=read develop.md and the task spec, implement inside WORKTREE_PATH, commit nothing")
 
 
 def cmd_graph(args: argparse.Namespace) -> int:
@@ -1339,64 +1244,21 @@ def cmd_reconcile(args: argparse.Namespace) -> int:
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
+    from team import verify as gates, work
     project = resolve_project(args.project)
-    profile = profile_of(project)
-    from team import verify as gates
-    log = RunLog(project, "verify-" + today())
-    tree = Path(args.worktree).resolve() if args.worktree else project
-    if args.worktree:
-        # The base the worktree was cut from, resolved UNAMBIGUOUSLY: `rev-parse
-        # dt-base` resolves a TAG called dt-base in preference to the branch of the
-        # same name, and a stale tag from an old run then diffs the worktree against
-        # a months-old commit — so a frozen file nobody touched (app/build.gradle)
-        # shows up as a violation and the run dies on a phantom. Ask for the branch
-        # first; only fall back to the loose name when no such branch exists.
-        base = ""
-        for ref in ("refs/heads/dt-base", "dt-base^{commit}"):
-            base = subprocess.run(["git", "rev-parse", "--verify", "--quiet", ref],
-                                  cwd=tree, capture_output=True, text=True).stdout.strip()
-            if base:
-                break
+    spec = task_spec_path(project, args.task_spec) if args.task_spec else None
+    if not args.worktree or not spec or args.skip_gradle:  # a look at a checkout: nothing is recorded
+        tree = Path(args.worktree).resolve() if args.worktree else project
+        base = gates.base_of(tree) if args.worktree else "HEAD"
+        _, refused = gates.verify_all(project, tree, base, RunLog(project, "verify-" + today()),
+                                      gradle=not args.skip_gradle, walks=not args.skip_walks,
+                                      spec=json.loads(spec.read_text()) if spec else None)
     else:
-        base = "HEAD"
-    spec = None
-    if getattr(args, "task_spec", None):
-        sp = Path(args.task_spec)
-        if not sp.is_absolute():
-            sp = project / args.task_spec
-        if sp.exists():
-            import json as _json
-            spec = _json.loads(sp.read_text())
-    ok, failures = gates.verify_all(project, tree, base, log,
-                                    gradle=not args.skip_gradle, spec=spec,
-                                    walks=not getattr(args, "skip_walks", False))
-    if getattr(args, "skip_walks", False):
-        # A partial answer is never recorded: `release` must not read it as a PASS.
-        print("GATES WITHOUT WALKS: " + ("PASS" if ok else "FAIL"))
-        for f in failures:
-            print(f)
-        return 0 if ok else 1
-    # The verdict is worth what it was measured on: record the tree it judged so
-    # `release` can never read it against a tree that changed afterwards.
-    try:
-        _st = state_of(project)
-        _st["last_verify"] = {"worktree": str(tree), "ok": bool(ok),
-                              "fingerprint": gates.tree_fingerprint(tree),
-                              "base": base, "at": now_iso(),
-                              "gate": "verify-" + today(),
-                              "failures": [str(f)[:300] for f in (failures or [])][:6]}
-        save_state(project, _st)
-    except Exception as e:  # never fail a gate run over its own bookkeeping
-        log(f"verify: could not record the verdict ({e})")
-    # Run-end emulator teardown: warn-only by owner decision (never flips the
-    # gate). A skill asks an agent to stop its emulator; this is what holds when
-    # it forgets — orphans are stopped and named in the run log. leak_check
-    # emits through `log`, so there is no second print here.
-    emulator.leak_check(project, log)
-    print("VERIFY: PASS" if ok else "VERIFY: FAIL")
-    for f in failures:
-        print(f)
-    return 0 if ok else 1
+        tree = Path(args.worktree).resolve()
+        refused = work.gates(project, str(tree), gates.base_of(tree), str(spec), not args.skip_walks)
+    print(("GATES WITHOUT WALKS: " if args.skip_walks else "VERIFY: ") + ("FAIL" if refused else "PASS"))
+    print("\n".join(map(str, refused)))
+    return 1 if refused else 0
 
 
 def cmd_emulators(args: argparse.Namespace) -> int:
