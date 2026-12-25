@@ -69,9 +69,11 @@ def every_days(project_name: str) -> int:
 def runner(project_name: str) -> str:
     """What the nightly starts for this app: "graph" (`devteam graph --unattended`, the whole
     night in one command) or "session" (one AI session that follows the written procedure)."""
-    cfg = load_json(SCHEDULE_CONFIG, {}) or {}
-    own = ((cfg.get("projects") or {}).get(project_name) or {}).get("runner")
-    return "graph" if (own or cfg.get("runner")) == "graph" else "session"
+    from .core import profile_of, resolve_project
+    try:
+        return "graph" if profile_of(resolve_project(project_name)).get("runner") == "graph" else "session"
+    except SystemExit:
+        return "session"
 
 
 def last_run(project_name: str) -> date | None:

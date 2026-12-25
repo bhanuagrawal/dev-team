@@ -6,7 +6,6 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from team import scheduler
 
@@ -57,10 +56,11 @@ class Nightly(unittest.TestCase):
 
     def test_the_switch_is_a_setting_per_app(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "schedule.json"
-            path.write_text(json.dumps({"projects": {"A": {"runner": "graph"}, "B": {"every_days": 1}}}))
-            with mock.patch.object(scheduler, "SCHEDULE_CONFIG", path):
-                self.assertEqual([scheduler.runner(x) for x in "ABC"], ["graph", "session", "session"])
+            for name, profile in (("A", {"runner": "graph"}), ("B", {})):
+                (Path(tmp) / name / ".pipeline").mkdir(parents=True)
+                (Path(tmp) / name / ".git").mkdir()
+                (Path(tmp) / name / ".pipeline/profile.json").write_text(json.dumps(profile))
+            self.assertEqual([scheduler.runner(f"{tmp}/{x}") for x in "ABC"], ["graph", "session", "session"])
 
 
 if __name__ == "__main__":

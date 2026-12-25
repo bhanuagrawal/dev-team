@@ -2031,8 +2031,8 @@
    "id": "night",
    "in": "begin",
    "what": "The nights of the other apps do not use the graph yet",
-   "proof": "ZenListKMP's night is `devteam graph <app> --unattended`. The others still start one AI session that follows a long written page; coder and reviewer are the same AI there.",
-   "build": "After a few good ZenList nights give each app `\"runner\": \"graph\"` in config/schedule.json, then delete the session half of scripts/nightly.sh."
+   "proof": "One app's night is `devteam graph <app> --unattended`. The others still start one AI session that follows a long written page; coder and reviewer are the same AI there.",
+   "build": "After a few good nights give each app `\"runner\": \"graph\"` in its .pipeline/profile.json, then delete the session half of scripts/nightly.sh."
   },
   {
    "id": "commands",

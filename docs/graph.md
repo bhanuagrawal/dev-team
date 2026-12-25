@@ -3,7 +3,7 @@
 Loaded by: `devteam graph` · `devteam tools`.
 On trial since 2026-12-24 (owner: *"the reviewers and the coding agent should be
 different because they are biased"*, *"Start with the graph"*). An app's nightly uses it when
-`config/schedule.json` says `"runner": "graph"` for that app; the others still follow
+its `.pipeline/profile.json` says `"runner": "graph"`; the others still follow
 `docs/loop.md`.
 
 ```bash
@@ -75,7 +75,7 @@ app with `"runner": "graph"`. The run asks whether today is the app's day, and o
 only the production question, the alarm and the mail are left of it. A run that stopped half way
 goes on the next night, whatever the day. After `night_minutes` (`config/graph.json`) no long
 step is started, so the next app gets its turn; a release already begun is followed to its end.
-To go back to the old night, delete that app's `runner`.
+To go back to the old night, delete `runner` from that profile.
 
 With `--unattended` nobody drives. An AI that is not the coder then stands in for questions
 about the work, twice a run at most; what needs the owner ends the run as blocked.
