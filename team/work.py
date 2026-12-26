@@ -371,6 +371,51 @@ def not_asked_lately(project: Path, titles: list[str], days: int = 7) -> list[st
     return due
 
 
+# -- looking back (team/learn.py)
+
+def noticed(project: Path, words: str) -> str:
+    """A fault of the app nobody had written down: it joins the last run's note, which the planner reads."""
+    from .graph import NOTICED
+    state = state_of(project)
+    if not state.get("runs"):
+        return "no run to write it on"
+    last = state["runs"][-1]
+    last["note"] = f"{last.get('note') or ''} | {NOTICED} {words[:300]}"
+    save_state(project, state)
+    return "noted for the planner"
+
+
+def team_copy(project: Path, folder: str, run_id: str) -> list[str]:
+    from . import learn
+    tree, base = learn.copy(Path(folder), run_id)
+    return [str(tree), base]
+
+
+def team_diff(project: Path, tree: str, base: str) -> str:
+    from . import learn
+    return learn.diff(Path(tree), base)
+
+
+def team_loosened(project: Path, tree: str, base: str) -> str:
+    from . import learn
+    return learn.loosened(Path(tree), base)
+
+
+def team_tests(project: Path, tree: str) -> list[str]:
+    from . import learn
+    return learn.run_tests(Path(tree))
+
+
+def team_merge(project: Path, tree: str, title: str, why: str) -> str:
+    from . import learn
+    return learn.merge(Path(tree), title, why)
+
+
+def team_leave(project: Path, tree: str, keep: bool) -> str:
+    from . import learn
+    return learn.leave(Path(tree), keep)
+
+
 def main() -> None:
     """`python -m team.work <job> <answer file>`, arguments as JSON on stdin (`Ops.do`)."""
     import sys

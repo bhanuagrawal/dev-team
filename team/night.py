@@ -55,6 +55,9 @@ def follow(project: Path, ask: list[str] | tuple = (), by_night: bool = True, wa
         now = time.time()
         began = at.get("began") or 0
         began = float(os.environ.get(BEGAN) or (began if now - began < ONE_NIGHT_S else now))
+        if not cmd:  # what earlier runs changed in the team goes live here, between two runs
+            from . import learn, report
+            print(learn.refresh(report.projects()) or "team: up to date")
         cmd = cmd or [sys.executable, str(TEAM_ROOT / "cli.py"), "graph", str(project),
                       *(["--night"] if by_night else []), *ask]
         seen = watch.here(project)

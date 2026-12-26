@@ -284,6 +284,21 @@
    ]
   },
   {
+   "id": "learn",
+   "title": "Reflect",
+   "kind": "graph",
+   "why": "It asks how the run did, and a change to the team goes back and forth until its tests and another AI pass it.",
+   "steps": [
+    "facts",
+    "reflect",
+    "improve",
+    "proof",
+    "second",
+    "merge"
+   ],
+   "today": "its own graph; a smooth run passes straight through"
+  },
+  {
    "id": "close",
    "title": "Close",
    "kind": "chain",
@@ -1884,6 +1899,144 @@
    ],
    "goes": {
     "ok": "always goes on"
+   },
+   "verbs": []
+  },
+  "facts": {
+   "does": "Did this run go smoothly?",
+   "parts": [
+    {
+     "who": "code",
+     "what": "count retries, failed walks, questions and time from the run's own trail"
+    }
+   ],
+   "reads": [
+    "run"
+   ],
+   "writes": [
+    "run"
+   ],
+   "goes": {
+    "due": "something went badly",
+    "not_due": "smooth, or nothing was built"
+   },
+   "verbs": []
+  },
+  "reflect": {
+   "does": "Asks the orchestrator what went wrong and what should change.",
+   "parts": [
+    {
+     "who": "orchestrator",
+     "what": "read the log, ask you if you are there, answer: nothing, team, app or owner"
+    },
+    {
+     "who": "code",
+     "what": "app: note it for the planner; owner: mail you the question"
+    }
+   ],
+   "reads": [
+    "run"
+   ],
+   "writes": [
+    "run",
+    "plan",
+    "outside"
+   ],
+   "goes": {
+    "team": "the pipeline must change",
+    "again": "the answer had no usable form",
+    "ok": "nothing to change, or it was passed on"
+   },
+   "verbs": []
+  },
+  "improve": {
+   "does": "Changes the pipeline, in a copy of its repository.",
+   "parts": [
+    {
+     "who": "coder AI",
+     "what": "find the cause, the smallest change, one new test"
+    }
+   ],
+   "reads": [
+    "run",
+    "code"
+   ],
+   "writes": [
+    "code"
+   ],
+   "goes": {
+    "ok": "a change is there",
+    "stop": "nothing was changed"
+   },
+   "verbs": []
+  },
+  "proof": {
+   "does": "May this change go in, and does the team still work?",
+   "parts": [
+    {
+     "who": "code",
+     "what": "refuse a change to the locks, limits or existing tests: that needs your yes"
+    },
+    {
+     "who": "code",
+     "what": "run every test of the team"
+    }
+   ],
+   "reads": [
+    "code"
+   ],
+   "writes": [
+    "run"
+   ],
+   "goes": {
+    "ok": "all tests pass",
+    "fix": "a test fails: back, at most twice",
+    "stop": "it needs your yes, or still fails"
+   },
+   "verbs": []
+  },
+  "second": {
+   "does": "Somebody else reads the change.",
+   "parts": [
+    {
+     "who": "reviewer AI",
+     "what": "does it make the team check less? does it have a bug?"
+    }
+   ],
+   "reads": [
+    "code",
+    "run"
+   ],
+   "writes": [
+    "run"
+   ],
+   "goes": {
+    "ok": "ship it",
+    "fix": "a bug: back to the author",
+    "stop": "it would check less, or nobody independent answered"
+   },
+   "verbs": []
+  },
+  "merge": {
+   "does": "Puts it in, live from the next run.",
+   "parts": [
+    {
+     "who": "code",
+     "what": "on top of the newest main, tested again if main moved, pushed"
+    },
+    {
+     "who": "code",
+     "what": "before the next run starts, bring it in, unless another run is at work"
+    }
+   ],
+   "reads": [
+    "code"
+   ],
+   "writes": [
+    "code"
+   ],
+   "goes": {
+    "ok": "in, or kept on its branch with the reason"
    },
    "verbs": []
   },

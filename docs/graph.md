@@ -86,6 +86,14 @@ orchestrator. Its job:
 It never debugs an app instead of starting a run, skips, repeats or reorders a step, edits code beside a run, or calls `release` or
 `promote` itself. If a step is wrong, the step is fixed in `team/graph.py`.
 
+**Looking back** (`team/learn.py`, the component before the close). A run that failed, asked, needed
+two rounds of fixes or failed a walk asks you: how did it do, and should something change? Read
+its log, ask the owner when they are with you, and answer `nothing`, `team`, `app` or `owner`
+with the reason. For `team` the graph's coder changes this repository in a copy, every test runs,
+an AI of another vendor reviews it, and it is live from the next run (owner, 2026-12-26: *"let
+pipeline fixes go live by themselves"*). A change to a lock, a limit or an existing test, or
+one that checks less, is kept on its branch until the owner says yes. A smooth run asks nothing.
+
 **At night** `scripts/nightly.sh` opens an orchestrator session on the app's run day, or when a
 run stopped half way, in whichever tool is set (Claude, OpenCode, Antigravity). It drives
 `devteam graph <app> --night` (`team/night.py`): the run is a process of its own, and the command

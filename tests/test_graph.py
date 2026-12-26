@@ -128,6 +128,10 @@ class Runs(unittest.TestCase):
         self.rcs, self.health = {}, {"claude-sub": "", "agy-sub": ""}
         self.coder_does, self.pushed, self.parked = [], "", 0
         self.days, self.clock = 0, 0
+        self.look = "nothing: it is right as it is"  # what the orchestrator says about a rough run
+        self.does.update(noticed="noted", team_copy=[["/copy", "abc"]], team_diff="+ a line", team_loosened="",
+                         team_tests=[[]], team_merge="f00d", team_leave="team/learn-1")
+        self.answers["second"] = [{"verdict": "ship", "loosens": False, "why": "solves the cause"}]
         self.opens = (True, [])  # the phone, and no website
 
     def ops(self):
@@ -157,6 +161,7 @@ class Runs(unittest.TestCase):
                 kind = "review" if "You are reviewing" in prompt else \
                     "request" if "The owner of an app asked" in prompt else \
                     "decide" if "You run an app team" in prompt else \
+                    "second" if "You review a change an AI made to the pipeline" in prompt else \
                     "order" if "marketing lead" in prompt else "acceptance"
                 t.asked.append((kind, backend, prompt))
                 queue = t.answers[kind]
@@ -303,6 +308,9 @@ class Runs(unittest.TestCase):
     def go(self, **kw):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             rc = graph.run(self.project, ops_factory=self.ops(), **kw)
+            if rc == 3 and self.look and "HOW DID THIS RUN DO?" in out.getvalue():
+                rc = graph.run(self.project, ops_factory=self.ops(), answer=self.look,
+                               night=bool(kw.get("night")))
         self.out = out.getvalue()
         return rc
 
@@ -311,6 +319,76 @@ class Runs(unittest.TestCase):
 
     def recorded(self):
         return next((c[1] for c in self.calls if c[0] == "record"), None)
+
+    def rough(self, look: str, **kw) -> int:
+        """A run that failed a walk once, and what the orchestrator says about it."""
+        self.look = look
+        self.does["walk"] = [walked("passed"), walked("failed", "stuck"), walked("passed")]
+        return self.go(coder="claude-sub", **kw)
+
+    def test_a_smooth_run_is_not_asked_about(self):
+        self.look = ""
+        self.assertEqual(self.go(), 0)
+        self.assertNotIn("HOW DID THIS RUN DO?", self.out)
+
+    def test_the_team_changes_itself_and_somebody_else_reviews_it(self):
+        self.assertEqual(self.rough("team: the walk must read the decision"), 0)
+        self.assertIn("improve", self.chores)
+        self.assertEqual([v for v in self.verbs() if v.startswith("team_")],
+                         ["team_copy", "team_diff", "team_loosened", "team_tests", "team_diff", "team_merge", "team_leave"])
+        self.assertEqual([b for k, b, _ in self.asked if k == "second"], ["agy-sub"])
+        self.assertIn("Undo: git revert f00d", self.report_text())
+        self.assertLess(self.verbs().index("release"), self.verbs().index("team_copy"))
+
+    def report_text(self):
+        return next(c[1][2] for c in self.calls if c[0] == "report")
+
+    def test_what_would_check_less_waits_for_the_owner(self):
+        for how in ("lock", "reviewer"):
+            with self.subTest(how):
+                self.setUp()
+                if how == "lock":
+                    self.does["team_loosened"] = "it changes team/doors.py, which only the owner may change"
+                else:
+                    self.answers["second"] = [{"verdict": "ship", "loosens": True, "why": "skips a walk"}]
+                self.assertEqual(self.rough("team: stop walking the settings screen"), 0)
+                self.assertNotIn("team_merge", self.verbs())
+                self.assertIn("ask_owner", self.verbs())
+                self.assertIn("not let in", self.report_text())
+
+    def test_a_change_that_keeps_failing_is_dropped(self):
+        self.does["team_tests"] = [["tests.test_x: broke"]]
+        self.assertEqual(self.rough("team: make the walk faster somehow"), 0)
+        self.assertEqual(self.chores.count("improve"), 3)
+        self.assertNotIn("team_merge", self.verbs())
+        self.assertIn("still fails after 2 fixes", self.report_text())
+
+    def test_a_dead_tool_never_holds_up_the_report(self):
+        for name in ("team_copy", "team_tests", "team_merge", "team_diff"):
+            with self.subTest(name):
+                self.setUp()
+                self.does[name] = graph.StepFailed("git is broken")
+                self.assertEqual(self.rough("team: make the walk faster somehow"), 0)
+                self.assertIn("git is broken", self.report_text())
+
+    def test_the_other_answers(self):
+        self.assertEqual(self.rough("app: the update card covers the search box"), 0)
+        self.assertIn("noticed", self.verbs())
+        self.setUp()
+        self.assertEqual(self.rough("owner: may the walks use your own account?"), 0)
+        self.assertIn("ask_owner", self.verbs())
+        self.setUp()
+        self.assertEqual(self.rough("looks fine to me"), 3)
+        self.look = ""
+        self.assertIn("could not be used", self.out)
+        self.assertEqual(self.go(answer="still no form"), 3)
+        self.assertEqual(self.go(answer="and again"), 0)
+        self.assertNotIn("team_copy", self.verbs())
+
+    def test_at_night(self):
+        self.assertEqual(self.rough("team: make the walk faster somehow", unattended=True), 0)
+        self.assertNotIn("team_copy", self.verbs())
+        self.assertIn("nobody looked back", self.report_text())
 
     def test_a_clean_run_ships_and_no_ai_marks_its_own_work(self):
         self.assertEqual(self.go(coder="claude-sub"), 0)

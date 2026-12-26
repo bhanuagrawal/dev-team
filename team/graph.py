@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Any, Callable, TypedDict
 
-from . import agents, design_direction, newapp, picker, planner, rivals, server, strategy, review as review_mod, tools, work
+from . import agents, design_direction, learn, newapp, picker, planner, rivals, server, strategy, review as review_mod, tools, work
 from .agents import NotYet, ToolDown
 from .code_tests import TEST_DIRS
 from .core import TEAM_ROOT, git, load_json, now_iso, pipeline_dir, profile_of, save_json
@@ -83,6 +83,7 @@ EDGES: dict[str, dict[str, str]] = {
     "production": {"due": "promote", "not_due": "launched"},
     "promote":    {"ok": "launched"},
     "launched":   {"ok": ">ok", "ask": "ask", "again": ">again"},
+    **learn.EDGES,  # looking back, before the run closes
     "wrapup":     {},
 }
 # `ask` sits in every component that can ask. Its question pauses the component, rises to
@@ -105,7 +106,8 @@ EXITS: dict[str, dict[str, str]] = {
     "prove":   {"ok": "release", "fix": "develop", "stop": "finish"},
     "deliver": {"shipped": "assets", "recheck": "verify", "again": "data", "ok": "production"},
     "store":   {"ok": "production"},
-    "launch":  {"ok": "wrapup", "again": "preflight", "stop": "finish"},
+    "launch":  {"ok": "facts", "again": "preflight", "stop": "finish"},
+    "learn":   {"ok": "wrapup"},
     "close":   {},
 }
 
@@ -124,6 +126,7 @@ GROUPS: dict[str, list[str]] = {
     "deliver": ["release", "finish"],
     "store":   ["assets", "page", "look_over", "publish"],
     "launch":  ["production", "promote", "launched", "ask"],
+    "learn":   [*learn.EDGES],
     "close":   ["wrapup"],
 }
 # A night starts none of these once its time is used up, so the next app gets its turn. What
@@ -191,6 +194,8 @@ class RunState(TypedDict, total=False):
     commit: str
     left: Annotated[list[str], grow]
     decided: Annotated[list[str], grow]
+    lesson: dict  # the change to the team this run is making (team/learn.py)
+    learned: Annotated[list[str], grow]
     trail: Annotated[list[dict], grow]
     # a new app's own path (team/newapp.py)
     idea: str
@@ -593,7 +598,7 @@ class Ops(newapp.NewOps):
 
 # ------------------------------------------------------------------ the steps --
 
-class Steps(newapp.NewSteps):
+class Steps(newapp.NewSteps, learn.Learn):
     def __init__(self, ops: Ops) -> None:
         self.ops, self.cfg = ops, ops.cfg
 
@@ -1390,6 +1395,7 @@ def final_report(title: str, s: RunState, left: list[str]) -> str:
     ended = next((t["note"] for t in reversed(s.get("trail") or []) if t["step"] in ENDS), "")
     parts = [title, ended, s.get("handover") or ""]
     for head, rows in (("STILL OPEN", left), ("DECIDED FOR YOU", s.get("decided") or []),
+                       ("LOOKING BACK", s.get("learned") or []),
                        ("THE WAY", [f"{t['step']}: {t['note']}" for t in s.get("trail") or [] if t.get("note")])):
         if rows:
             parts.append(head + "\n" + "\n".join(f"- {r}" for r in rows))
