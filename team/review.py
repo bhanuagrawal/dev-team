@@ -136,7 +136,7 @@ def parse_acceptance(text: str, flows: list[dict], tasks: int = 1) -> dict:
             raise ValueError("the new journey needs a step-by-step goal")
         entry = {"id": fid, "surface": str(new.get("surface") or ""),
                  "goal": str(new["goal"]),
-                 "max_steps": max(8, min(int(new.get("max_steps") or 16), 20 + 10 * tasks)),
+                 "max_steps": max(8, min(int(new.get("max_steps") or 16), 20 + 10 * tasks, 40)),
                  "journey": "written before the code by the acceptance step"}
         if new.get("fresh") is True:
             entry["fresh"] = True

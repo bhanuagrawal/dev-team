@@ -68,7 +68,7 @@ from .core import now_iso, pipeline_dir, save_json
 FLOWS_REL = "docs/ux-flows.json"
 RUN_DIR = "ux_flows"
 DEFAULT_STEPS = 10
-MAX_STEPS_CAP = 16
+MAX_STEPS_CAP = 40  # the most a journey may ask for; `review.acceptance_prompt` offers no more
 DEFAULT_SECONDS = 240
 RUBRIC = "ux-flow-v1"
 
@@ -961,7 +961,8 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
     goal = str(flow.get("goal") or "").strip()
     cap = int(max_steps or flow.get("max_steps") or DEFAULT_STEPS)
     cap = max(2, min(cap, MAX_STEPS_CAP))
-    deadline = time.monotonic() + int(flow.get("seconds") or DEFAULT_SECONDS)
+    limit_s = int(flow.get("seconds") or max(DEFAULT_SECONDS, 20 * cap))  # a step takes 10 to 15 s
+    deadline = time.monotonic() + limit_s
     pkg = ux_video.package_name(project)
     app = flow.get("app") or project.name
     # Two jobs, two models: choosing the next control is cheap work, judging the
@@ -1046,7 +1047,7 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
         return result
 
     video_path = out_dir / "video.mp4"
-    _start_video(serial, int(flow.get("seconds") or DEFAULT_SECONDS))
+    _start_video(serial, limit_s)
 
     tried: dict[str, set[str]] = {}
     filled: set[str] = set()
@@ -1086,7 +1087,7 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
                 log(f"~ ux-flow: '{fid}' replay diverged at step {step - 1} "
                     "(the saved step had no effect) — the model takes over")
         if time.monotonic() > deadline:
-            outcome, reason = "timeout", f"the {int(flow.get('seconds') or DEFAULT_SECONDS)}s cap was reached"
+            outcome, reason = "timeout", f"the {limit_s}s cap was reached"
             break
         if step > 1:
             # Never photograph a spinner and call it the product. What passed while

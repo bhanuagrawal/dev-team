@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -374,6 +375,17 @@ class Runs(unittest.TestCase):
             with self.assertRaises(ValueError):
                 graph.parse_decision(json.dumps({**DECIDED, "also_counts": {"open-notes": "x"}}), walked_flows)
         self.assertNotIn("also_counts", graph.decide_prompt("q", {}, []))
+
+    def test_the_walker_does_every_step_a_journey_may_ask_for(self):
+        """2026-12-26: a journey was written with 24 steps and the walker stopped at 16."""
+        from team import ux_flow
+        flow = {"new": {"id": "long-way", "goal": "g" * 50, "max_steps": 99}}
+        for n in (1, 2, 3):
+            task = {"closes": [{}] * (n - 1)}
+            asked = int(re.search(r'"max_steps": (\d+)', review.acceptance_prompt(task, [], [])).group(1))
+            got = review.parse_acceptance(json.dumps({"checks": ["c"], "observables": ["one", "two", "three"][:n],
+                                                      "flow": flow}), [], n)["new_flow"]["max_steps"]
+            self.assertLessEqual(max(asked, got), ux_flow.MAX_STEPS_CAP)
 
     def test_deciding_cannot_go_round_forever(self):
         block = {"verdict": "block", "findings": FIX["findings"], "note": "breaks P1",
