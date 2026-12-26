@@ -111,7 +111,9 @@ def code_session(backend: str, cwd: Path, title: str, prompt: str, sentinel: Pat
             "tool your instructions name."]
     if resume:
         argv += ["--resume", resume]
-    env = {**os.environ, "LLM_BACKEND": backend}
+    # A coding AI is not the run: it may not release or push app code to main.
+    env = {k: v for k, v in os.environ.items() if k not in ("DEVTEAM_GRAPH_RUN", "DEVTEAM_COMMAND")}
+    env["LLM_BACKEND"] = backend
     with log_path.open("a") as out:
         try:
             rc = subprocess.run(argv, cwd=cwd, env=env, stdout=out,

@@ -75,10 +75,11 @@ orchestrator. Its job:
    the work, never the rule.
 3. **Unblock.** Do the browser work a run lists as "still open" and prove it with
    `devteam connections <project>`.
-4. **Run it again** on exit code 5. It continues at the step that stopped.
+4. **Run it again** on exit code 5, and on 6: a session's command follows the run for nine
+   minutes at a time (`team/night.py`), and 6 means it is still working. It continues at the step that stopped.
 5. **Report** the outcome, the version, what was decided and how to undo it.
 
-It never skips, repeats or reorders a step, edits code beside a run, or calls `release` or
+It never debugs an app instead of starting a run, skips, repeats or reorders a step, edits code beside a run, or calls `release` or
 `promote` itself. If a step is wrong, the step is fixed in `team/graph.py`.
 
 **At night** `scripts/nightly.sh` opens an orchestrator session on the app's run day, or when a

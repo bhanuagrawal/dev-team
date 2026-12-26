@@ -24,7 +24,10 @@ The orchestrator is an agent; everything below marked **code** is a command whos
 output is not negotiable. The agent decides *what* to do, never *whether* a gate
 passed.
 
-### The order, end to end (one screen)
+### The order by hand, end to end (one screen)
+
+The normal way is one command, `devteam graph <app>`, which owns this order in code
+(`docs/graph.md`). This is the old order, for an app whose profile says `"runner": "session"`.
 
 The orchestrator has two tools: **run a shell command**, and **edit files in the task worktree**. The skill is the checklist that names the commands; the run is a fixed
 sequence of them. Nothing below is invented at runtime — code decides *what is

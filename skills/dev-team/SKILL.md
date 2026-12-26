@@ -6,57 +6,27 @@ description: >
   (A) run the nightly pipeline (status, ship a task, verify, release); or
   (B) CREATE a brand-new app project from an idea — the full setup workflow
   that ends with a build on Play Console internal testing and a nightly loop.
-  The orchestrator (YOU) decides and drives; development is performed
-  directly by the orchestrator in the isolated worktree (universal
-  default across Claude Code, OpenCode, and Antigravity), following
-  `references/develop.md`; all quality gates and bookkeeping run via this CLI.
+  The orchestrator (YOU) starts `devteam graph`, answers its questions and reports.
+  The graph's own coder writes the code; you never do.
 
-## FIRST ACTION — one pass over the toolbox (owner directive 2026-11-09)
+## FIRST ACTION: start the graph, and nothing else
 
-**You are the resolver. The team does not route, classify or guess what the owner
-meant — you do.** Two commands, in this order, before any other tool or edit:
+**An issue, a wish or "run workflow for <app>" is one graph run**, in every tool and at any time:
 
 ```bash
-devteam tools                 # ONE PASS: every verb, what it writes, what it refuses
-devteam status <project>      # where the project stands: delivery ref, plan base + the
-                              # commits that moved main past it, queue
+devteam graph <app> --request "<the owner's words, verbatim>"   # an issue or a wish
+devteam graph <app>                                             # "run workflow" (at night: --night)
+devteam graph <app> --answer "<your decision>"                  # exit code 3: it asked you
 ```
 
-**"Run workflow for <app>" means: drive `devteam graph <app>`** (at night `--night`), any time.
-Running `devteam graph`? Then the sequence is code's and yours is the five-point job in
-`docs/graph.md` → "The orchestrator"; `devteam graph --map <step>` explains the step you
-are in, its data and what is still missing there. Otherwise:
+You are its orchestrator, and your job is the five points in `docs/graph.md` → "The
+orchestrator". The graph judges the request against the product rules, puts it first, and its
+own coder finds the cause and fixes it. You do not debug, edit app code, make a branch, or call
+`plan`, `pick`, `verify` or `release` in its place; the last ones refuse (`team/doors.py`).
+`devteam graph --map <step>` explains the step a run is in. "Do it by hand" is the owner's to
+say, and their words go into the command.
 
-decide the sequence yourself from that list — do not look for a route table;
-there isn't one any more (`devteam route` was retired because code cannot read
-intent). The planner (`devteam plan`) owns WHICH task is next; you own WHICH tools
-in what order.
-
-**A request is not work until it passes the gate.** When the owner asks for
-something (a bug, a feature, a colour, the icon, the screenshots, a release), run:
-
-```bash
-devteam admit <project> --query "<the owner's words, verbatim>" \
-        --kind <bugfix|feature|visual|revamp|brand|store|release|direction> \
-        --advances <milestone id from `devteam tree`> \
-        --why "<one line: which outcome this serves>" \
-        --verdict aligned|neutral|against|gap
-```
-
-- **OK** → the task is pinned at the HEAD of the queue. Then run the normal loop
-  (`plan` → `pick` → `worktree-start` → develop per `references/develop.md` →
-  `verify` → `release` → `record`). It is top priority by construction, not by memory.
-- **FLAG** → **nothing was queued. Do not execute. Reply and stop.** The block
-  names who decides: `OWNER` (a direction call, or work that fights the plan —
-  the owner answers) or `AGENT` (a kind/milestone is missing, or the plan needs a
-  branch first — fix that, then admit again).
-- **NEEDS YOUR JUDGMENT** (no `--verdict`) → you were asked the alignment
-  question; answer with `--verdict` on a re-run. Never skip straight to code.
-
-The engine checks the consequences deterministically: unknown kind, unknown /
-done / parked milestone, an earlier goal whose number is unmet, a missing reason,
-a project with no vision → refused. Your judgment is the only thing code cannot
-make, so code refuses to run without it. Nothing here is advisory.
+A question about an app needs no run: read `origin/main`, answer, change nothing.
 
 ## MINIMAL-TOOLS PRINCIPLE (all agents, both modes)
 Every agent runs on whatever connections the project HAS and still produces
@@ -91,9 +61,8 @@ run `doctor` and a live probe (`research`, or the collector directly):
   worth stating the single missing step rather than the whole path.
 
 ## MODE SELECTION (do this AFTER the toolbox pass, every invocation)
-- Project exists and has .pipeline/profile.json → MODE A → `references/nightly-run.md`. STEP 0 of MODE A is `adapt` — a project onboarded under an
-  older team is brought up to date by code before any work is picked; never edit
-  `.pipeline/profile.json` by hand to catch up.
+- Project exists and has .pipeline/profile.json → MODE A → the graph, above.
+  (`references/nightly-run.md` is only for an app whose profile says `"runner": "session"`.)
 - Owner starts a NEW app ("build me an app that…") → MODE B:
   `skills/new-project/SKILL.md` — authoritative.
 - Owner asks for ONE agent only → "DIRECT AGENT INVOCATION" section.
@@ -168,15 +137,8 @@ memorise sections; follow the pointer.
   profile with their words); nothing is planned, built, released or promoted,
   and per-app commands refuse it. Do not work around the refusal — only the
   owner brings an app back (`devteam graph <App> --request "<their words>"`). "All apps" never includes it.
-- **Worktree Isolation for All Code Edits:** You NEVER edit project code on
-  `main` directly. All development must occur strictly inside the isolated
-  task worktree (`dt/<task-id>`), and YOU do it — the same session that ran
-  `status`, `plan` and `pick`. Do not delegate the work to a subagent: a fresh
-  subagent loses the goal, the design answer and the previous `verify` failure,
-  and the run pays for that twice (once to serialize the brief, once to review a
-  diff it did not write). `worktree-start` prints `DEVELOP_SKILL`; read it, then
-  implement. The exact same gates (`devteam verify`) and release steps apply.
-  Bookkeeping and `.pipeline/tasks/*.json` live in the main checkout.
+- **App code is written by the graph's coder, in the graph's worktree** (`dt/<task-id>`), never
+  by you and never on `main`.
 - **Self-improvement is a standing duty, not a leftover:** when a run surprises
   you, CLOSE IT IN CODE — apply the durable fix to the team's own code/skills in
   the same run; this is the one sanctioned way the orchestrator edits

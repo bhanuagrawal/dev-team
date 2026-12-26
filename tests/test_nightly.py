@@ -94,12 +94,19 @@ class Follow(unittest.TestCase):
         rc, said = self.follow("echo one; sleep 2; echo two; exit 3", 0.5)
         self.assertEqual(rc, night.STILL)
         self.assertIn("STILL RUNNING", said)
-        rc, said = self.follow("echo never started twice", 20, answer="yes")
+        rc, said = self.follow("echo never started twice", 20, ask=["--answer", "yes"])
         self.assertEqual(rc, 3)
         self.assertIn("two", said)
         self.assertNotIn("one", said)
-        self.assertIn("nothing was passed on", said)
+        self.assertIn("--answer was NOT passed on", said)
         self.assertEqual(self.follow("exit 0", 20)[0], 0)
+
+    def test_a_run_that_ended_unseen_is_reported_and_not_started_again(self):
+        self.assertEqual(self.follow("sleep 1; echo shipped; exit 0", 0.2)[0], night.STILL)
+        time.sleep(1.5)
+        rc, said = self.follow("exit 9", 20)
+        self.assertEqual((rc, "shipped" in said), (0, True))
+        self.assertEqual(self.follow("exit 9", 20)[0], 9)
 
     def test_what_is_left_after_the_session(self):
         now = time.time()

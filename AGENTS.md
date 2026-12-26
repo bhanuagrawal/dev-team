@@ -7,17 +7,24 @@ the ONE next command. `devteam tools` is the index of what the team can do.
 
 ## Start here
 
+**An issue, a wish or "run workflow" for an app is a graph run. That is the whole job.**
+
 ```bash
 cd ~/dev-team
-python3 cli.py tools                 # ONE PASS: every verb, what it writes, what it refuses
-python3 cli.py status <project>      # delivery ref, plan, queue — where things stand
-python3 cli.py admit <project> --query "<the owner's words>" \
-        --kind <kind> --advances <milestone> --why "<one line>" --verdict aligned \
-        --law <Pn> --effect obeys      # or amends | contradicts
-#   OK    → pinned at the HEAD of the queue; execute it now, it is top priority
-#   FLAG  → nothing queued; reply to whoever the block names and STOP
-#   `--effect contradicts` is an owner decision, never a run: nothing queues.
+python3 cli.py graph <project> --request "<the owner's words, verbatim>"   # an issue or a wish
+python3 cli.py graph <project>                                             # "run workflow": the plan's next task
+python3 cli.py graph <project> --answer "<your decision>"                  # it asked you something
 ```
+
+A run takes long, so the command comes back within ten minutes (allow it that): exit code 6
+means still working, and plain `graph <project>` follows it. You are the orchestrator: start it, answer it, report it (`docs/graph.md` → "The
+orchestrator"). **Do not look for the cause, open the app's code to fix it, or make a branch**:
+finding and fixing the cause is the coder's step inside the graph, and somebody else reviews it.
+`release` and `worktree-start` refuse outside a run, and git refuses app code on `main`
+(`team/doors.py`); only the owner's "do it by hand" lifts that, with their words in it.
+(Started by the graph, with a prompt that names your one step? Do that step; this is for the
+session above it.) A question ("why is search slow?") needs no run: read `origin/main`, answer, change nothing.
+A change to this repo itself is not app work: make it here (law 6).
 
 **The product law is declared, not remembered.** Every managed app has a
 `PRODUCT.md` (mandatory unless the owner waives it in their words); `devteam law
@@ -38,10 +45,7 @@ they need on the reference backend's shape. `devteam strategy <project>` shows
 the stance; `pick` rc=7 means only feature work is left while the plan still owes its parity rebuild (fixes keep shipping meanwhile) — re-plan
 (`docs/planning.md` → "Every app is a competitor").
 
-**The team is a toolbox; you are the resolver.** Read `tools` once, then decide
-the sequence yourself — there is no route table to look for. `devteam admit` is
-the only way a request becomes work; if it flags, the owner (or you, for a
-missing kind/milestone) answers before anything executes.
+`devteam tools` is the index of every other verb, for reading and for repairs.
 
 ## The standing delegation — the team decides (owner, 2026-12-10)
 

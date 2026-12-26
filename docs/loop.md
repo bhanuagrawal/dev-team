@@ -27,7 +27,10 @@ every app, what it would adopt and whether its tasks are still on the older shap
 drop `--dry-run` to sweep for real (`--no-llm` = shape only, the planner finishes
 next run).
 
-## The one loop (any agent, any app)
+## The steps by hand (only an app on the old night, or the owner's "do it by hand")
+
+Everything else is one command, `devteam graph` (`docs/graph.md`). `worktree-start` and
+`release` refuse outside it (`team/doors.py`).
 
 ```bash
 cd ~/dev-team

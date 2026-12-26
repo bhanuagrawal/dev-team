@@ -129,14 +129,18 @@ def checkup(project: Path) -> dict:
 
 def worktree(project: Path, task_id: str, spec: str) -> dict:
     """{tree, base, server}: a fresh tree of main for this task, and one of the app's server."""
-    from . import revamp, server, worktrees
+    from . import doors, revamp, server, worktrees
     log = _log(project, "worktree-" + task_id)
     made = worktrees.prepare(project, task_id, log)
     if not made:
         raise RuntimeError("no work folder: another session owns it, or main could not be read (see the log)")
     tree, base = made
     revamp.purge_when_asked(project, tree, json.loads(Path(spec).read_text()), log)
-    return {"tree": str(tree), "base": base, "server": server.prepare(project, task_id, tree, log)}
+    srv = server.prepare(project, task_id, tree, log)
+    for repo in (project, *([Path(srv["repo"])] if srv else [])):
+        if why := doors.guard(repo):
+            log("doors: " + why)
+    return {"tree": str(tree), "base": base, "server": srv}
 
 
 def gates(project: Path, tree: str, base: str, spec: str, walked: bool = False, srv: dict | None = None) -> list[str]:

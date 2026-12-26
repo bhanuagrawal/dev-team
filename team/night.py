@@ -1,4 +1,4 @@
-"""A night has an orchestrator again: an AI session that drives `devteam graph <app> --night`.
+"""A session drives `devteam graph <app>`, by day or (`--night`) by the clock, in any AI tool.
 
 A run takes longer than one command of a session may last, so the run is a process of its own.
 The command starts or follows it, prints what is new, and comes back within nine minutes. A
@@ -35,36 +35,39 @@ def _alive(project: Path) -> bool:
     return not rc.exists()
 
 
-def follow(project: Path, answer: str = "", wait_s: float = 540, cmd: list[str] | None = None) -> int:
-    """Start tonight's run or follow it. Its own exit code when it stopped, STILL while it works."""
+def follow(project: Path, ask: list[str] | tuple = (), by_night: bool = True, wait_s: float = 540,
+           cmd: list[str] | None = None) -> int:
+    """Start a run or follow it. Its own exit code when it stopped, STILL while it works.
+    `ask`: what this call adds, such as --answer or --request with its words."""
+    same = f"devteam graph {project.name}{' --night' if by_night else ''}"
     book, log, rc = _files(project)
     at = load_json(book) or {}
     if _alive(project):
-        if answer:
-            print("graph: the run is working and waits for no answer; nothing was passed on")
-    else:
+        if ask:
+            print(f"graph: a run is working and waits for nothing; {ask[0]} was NOT passed on")
+    elif ask or at.get("told", True) or not rc.exists():  # else it ended unseen: say how, start nothing
         rc.unlink(missing_ok=True)
         now = time.time()
         began = at.get("began") or 0
         began = float(os.environ.get(BEGAN) or (began if now - began < ONE_NIGHT_S else now))
-        cmd = cmd or [sys.executable, str(TEAM_ROOT / "cli.py"), "graph", str(project), "--night",
-                      *(["--answer", answer] if answer else [])]
+        cmd = cmd or [sys.executable, str(TEAM_ROOT / "cli.py"), "graph", str(project),
+                      *(["--night"] if by_night else []), *ask]
         with log.open("w") as out:
             # In a session of its own, so closing the orchestrator cannot cut a release in half.
             run = subprocess.Popen(["/bin/sh", "-c", '"$@"; echo $? > "$0.part"; mv "$0.part" "$0"', str(rc), *cmd],
                                    cwd=TEAM_ROOT, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
-                                   start_new_session=True, env={**os.environ, INSIDE: "1", BEGAN: str(began)})
-        at = {"pid": run.pid, "began": began, "last": now, "read": 0}
+                                   start_new_session=True, env={**os.environ, INSIDE: "1", **({BEGAN: str(began)} if by_night else {})})
+        at = {"pid": run.pid, "began": began, "last": now, "read": 0, "told": False}
         save_json(book, at)
     end = time.time() + wait_s
     while _alive(project) and time.time() < end:
         time.sleep(min(2, wait_s))
     text = log.read_text(errors="replace") if log.exists() else ""
     print(text[int(at.get("read") or 0):][-6000:], end="")
-    save_json(book, {**at, "read": len(text)})
+    save_json(book, {**at, "read": len(text), "told": rc.exists()})
     if rc.exists():
         return int(rc.read_text().strip() or 1)
-    print(f"STILL RUNNING. Follow it with the same command: devteam graph {project.name} --night")
+    print(f"STILL RUNNING. Follow it with the same command: {same}")
     return STILL
 
 

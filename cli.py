@@ -242,8 +242,10 @@ def cmd_worktree_prune(args: argparse.Namespace) -> None:
 
 def cmd_worktree_start(args: argparse.Namespace) -> None:
     """The graph's worktree step, by hand. Prints what a session needs to start."""
-    from team import work
+    from team import doors, work
     project = resolve_project(args.project)
+    if why := doors.refusal("worktree-start", project.name, args.by_hand):
+        raise SystemExit(why)
     if not args.task_id:
         raise SystemExit("--task-id required")
     spec = task_spec_path(project, args.task_id)
@@ -289,8 +291,10 @@ def cmd_graph(args: argparse.Namespace) -> int:
         print(graph.status(project))
         return 0
     from team import night
-    if args.night and not os.environ.get(night.INSIDE):
-        return night.follow(project, args.answer or "")
+    if not os.environ.get(night.INSIDE) and not args.unattended and (args.night or not sys.stdout.isatty()):
+        ask = [x for flag in ("answer", "request", "task_spec", "stop_before", "coder", "reviewer")
+               if getattr(args, flag) for x in ("--" + flag.replace("_", "-"), getattr(args, flag))]
+        return night.follow(project, ask + (["--new"] if args.new else []), args.night)
     spec = str(task_spec_path(project, args.task_spec).resolve()) if args.task_spec else ""
     return graph.run(project, task_spec=spec, answer=args.answer or "", new=args.new,
                      stop_before=args.stop_before or "", unattended=args.unattended,
@@ -440,8 +444,11 @@ def cmd_rc(args: argparse.Namespace) -> None:
 
 
 def cmd_release(args: argparse.Namespace) -> int:
+    from team import doors
     from team.release import release
     project = resolve_project(args.project)
+    if why := doors.refusal("release", project.name, args.by_hand):
+        raise SystemExit(why)
     task = json.loads(task_spec_path(project, args.task_spec).read_text())
     got = release(project, Path(args.worktree), task, args.rc or "", getattr(args, "note", "") or "")
     print(json.dumps(got, indent=2))
@@ -4888,7 +4895,7 @@ def main() -> None:
     o = sub.add_parser("onboard");     o.add_argument("project"); o.set_defaults(fn=cmd_onboard)
     s = sub.add_parser("status");      s.add_argument("project"); s.add_argument("--skip-gradle", action="store_true"); s.set_defaults(fn=cmd_status)
     pk = sub.add_parser("pick"); pk.add_argument("project"); pk.add_argument("--supervised", action="store_true"); pk.set_defaults(fn=cmd_pick)
-    w = sub.add_parser("worktree-start"); w.add_argument("project"); w.add_argument("--task-id", required=True); w.set_defaults(fn=cmd_worktree_start)
+    w = sub.add_parser("worktree-start"); w.add_argument("project"); w.add_argument("--task-id", required=True); w.add_argument("--by-hand", default="", metavar="OWNER_WORDS"); w.set_defaults(fn=cmd_worktree_start)
     q = sub.add_parser("queue"); q.add_argument("project"); q.add_argument("--done")
     q.add_argument("action", nargs="?", choices=["add", "review"])
     q.add_argument("--spec"); q.add_argument("--type")
@@ -4959,7 +4966,7 @@ def main() -> None:
     cn.add_argument("--json", action="store_true")
     cn.set_defaults(fn=cmd_connections)
     em = sub.add_parser("emulators");  em.add_argument("project"); em.add_argument("--record", action="store_true"); em.add_argument("--reset", action="store_true"); em.set_defaults(fn=cmd_emulators)
-    r = sub.add_parser("release");     r.add_argument("project"); r.add_argument("--worktree", required=True); r.add_argument("--task-spec", required=True)
+    r = sub.add_parser("release");     r.add_argument("project"); r.add_argument("--by-hand", default="", metavar="OWNER_WORDS"); r.add_argument("--worktree", required=True); r.add_argument("--task-spec", required=True)
     r.add_argument("--rc", choices=["yes", "no"], default=None,
                    help="is this build a release candidate? Decided HERE, before the tag, "
                         "so the name can carry -rc.N (it used to be recorded after the build). "
@@ -5810,6 +5817,7 @@ def main() -> None:
     sre.set_defaults(fn=cmd_stitch_retire)
 
     args = ap.parse_args()
+    os.environ.setdefault("DEVTEAM_COMMAND", args.cmd)  # `team/doors.py`: this push is the team's own
     _refuse_retired(args)
     sys.exit(args.fn(args) or 0)
 

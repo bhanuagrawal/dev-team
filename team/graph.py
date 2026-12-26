@@ -1842,6 +1842,7 @@ def _run(project: Path, task_spec: str = "", answer: str = "", new: bool = False
             cur = {"run_id": f"{datetime.now():%Y%m%d-%H%M%S-%f}"[:-3], "started": now_iso(),
                    **({"new_app": True} if idea else {})}
         ops = ops_factory(project, cur["run_id"], unattended, coder, reviewer, night)
+        os.environ["DEVTEAM_GRAPH_RUN"] = cur["run_id"]  # what lets this run, and no session, ship
         with SqliteSaver.from_conn_string(str(db)) as saver:
             # A new app's run stops where the app's own work begins, to move into its folder.
             stops = tuple(filter(None, (stop_before, "start" if cur.get("new_app") else "")))
