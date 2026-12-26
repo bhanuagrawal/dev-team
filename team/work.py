@@ -186,6 +186,8 @@ def walk(project: Path, tree: str, flow_id: str, client: str = "") -> dict:
         broken, person = got.get("outcome") == "error", str(got.get("unblock") or "")
     flow = next(f for f in ux_flow.load_spec(Path(tree))["flows"] if str(f.get("id")) == flow_id)
     why = "" if broken or person else web_walk.walk_problem(project, flow, client or "android") or ""
+    if why and got.get("goal_reached") and got.get("verdict"):  # the walker gave up, the judge disagrees
+        why += f". The judge, from the pictures: {str(got['verdict'])[:400]}"
     return {"state": "person" if person and not got.get("goal_reached") else "broken" if broken else
             "failed" if why else "passed", "why": person or why or str(got.get("reason") or ""),
             "steps": [{k: s.get(k) for k in ("n", "step", "did", "then", "action", "error") if s.get(k)}

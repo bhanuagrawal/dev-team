@@ -354,6 +354,27 @@ class Runs(unittest.TestCase):
         self.assertEqual([b for k, b, _ in self.asked if k == "decide"], ["agy-sub"])
         self.assertIn("decided for the owner: show the dash", self.out)
 
+    def test_a_decision_about_a_journey_reaches_the_phone_check(self):
+        """2026-12-26: "the update screen counts" went to the coder only, who may not touch the
+        journey, so the next walk stopped at the same screen."""
+        self.does["walk"] = [walked("passed"), walked("failed", "stuck at another app's update screen"),
+                             walked("passed")]
+        self.coder_does = [{}, {"status": "blocked", "summary": "does the update screen count?"},
+                           {"tamper": True}]
+        self.answers["decide"] = [{**DECIDED, "also_counts": {"open-notes": "The update screen counts."}}]
+        self.assertEqual(self.go(unattended=True), 0)
+        goal = json.loads((self.tree / "docs/ux-flows.json").read_text())["flows"][0]["goal"]
+        self.assertTrue(goal.startswith("open the notes Decided "), goal)
+        self.assertTrue(goal.endswith("The update screen counts."), goal)
+        asked = next(p for k, _, p in self.asked if k == "decide")
+        self.assertIn("These journeys failed on a phone", asked)
+
+    def test_a_decision_may_only_add_to_a_journey_that_failed(self):
+        for walked_flows in ((), [{"id": "other", "goal": "x"}]):
+            with self.assertRaises(ValueError):
+                graph.parse_decision(json.dumps({**DECIDED, "also_counts": {"open-notes": "x"}}), walked_flows)
+        self.assertNotIn("also_counts", graph.decide_prompt("q", {}, []))
+
     def test_deciding_cannot_go_round_forever(self):
         block = {"verdict": "block", "findings": FIX["findings"], "note": "breaks P1",
                  "rules": SHIP["rules"]}
