@@ -30,6 +30,12 @@ PROJECTS_BASES = [
 ]
 PROJECTS_BASES = [b for b in PROJECTS_BASES if b is not None]
 
+# An app that starts a session may hand it a bare PATH. A run then could not find `gh`, read a
+# green build as "CI unknown", recorded it as failed and queued it again (2026-12-26).
+for _d in ("/opt/homebrew/bin", "/usr/local/bin"):
+    if _d not in os.environ.get("PATH", "").split(os.pathsep) and Path(_d).is_dir():
+        os.environ["PATH"] = os.pathsep.join(filter(None, (os.environ.get("PATH"), _d)))
+
 RUNTIMES_PATH = TEAM_ROOT / "config" / "runtimes.json"
 
 # one token: no whitespace (so a sentence never matches) and path-ish
