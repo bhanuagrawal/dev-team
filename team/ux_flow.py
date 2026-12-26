@@ -1861,6 +1861,7 @@ def run(project: Path, only: str | None = None, log=None, avd: str | None = None
                     f"{'stopped' if stopped else 'DID NOT STOP — stop it manually'}")
         elif started and log:
             log(f"~ ux-flow: leaving emulator {serial} running (--keep-emulator)")
+        emulator.release_device()
     return {"planned": len(todo), "run": results, "skipped": skipped, "failed": failed}
 
 

@@ -15,6 +15,7 @@ named in the run log, the run still succeeds. Teardown is hygiene, not a gate.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
@@ -30,6 +31,48 @@ from .core import pipeline_dir
 ADB = shutil.which("adb") or str(Path.home() / "Library/Android/sdk/platform-tools/adb")
 _SERIAL_RE = re.compile(r"^(emulator-\d+)\s")
 _TIMEOUT = 30
+
+# One device, one pass at a time. Two apps' runs once shared an emulator: each opened its
+# app over the other's and one stopped the device mid-walk (2026-12-26). The lock is
+# the kernel's, so a pass that dies gives the device back by itself.
+DEVICE_LOCK = Path.home() / ".cache/devteam/device.lock"
+_WAIT_S = 1200  # under the graph's 2400 s walk limit, so a wait ends with a reason
+_held = None
+
+
+def _try_device() -> bool:
+    global _held
+    if _held is not None:
+        return True
+    DEVICE_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    f = DEVICE_LOCK.open("a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.close()
+        return False
+    _held = f
+    return True
+
+
+def claim_device(log=None, wait_s: int = _WAIT_S) -> None:
+    """Wait until no other pass is using the device, then hold it for this process."""
+    deadline, said = time.monotonic() + wait_s, False
+    while not _try_device():
+        if time.monotonic() >= deadline:
+            raise SystemExit(f"the device is still in use by another run after {wait_s}s "
+                             "— run this again when that run is done")
+        if log and not said:
+            log("~ device: another run is using it — waiting for it to finish")
+            said = True
+        time.sleep(3.0)
+
+
+def release_device() -> None:
+    global _held
+    if _held is not None:
+        _held.close()
+        _held = None
 
 
 def adb_available() -> bool:
@@ -382,7 +425,16 @@ def leak_check(project: Path, log=None, stop_leaked: bool = True) -> tuple[bool,
     a second check inside the same run still knows what was pre-existing —
     the next run's reset=True overwrites it.
     """
-    clean, msg = _leak_verdict(project, stop_leaked)
+    mine = _held is not None
+    if not _try_device():
+        # What is running belongs to the run that holds the device.
+        clean, msg = True, "emulator: in use by another run — nothing stopped"
+    else:
+        try:
+            clean, msg = _leak_verdict(project, stop_leaked)
+        finally:
+            if not mine:
+                release_device()
     if log:
         log(msg)
     return clean, msg
@@ -430,9 +482,15 @@ def require_device(avd: str | None = None, log=None, purpose: str = "this pass"
     infrastructure reasons (owner policy 2026-11-08).
 
     Returns (serial, started_by_us). The caller MUST stop it when the second value
-    is True; a device this call did not start is never touched.
+    is True; a device this call did not start is never touched. It MUST also call
+    `release_device()` when done: until then other runs wait for the device.
     """
-    serial, started = ensure_device(avd=avd, log=log)
+    claim_device(log)
+    try:
+        serial, started = ensure_device(avd=avd, log=log)
+    except BaseException:
+        release_device()
+        raise
     if log:
         kind = "connected device" if not serial.startswith("emulator-") else "emulator"
         log(f"~ device: {purpose} runs on {kind} {serial}"

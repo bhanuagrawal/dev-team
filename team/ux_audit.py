@@ -1046,6 +1046,7 @@ def run_audit(project: Path, only_scene: str | None = None,
                 if log:
                     log(f"~ ux: emulator {serial} "
                         f"{'stopped' if stopped else 'DID NOT STOP'}")
+            emulator.release_device()
     data = load(project)
     data["rubric"] = RUBRIC
     data["audit_version"] = AUDIT_VERSION

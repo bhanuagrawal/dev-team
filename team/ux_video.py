@@ -1319,6 +1319,7 @@ def run(project: Path, only: str | None = None, everything: bool = False,
                         f"{'stopped' if stopped else 'DID NOT STOP — stop it manually'}")
             elif started and log:
                 log(f"~ ux-video: leaving emulator {serial} running (--keep-emulator)")
+            emulator.release_device()
 
     reacted: list[dict] = []
     if not record_only:
