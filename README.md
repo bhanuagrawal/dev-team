@@ -403,7 +403,7 @@ because their stdout is a machine payload.
 
 A run ends in exactly one of these. Never in silence, never in analysis alone:
 
-- **✅ BUILD SHIPPED** — version bump pushed → project CI → internal testing.
+- **✅ Shipped** — testers have a new build (the full contract: `skills/dev-team/SKILL.md`).
   This is the default terminal state whenever buildable work exists (or the
   planner can legitimately refill with it).
 - **❓ OWNER ASK** — only for questions no agent can answer (a freeze lift, a
