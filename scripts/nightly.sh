@@ -1,9 +1,9 @@
 #!/bin/bash
-# nightly.sh — launchd entry point, one app. The night is one command: `devteam
-# graph <app> --unattended`, which holds all of it (the run day, the run,
-# production, phones, alarm, mail, digest). An app whose own
-# .pipeline/profile.json says "runner": "session" gets the old night instead: an
-# AGENTIC orchestrator session and the separate daily steps below it.
+# nightly.sh — launchd entry point, one app. On its run day an orchestrator session
+# drives `devteam graph <app> --night`; on any other day the graph runs alone and does
+# only production, the alarm and the mail. An app whose own .pipeline/profile.json says
+# "runner": "session" gets the old night instead: a session that follows the written
+# procedure, and the separate daily steps below it.
 #
 # usage: nightly.sh <ProjectName>
 set -u
@@ -52,13 +52,33 @@ if [ "$DUE_RC" = "4" ]; then
   echo "=== nightly stopped: $PROJECT is retired ===" >> "$TEAM/logs/launchd.log"
   exit 0
 fi
-# The graph asks itself whether today is the app's day, and a run that stopped
-# half way is continued on any day. Nothing here may mark the day before it.
 RUNNER="$(cd "$TEAM" && python3 -c 'import sys; from team import scheduler; print(scheduler.runner(sys.argv[1]))' "$PROJECT")"
 if [ "$RUNNER" = "graph" ]; then
-  python3 "$TEAM/cli.py" graph "$PROJECT" --unattended >> "$TEAM/logs/launchd.log" 2>&1
-  RC=$?
-  echo "=== nightly done $(date '+%F %T') graph rc=$RC ===" >> "$TEAM/logs/launchd.log"
+  export DEVTEAM_NIGHT_BEGAN="$(date +%s)"  # the run stops starting long steps `night_minutes` after this
+  night() { (cd "$TEAM" && python3 -c "import sys; from team import night; from team.core import resolve_project as r; sys.exit(0 if night.$1 else 1)" "$PROJECT"); }
+  # A run day, or a run that stopped half way: an orchestrator session drives the graph, in
+  # whichever tool is set (Claude, OpenCode, Antigravity). The graph itself marks the day.
+  if [ "${DEVTEAM_FORCE_RUN:-0}" = "1" ] || [ "$DUE_RC" = "0" ] || night "opened(r(sys.argv[1]))"; then
+    NAME="dev-team $PROJECT $(date +%F)"
+    "${RUN_SESSION:-$HOME/agentconfig/bin/run-session}" --cwd "$TEAM" --title "$NAME" \
+      --role orchestrator --skill dev-team --timeout 6300 \
+      --prompt "Run workflow for $PROJECT. You are its orchestrator tonight: read the section The orchestrator in $TEAM/docs/graph.md, then run: python3 cli.py graph $PROJECT --night (give the command 10 minutes; exit code 6 means it is still working, so run it again until it ends). Answer its questions with --answer. You only answer: never edit code, run another devteam command that changes something, or do a step yourself. End with a short report." \
+      --unattended-note "This is a scheduled night run: the owner is asleep and nobody will answer you. Never wait for approval. What only the owner can do is answered with 'owner: <the one thing>', and the graph mails it." \
+      --sentinel "$TEAM/logs/rc-done-${PROJECT}-$(date +%F).flag" --stop-prefix "dev-team $PROJECT " \
+      >> "$TEAM/logs/launchd.log" 2>&1
+    echo "=== orchestrator session ended rc=$? ===" >> "$TEAM/logs/launchd.log"
+    # The session never started the run, or left a question open: the graph ends the night alone.
+    if night "unfinished(r(sys.argv[1]), $DEVTEAM_NIGHT_BEGAN)"; then ALONE=1; else ALONE=0; fi
+  else
+    ALONE=1  # a quiet day needs no AI: production, the alarm and the mail
+  fi
+  if [ "$ALONE" = "1" ]; then
+    python3 "$TEAM/cli.py" graph "$PROJECT" --unattended >> "$TEAM/logs/launchd.log" 2>&1
+    echo "=== graph alone rc=$? ===" >> "$TEAM/logs/launchd.log"
+  else
+    cat "$(cd "$TEAM" && python3 -c 'import sys; from team import night; from team.core import resolve_project as r; print(night._files(r(sys.argv[1]))[1])' "$PROJECT")" >> "$TEAM/logs/launchd.log" 2>/dev/null
+  fi
+  echo "=== nightly done $(date '+%F %T') ===" >> "$TEAM/logs/launchd.log"
   exit 0
 fi
 if [ "${DEVTEAM_FORCE_RUN:-0}" = "1" ] || [ "$DUE_RC" = "0" ]; then

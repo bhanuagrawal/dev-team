@@ -65,15 +65,15 @@ EDGES: dict[str, dict[str, str]] = {
     "design":     {"ok": "acceptance"},
     "acceptance": {"ok": "develop"},
     "develop":    {"ok": "gates", "dispute": "acceptance", "ask": "ask", "stop": ">stop"},
-    "gates":      {"ok": "review", "fix": "develop", "stop": ">stop"},
+    "gates":      {"ok": "review", "fix": "develop", "ask": "ask", "stop": ">stop"},
     "review":     {"ok": "obeys", "fix": "develop", "ask": "ask", "stop": ">stop"},
-    "obeys":      {"ok": "live", "fix": "develop", "stop": ">stop"},
+    "obeys":      {"ok": "live", "fix": "develop", "ask": "ask", "stop": ">stop"},
     "live":       {"due": "deploy", "not_due": ">ok"},
     "deploy":     {"ok": ">ok", "fix": "develop", "ask": "ask", "stop": ">stop"},
     "moved":      {"due": "rebase", "not_due": "walk"},
     "rebase":     {"ok": "walk"},
     "walk":       {"ok": "verify", "fix": ">fix", "ask": "ask", "stop": ">stop"},
-    "verify":     {"ok": ">ok", "fix": ">fix", "stop": ">stop"},
+    "verify":     {"ok": ">ok", "fix": ">fix", "ask": "ask", "stop": ">stop"},
     "release":    {"ok": "finish", "verify": ">recheck", "stop": "finish"},
     "finish":     {"shipped": ">shipped", "again": ">again", "other": ">ok"},
     "assets":     {"due": "publish", "unwritten": "page", "first": "look_over", "not_due": ">ok"},
@@ -91,7 +91,7 @@ ASKS: dict[str, dict[str, str]] = {
     "health": {"market": ">ok", "stop": ">stop"},
     "picker": {"pick": "pick", "stop": ">stop"},
     "build":  {"develop": "develop", "deploy": "deploy", "stop": ">stop"},
-    "prove":  {"walk": "walk", "stop": ">stop"},
+    "prove":  {"walk": "walk", "develop": ">fix", "stop": ">stop"},
     "launch": {"launched": "launched", "stop": ">stop"},
 }
 EXITS: dict[str, dict[str, str]] = {
@@ -208,15 +208,16 @@ class Ops(newapp.NewOps):
     """Everything a step does to the outside world (tests replace this)."""
 
     def __init__(self, project: Path, run_id: str, unattended: bool = False,
-                 coder: str = "", reviewer: str = "") -> None:
+                 coder: str = "", reviewer: str = "", night: bool = False) -> None:
         self.project, self.run_id, self.unattended = project, run_id, unattended
+        self.night = night or unattended  # started by the clock; `unattended`: and nobody drives it
         self.pin_coder, self.pin_reviewer = coder, reviewer
         self.cfg = agents.config()
         self.dir = pipeline_dir(project) / "graph" / run_id
         self.dir.mkdir(parents=True, exist_ok=True)
         self.log_path = self.dir / "run.log"
         self.used: list[dict] = []
-        self.born = time.time()
+        self.born = float(os.environ.get("DEVTEAM_NIGHT_BEGAN") or time.time())
 
     def minutes(self) -> float:
         return (time.time() - self.born) / 60
@@ -319,7 +320,7 @@ class Ops(newapp.NewOps):
         from . import retire, scheduler
         if retire.is_retired(self.project):
             return "retired", "the owner retired this app"
-        if not self.unattended or os.environ.get("DEVTEAM_FORCE_RUN") == "1":
+        if not self.night or os.environ.get("DEVTEAM_FORCE_RUN") == "1":
             return "due", "started by hand"
         due, why = scheduler.is_due(self.project.name)
         if due:
@@ -599,16 +600,31 @@ class Steps(newapp.NewSteps):
     # -- helpers
 
     def _fix(self, s: RunState, source: str, feedback: list[str]) -> dict:
-        """Back to the coder, or stop when this source (or the run) is out of tries."""
+        """Back to the coder. Out of tries, the orchestrator looks at it; each answer buys one
+        more round, and after `more` of them the run stops."""
         limits = self.cfg.get("max_tries") or {}
         tries = dict(s.get("tries") or {})
         tries[source] = tries.get(source, 0) + 1
         tries["total"] = tries.get("total", 0) + 1
         for key in (source, "total"):
             if tries[key] > int(limits.get(key, 2)):
-                return {"go": "stop", "tries": tries, "outcome": "failed",
-                        "note": f"{source} still fails after {tries[source] - 1} fix(es): "
-                                + feedback[0][:300]}
+                said = f"{source} still fails after {tries[source] - 1} fix(es): "
+                tries["more"] = tries.get("more", 0) + 1
+                if tries["more"] > int(limits.get("more", 3)):
+                    return {"go": "stop", "tries": tries, "outcome": "failed", "note": said + feedback[0][:300]}
+                for k in (source, "total"):
+                    tries[k] = min(tries[k], int(limits.get(k, 2)))
+                walks = source == "walk"
+                return {"go": "ask", "tries": tries, "ask": {
+                    "back": "develop", "outcome": "failed", "feedback": feedback,
+                    **({"again": "walk"} if walks else {}), "question":
+                    f"{said}{feedback[0][:1500]}\nThe coder is out of tries. Look for the real cause yourself "
+                    f"(this run's files: {self.ops.dir}), then answer with one of:\n"
+                    "- what the coder must do differently: one more round\n"
+                    + ("- retry: walk again as it is. When the walk only stopped at a screen of another app or the "
+                       "system, write `retry: <journey id>: <that screen> counts as done`\n" if walks else "")
+                    + "- stop: drop this task; its work stays on its branch\n"
+                    "- owner: <the one thing only the owner can do>"}}
         return {"go": "fix", "tries": tries, "feedback": feedback}
 
     def _judge(self, s: RunState, prompt: str, parse: Callable[[str], Any]) -> tuple[Any, dict]:
@@ -762,7 +778,7 @@ class Steps(newapp.NewSteps):
         """What is left needs a browser. The orchestrator has one; a night run lists it."""
         titles = [b["title"] for b in h["browser"]]
         left = [f"needs a browser: {t}"[:200] for t in titles] + [f"not ready: {i}" for i in h["ill"][:5]]
-        due = [] if self.ops.unattended or not titles else self.ops.do("not_asked_lately", titles)
+        due = [] if self.ops.night or not titles else self.ops.do("not_asked_lately", titles)
         if not due:
             return {"left": left, "note": note}
         jobs = [f"{i}) {b['title']}\n" + "\n".join(f"   - {x}" for x in b["steps"])
@@ -890,7 +906,7 @@ class Steps(newapp.NewSteps):
         back = {"checkup": "checkup", "rebuild": "replan", "none": "replan"}.get(go)
         if back and not tries.get(back) and not (go == "none" and planned):  # each once a run
             return {"go": back, "tries": {**tries, back: 1}, "note": note}
-        if go == "supervised" and not self.ops.unattended:
+        if go == "supervised" and not self.ops.night:
             return {"go": "ask", "note": note, "ask": {"back": "pick", "question":
                     f"All that is left needs a person present ({got['why']}). "
                     "Are you here, and should I start it?"}}
@@ -1200,15 +1216,21 @@ class Steps(newapp.NewSteps):
         else:
             from langgraph.types import interrupt
             answer = str(interrupt(s["ask"])).strip()
+            if owner := re.match(r"owner\s*(?::\s*(.*))?$", answer, re.I | re.S):
+                return {"go": "stop", "outcome": "blocked", "note": (owner[1] or question)[:500]}
             if answer.lower() in STOP_WORDS and back != "launched":  # nothing is left to stop
-                return {"go": "stop", "outcome": "blocked", "note": question[:500]}
+                return {"go": "stop", "outcome": s["ask"].get("outcome") or "blocked", "note": question[:500]}
+            if s["ask"].get("again") and (again := re.match(r"retry\b[\s:]*(.*)$", answer, re.I | re.S)):
+                back, answer = s["ask"]["again"], again[1] or "do it again as it is"
             also = {f["id"]: answer for f in walked if f["id"] in answer}
         if also:  # the coder may not touch a journey, so the decision is written into it here
             acc = {**acc, "frozen": [{**f, "goal": f"{f['goal']} Decided {now_iso()[:10]}: {also[f['id']]}"}
                                      if f["id"] in also else f for f in acc["frozen"]]}
+            self._freeze({**s, "acceptance": acc}, self.ops.ensure_tree(s))
         return {"go": back, "acceptance": acc, "supervised": back == "pick", "tries": tries,
                 "decided": [answer[:600]], "note": f"decided: {answer[:260]}",
-                "feedback": [f"Your question ({question[:600]}) was decided: {answer}"]}
+                "feedback": [f"Your question ({question[:600]}) was decided: {answer}",
+                             *(s["ask"].get("feedback") or [])]}
 
     def finish(self, s: RunState) -> dict:
         outcome = s.get("outcome") or "failed"
@@ -1221,7 +1243,7 @@ class Steps(newapp.NewSteps):
             urgent = str((s.get("verdict") or {}).get("critical") or "") if new[0] and \
                 release_candidate(s)[0] == "yes" and self._task(s).get("type") == "bugfix" else ""
             handover = self.ops.do("record", outcome, s["spec"], note, *new, urgent[:300])
-        if outcome == "blocked" and self.ops.unattended and s.get("ask"):
+        if outcome == "blocked" and self.ops.night and s.get("ask"):
             self.ops.do("ask_owner", f"{s.get('task_id')} is blocked", s.get("note") or "",
                         "the graph run stopped on a question only a person can answer")
         loops = (s.get("tries") or {}).get("again", 0)
@@ -1317,7 +1339,7 @@ class Steps(newapp.NewSteps):
         if bad:
             return {"go": "ok", "note": bad, "left": [bad], "tries": tries}
         state, note = got["state"], got["note"][:300]
-        if state == "late" and not self.ops.unattended and not tries.get("told"):
+        if state == "late" and not self.ops.night and not tries.get("told"):
             return {"go": "ask", "note": note, "tries": tries, "ask": {"back": "launched", "question":
                     f"{note}. Open Play Console, Publishing overview, in your browser and answer with what "
                     "it says: in review, rejected and why, or waiting for a button. Press nothing."}}
@@ -1341,7 +1363,7 @@ class Steps(newapp.NewSteps):
         left = [*(s.get("left") or []), *(got or {}).get("alarms", []), *filter(None, (bad, stuck))]
         if "NOT updated" in (got or {}).get("checkout", ""):
             left.append(got["checkout"])
-        if self.ops.unattended:
+        if self.ops.night:
             told, bad = self._beside("waiting mail was not sent", "night_mail")
             self.ops.say(f"  {bad or told}")
             left += filter(None, [bad])
@@ -1654,7 +1676,7 @@ def build(ops: Ops, saver=None, stop_before: tuple[str, ...] = ()):
         fn, to = getattr(steps, name), routes(group, name)
 
         def node(s: RunState) -> dict:
-            if ops.unattended and name in LONG and ops.minutes() > int(ops.cfg.get("night_minutes") or 90):
+            if ops.night and name in LONG and ops.minutes() > int(ops.cfg.get("night_minutes") or 90):
                 raise NotYet(f"tonight's time is used up before '{name}'")
             ops.say(f"▶ {name}")
             t0 = time.time()
@@ -1772,10 +1794,10 @@ def move_in(home: Path, app: Path) -> None:
 
 
 def run(project: Path, *, stop_before: str = "", unattended: bool = False, coder: str = "",
-        reviewer: str = "", ops_factory=Ops, **ask) -> int:
+        reviewer: str = "", night: bool = False, ops_factory=Ops, **ask) -> int:
     """One run, to its end or to the next place where it has to stop."""
     how = dict(stop_before=stop_before, unattended=unattended, coder=coder, reviewer=reviewer,
-               ops_factory=ops_factory)
+               night=night or unattended, ops_factory=ops_factory)
     got = _run(project, **how, **ask)
     if isinstance(got, Path):
         move_in(project, got)
@@ -1785,7 +1807,7 @@ def run(project: Path, *, stop_before: str = "", unattended: bool = False, coder
 
 def _run(project: Path, task_spec: str = "", answer: str = "", new: bool = False,
         stop_before: str = "", unattended: bool = False, coder: str = "",
-        reviewer: str = "", request: str = "", idea: str = "", ops_factory=Ops) -> int | Path:
+        reviewer: str = "", request: str = "", idea: str = "", night: bool = False, ops_factory=Ops) -> int | Path:
     from langgraph.checkpoint.sqlite import SqliteSaver
     from langgraph.types import Command
     current, db, lock_path = _paths(project)
@@ -1804,7 +1826,7 @@ def _run(project: Path, task_spec: str = "", answer: str = "", new: bool = False
         # One attempt per night against a tool that stays dead, then give the slot back.
         if resume and cur["status"] in ("running", "tool_down"):
             cur["resumes"] = int(cur.get("resumes") or 0) + 1
-            if unattended and cur["resumes"] > int(agents.config().get("max_resumes") or 3):
+            if night and cur["resumes"] > int(agents.config().get("max_resumes") or 3):
                 print(f"graph: gave up on {cur['run_id']} after {cur['resumes'] - 1} resumes")
                 resume = False
         if stop_before and stop_before not in STEPS:
@@ -1819,7 +1841,7 @@ def _run(project: Path, task_spec: str = "", answer: str = "", new: bool = False
         if not resume:
             cur = {"run_id": f"{datetime.now():%Y%m%d-%H%M%S-%f}"[:-3], "started": now_iso(),
                    **({"new_app": True} if idea else {})}
-        ops = ops_factory(project, cur["run_id"], unattended, coder, reviewer)
+        ops = ops_factory(project, cur["run_id"], unattended, coder, reviewer, night)
         with SqliteSaver.from_conn_string(str(db)) as saver:
             # A new app's run stops where the app's own work begins, to move into its folder.
             stops = tuple(filter(None, (stop_before, "start" if cur.get("new_app") else "")))
@@ -1828,10 +1850,11 @@ def _run(project: Path, task_spec: str = "", answer: str = "", new: bool = False
                          "idea": idea, "at": "idea" if idea else "start", "trail": [], "left": [],
                          "decided": []}
 
-            def pause() -> None:
-                """Not the end: stop the phone this run started, and close the night."""
+            def pause(asks: Any = None) -> None:
+                """Not the end: stop the phone this run started, and close the night, unless a
+                question is on its way to the orchestrator who is there tonight."""
                 Steps(ops)._beside("emulators were not stopped", "phones_after")
-                if unattended and not cur.get("new_app"):
+                if night and not asks and not cur.get("new_app"):
                     Steps(ops).night_over()
             if resume:
                 had, ahead = inside(app, cfg)
@@ -1849,7 +1872,7 @@ def _run(project: Path, task_spec: str = "", answer: str = "", new: bool = False
                     print(f"graph: already stopped before '{stop_before}'")
                     return 0
                 ops.say(f"continuing {cur['run_id']} at {ahead or 'start'}")
-                if unattended and ahead != "start" and not cur.get("new_app"):
+                if night and ahead != "start" and not cur.get("new_app"):
                     ops.run_due()  # finishing it counts as the app's day
             save_json(current, {**cur, "status": "running", "question": ""})
             try:
@@ -1875,7 +1898,7 @@ def _run(project: Path, task_spec: str = "", answer: str = "", new: bool = False
                 question = asks[0]["question"] if asks else ""
                 save_json(current, {**cur, "status": "waiting" if asks else "stopped",
                                     "question": question})
-                pause()
+                pause(asks)
                 ops.say((f"QUESTION FOR THE ORCHESTRATOR: {question}\n  devteam graph {project.name} "
                          "--answer \"<answer, or stop>\"" if asks else
                          f"stopped before '{ahead}' as asked; the next "

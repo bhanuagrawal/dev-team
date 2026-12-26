@@ -387,6 +387,37 @@ class Runs(unittest.TestCase):
                                                       "flow": flow}), [], n)["new_flow"]["max_steps"]
             self.assertLessEqual(max(asked, got), ux_flow.MAX_STEPS_CAP)
 
+    def test_out_of_tries_asks_the_orchestrator(self):
+        self.does["walk"] = [walked("passed"), *[walked("failed", "stuck")] * 3, walked("passed")]
+        self.assertEqual(self.go(night=True), 3)
+        self.assertIn("The coder is out of tries", self.out)
+        self.assertNotIn("night_mail", self.verbs())  # the night is not over
+        coded = len(self.coded)
+        self.assertEqual(self.go(night=True, answer="retry: open-notes: the update screen counts as done"), 0)
+        self.assertEqual(len(self.coded), coded)
+        goal = json.loads((self.tree / "docs/ux-flows.json").read_text())["flows"][0]["goal"]
+        self.assertTrue(goal.endswith("open-notes: the update screen counts as done"), goal)
+        self.assertIn("night_mail", self.verbs())
+
+    def test_the_orchestrator_can_send_it_back_drop_it_or_pass_it_on(self):
+        for answer, rc in (("use the other field", 3), ("stop", 1), ("owner: allow the camera", 4)):
+            with self.subTest(answer):
+                self.setUp()
+                self.does["gates"] = [["no"]]
+                self.assertEqual(self.go(night=True), 3)
+                coded = len(self.coded)
+                self.assertEqual(self.go(night=True, answer=answer), rc)
+                self.assertEqual(len(self.coded) - coded, 1 if rc == 3 else 0)
+                self.assertEqual("ask_owner" in self.verbs(), rc == 4)
+                if rc == 3:
+                    self.assertIn("use the other field", self.coded[-1][1])
+
+    def test_answers_do_not_go_on_forever(self):
+        self.does["gates"] = [["no"]]
+        self.assertEqual(self.go(night=True), 3)
+        for want in (3, 3, 1):
+            self.assertEqual(self.go(night=True, answer="again"), want)
+
     def test_deciding_cannot_go_round_forever(self):
         block = {"verdict": "block", "findings": FIX["findings"], "note": "breaks P1",
                  "rules": SHIP["rules"]}
@@ -445,8 +476,9 @@ class Runs(unittest.TestCase):
 
     def test_a_change_that_never_passes_review_is_not_released(self):
         self.answers["review"] = [FIX]
-        self.assertEqual(self.go(), 1)
+        self.assertEqual(self.go(), 3)
         self.assertEqual(len(self.coded), 3)
+        self.assertEqual(self.go(answer="stop"), 1)
         self.assertNotIn("release", self.verbs())
         self.assertNotIn("walk", self.verbs())
         self.assertIn("failed", self.recorded())
@@ -454,7 +486,7 @@ class Runs(unittest.TestCase):
     def test_all_failures_together_share_one_total(self):
         self.does.update(gates=[["no string"], []], walk=[walked("failed", "no button")])
         self.answers["review"] = [FIX, FIX, SHIP]
-        self.assertEqual(self.go(), 1)
+        self.assertEqual(self.go(), 3)
         self.assertLessEqual(len(self.coded), 5)
         self.assertNotIn("release", self.verbs())
 
@@ -647,7 +679,7 @@ class Runs(unittest.TestCase):
         self.assertIn("uploads the notes", self.coded[1][1])
         self.answers["review"] = [broken]
         self.calls.clear()
-        self.assertEqual(self.go(), 1)
+        self.assertEqual(self.go(), 3)
         self.assertNotIn("release", self.verbs())
 
     def test_every_rule_is_judged_by_name_and_the_served_one_is_shown_whole(self):

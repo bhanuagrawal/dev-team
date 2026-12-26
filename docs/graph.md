@@ -67,9 +67,12 @@ orchestrator. Its job:
 
 1. **Start the right one, in the owner's own words.** A new app: `new --idea`. Something
    they want in an app: `--request`. Otherwise plain `graph <project>`.
-2. **Answer the question** (exit code 3) with `--answer`: decide it yourself. The product
-   rules stand: change the work, never the rule. Bring in the owner only for money, a
-   password or code, a legal tick, or a hand on their own phone, and ask for that one thing.
+2. **Answer the question** (exit code 3) with `--answer`: look for the real cause first, then
+   decide it yourself. A blocked coder, a reviewer's objection and a step that is out of tries
+   all ask. A question names its answers; three work everywhere or where it says so: `stop`
+   drops the task, `owner: <the one thing>` is for money, a password or code, a legal tick or a
+   hand on their own phone, and `retry` does the step again. The product rules stand: change
+   the work, never the rule.
 3. **Unblock.** Do the browser work a run lists as "still open" and prove it with
    `devteam connections <project>`.
 4. **Run it again** on exit code 5. It continues at the step that stopped.
@@ -78,13 +81,17 @@ orchestrator. Its job:
 It never skips, repeats or reorders a step, edits code beside a run, or calls `release` or
 `promote` itself. If a step is wrong, the step is fixed in `team/graph.py`.
 
-**At night** `scripts/nightly.sh` runs one command, `devteam graph <app> --unattended`. The run asks whether today is the app's day, and on any other day
-only the production question, the alarm and the mail are left of it. A run that stopped half way
-goes on the next night, whatever the day. After `night_minutes` (`config/graph.json`) no long
-step is started, so the next app gets its turn; a release already begun is followed to its end.
+**At night** `scripts/nightly.sh` opens an orchestrator session on the app's run day, or when a
+run stopped half way, in whichever tool is set (Claude, OpenCode, Antigravity). It drives
+`devteam graph <app> --night` (`team/night.py`): the run is a process of its own, and the command
+follows it for up to nine minutes at a time. Exit code 6 means still working: same command again.
+It ends the report when the command ends with 0, 1, 2 or 4; on 5 it runs it once more, unless
+tonight's time is used up. After `night_minutes` (`config/graph.json`) no long step is started, so
+the next app gets its turn; a release already begun is followed to its end.
 
-With `--unattended` nobody drives. An AI that is not the coder then stands in for questions
-about the work, twice a run at most; what needs the owner ends the run as blocked.
+On any other day no AI is started: `--unattended` does only production, the alarm and the mail.
+The same command ends a night whose session died or left a question open. Then nobody drives, and
+an AI that is not the coder answers questions about the work, twice a run at most.
 
 ## A new app (`team/newapp.py`)
 

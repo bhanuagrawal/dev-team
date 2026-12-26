@@ -22,6 +22,7 @@ devteam status <project>      # where the project stands: delivery ref, plan bas
                               # commits that moved main past it, queue
 ```
 
+**"Run workflow for <app>" means: drive `devteam graph <app>`** (at night `--night`), any time.
 Running `devteam graph`? Then the sequence is code's and yours is the five-point job in
 `docs/graph.md` → "The orchestrator"; `devteam graph --map <step>` explains the step you
 are in, its data and what is still missing there. Otherwise:

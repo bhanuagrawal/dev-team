@@ -288,11 +288,14 @@ def cmd_graph(args: argparse.Namespace) -> int:
     if args.status:
         print(graph.status(project))
         return 0
+    from team import night
+    if args.night and not os.environ.get(night.INSIDE):
+        return night.follow(project, args.answer or "")
     spec = str(task_spec_path(project, args.task_spec).resolve()) if args.task_spec else ""
     return graph.run(project, task_spec=spec, answer=args.answer or "", new=args.new,
                      stop_before=args.stop_before or "", unattended=args.unattended,
                      coder=args.coder or "", reviewer=args.reviewer or "",
-                     request=args.request or "")
+                     request=args.request or "", night=args.night)
 
 
 def _graph_new(args: argparse.Namespace) -> int:
@@ -4941,8 +4944,11 @@ def main() -> None:
     gr.add_argument("--map", nargs="?", const="", metavar="STEP",
                     help="every step, its parts, the data it reads and writes, what is missing; "
                          "or one step or component")
+    gr.add_argument("--night", action="store_true",
+                    help="tonight's run, driven by you: starts it or follows it, and comes back within "
+                         "nine minutes. Exit code 6: still running, same command again")
     gr.add_argument("--unattended", action="store_true",
-                    help="nobody can answer: a question is mailed and the run ends blocked")
+                    help="nobody drives: an AI that is not the coder answers twice at most, then it stops")
     gr.add_argument("--coder", choices=["claude-sub", "agy-sub", "opencode-sub"])
     gr.add_argument("--reviewer", choices=["claude-sub", "agy-sub", "opencode-sub"])
     gr.set_defaults(fn=cmd_graph)

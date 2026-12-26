@@ -1416,7 +1416,8 @@
    "goes": {
     "ok": "all pass",
     "fix": "back to the coder, at most twice",
-    "stop": "out of tries"
+    "stop": "out of tries, and the orchestrator's answers did not help either",
+    "ask": "out of tries: the orchestrator looks and decides"
    },
    "verbs": []
   },
@@ -1451,8 +1452,8 @@
    "goes": {
     "ok": "ship it",
     "fix": "bugs found: back to the coder",
-    "ask": "needs a decision",
-    "stop": "out of tries"
+    "ask": "needs a decision; or out of tries",
+    "stop": "out of tries, and the orchestrator's answers did not help either"
    },
    "verbs": []
   },
@@ -1472,7 +1473,8 @@
    "goes": {
     "ok": "every rule holds",
     "fix": "a rule is broken: change the code, never the rule",
-    "stop": "out of tries"
+    "stop": "out of tries, and the orchestrator's answers did not help either",
+    "ask": "out of tries: the orchestrator looks and decides"
    },
    "verbs": []
   },
@@ -1534,8 +1536,8 @@
    "goes": {
     "ok": "live",
     "fix": "it does not build, does not fit main, or does not answer",
-    "ask": "a database change needs a hand",
-    "stop": "out of tries"
+    "ask": "a database change needs a hand; or out of tries",
+    "stop": "out of tries, and the orchestrator's answers did not help either"
    },
    "verbs": []
   },
@@ -1627,8 +1629,8 @@
    "goes": {
     "ok": "all journeys reached their goal",
     "fix": "a journey failed: back to the coder",
-    "ask": "a wall only a person can pass",
-    "stop": "out of tries"
+    "ask": "a wall only a person can pass; or out of tries",
+    "stop": "out of tries, and the orchestrator's answers did not help either"
    },
    "verbs": []
   },
@@ -1659,7 +1661,8 @@
    "goes": {
     "ok": "pass",
     "fix": "back to the coder",
-    "stop": "out of tries"
+    "stop": "out of tries, and the orchestrator's answers did not help either",
+    "ask": "out of tries: the orchestrator looks and decides"
    },
    "verbs": []
   },
