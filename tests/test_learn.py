@@ -103,13 +103,13 @@ class Answers(unittest.TestCase):
             with self.assertRaises(ValueError):
                 learn.parse_answer(bad)
 
-    def test_only_a_rough_run_has_something_to_learn(self):
+    def test_smooth_or_rough_is_said_first(self):
         def t(step, go="ok"):
             return {"step": step, "go": go, "note": "n", "s": 60}
         smooth = [t("develop"), t("review", "fix"), t("develop"), t("review"), t("walk")]
-        self.assertEqual(learn.facts({"outcome": "shipped", "trail": smooth}), [])
-        self.assertTrue(learn.facts({"outcome": "shipped", "trail": [*smooth, t("walk", "fix")]}))
-        self.assertTrue(learn.facts({"outcome": "failed", "trail": smooth}))
+        self.assertTrue(learn.facts({"outcome": "shipped", "trail": smooth})[0].startswith("smooth"))
+        self.assertTrue(learn.facts({"outcome": "shipped", "trail": [*smooth, t("walk", "fix")]})[0].startswith("rough"))
+        self.assertTrue(learn.facts({"outcome": "failed", "trail": smooth})[0].startswith("rough"))
         self.assertEqual(learn.facts({"outcome": "no_work", "trail": []}), [])
 
 

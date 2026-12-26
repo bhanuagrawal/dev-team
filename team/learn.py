@@ -37,15 +37,16 @@ PROTECTED = re.compile(r"^(team/(learn|doors|verify|core_walk|promote|autopromot
                        r"|config/(graph|promote|usage|schedule)\.json|config/mail|AGENTS\.md|PRODUCT\.md"
                        r"|scripts/|setup\.sh|requirements|\.gitignore)")
 MOST_LINES = 600
-ANSWERS = """- nothing: <why it was bad luck, or right as it is>
+ANSWERS = """- nothing: <why it is right as it is, or was bad luck>
 - team: <what in the dev-team pipeline must change, and why>. It is built, tested, reviewed and live from the next run
 - app: <a fault of the app that nobody has written down>. The planner gets it
 - owner: <the one question only the owner can answer>. It is mailed"""
 
 
 def facts(s: dict) -> list[str]:
-    """What went badly in this run, from its own trail. [] when there is nothing to learn: one
-    round of fixes after a review is the team working as it should."""
+    """How this run did, from its own trail: every run that built something is looked back on
+    (owner, 2026-12-26). [] when nothing was built. The first row says smooth or rough; one round
+    of fixes after a review is the team working as it should."""
     if s.get("outcome") not in ("shipped", "failed", "blocked"):
         return []
     trail = s.get("trail") or []
@@ -54,17 +55,20 @@ def facts(s: dict) -> list[str]:
     asked = [t for t in trail if t["step"] == "ask"]
     rounds = sum(1 for t in trail if t["step"] == "develop") - 1
     stuck = any(t["step"] in ("walk", "verify", "deploy") and t["go"] != "ok" for t in trail)
-    if s["outcome"] == "shipped" and not (asked or stuck or rounds >= 2):
-        return []
+    smooth = s["outcome"] == "shipped" and not (asked or stuck or rounds >= 2)
     minutes = sum(int(t.get("s") or 0) for t in trail) // 60
-    return [f"ended {s['outcome']} after {minutes} minutes and {max(rounds, 0)} round(s) of fixes",
+    slow = sorted(trail, key=lambda t: -int(t.get("s") or 0))[:3]
+    return [f"{'smooth' if smooth else 'rough'}: ended {s['outcome']} after {minutes} minutes and "
+            f"{max(rounds, 0)} round(s) of fixes",
+            "longest steps: " + ", ".join(f"{t['step']} {int(t.get('s') or 0) // 60} min" for t in slow),
             *rows[-12:], *[f"question decided: {t['note'][:220]}" for t in asked[-4:]]]
 
 
 def question(rows: list[str], folder: Path, wrong: str = "") -> str:
     return ((f"That answer could not be used: {wrong}\n" if wrong else "")
-            + "HOW DID THIS RUN DO? It did not go smoothly:\n" + "\n".join(f"- {r}" for r in rows)
-            + f"\nRead its log ({folder / 'run.log'}) and find the real cause: the app, the pipeline, or bad luck. "
+            + "HOW DID THIS RUN DO? Check it, and change something only if it is needed:\n" + "\n".join(f"- {r}" for r in rows)
+            + f"\nRead its log ({folder / 'run.log'}). When something went badly or took too long, find "
+            "the real cause: the app, the pipeline, or bad luck. Most runs need no change. "
             "When the owner is with you, ask them too how it went and if something should change. You only "
             "answer; the graph makes the change. One of:\n" + ANSWERS)
 
@@ -268,13 +272,12 @@ class Learn:
 
     def facts(self, s) -> dict:
         rows = facts(s)
-        return {"go": "due" if rows else "not_due", "note": rows[0] if rows else "nothing to learn from this run"}
+        return {"go": "due" if rows else "not_due", "note": rows[0] if rows else "nothing was built"}
 
     def reflect(self, s) -> dict:
         rows, tries = facts(s), dict(s.get("tries") or {})
         if self.ops.unattended:
-            return {"go": "ok", "note": "nobody drives, so nobody looked back",
-                    "left": ["this run did not go smoothly and nobody looked back: " + "; ".join(rows)[:400]]}
+            return {"go": "ok", "note": "nobody drives, so nobody looked back", "left": [] if rows[0].startswith("smooth") else ["this run did not go smoothly and nobody looked back: " + "; ".join(rows)[:400]]}
         from langgraph.types import interrupt
         answer = str(interrupt({"question": question(rows, self.ops.dir, (s.get("lesson") or {}).get("wrong") or "")}))
         try:

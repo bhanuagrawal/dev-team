@@ -326,9 +326,16 @@ class Runs(unittest.TestCase):
         self.does["walk"] = [walked("passed"), walked("failed", "stuck"), walked("passed")]
         return self.go(coder="claude-sub", **kw)
 
-    def test_a_smooth_run_is_not_asked_about(self):
+    def test_a_smooth_run_is_looked_at_too(self):
         self.look = ""
-        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.go(), 3)
+        self.assertIn("- smooth: ended shipped", self.out)
+        self.assertEqual(self.go(answer="nothing: all good"), 0)
+        self.assertNotIn("team_copy", self.verbs())
+
+    def test_a_run_that_built_nothing_is_not_asked_about(self):
+        self.look, self.due = "", ("not_due", "tomorrow")
+        self.assertEqual(self.go(night=True), 2)
         self.assertNotIn("HOW DID THIS RUN DO?", self.out)
 
     def test_the_team_changes_itself_and_somebody_else_reviews_it(self):
@@ -395,7 +402,8 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.verbs(), [
             "phones_before", "adapt", "health", "collect", "judge", "save-plan", "pick", "worktree",
             "gates", "walk", "walk", "verify", "release", "record",
-                                        "page_gaps", "pictures", "to_users", "after_launch", "tidy", "phones_after", "report"])
+                                        "page_gaps", "pictures", "to_users", "after_launch", "phones_after", "phones_before",  # it paused for "how did this run do?"
+            "tidy", "phones_after", "report"])
         self.assertEqual({b for b, _ in self.coded}, {"claude-sub"})
         self.assertEqual({b for _, b, _ in self.asked}, {"agy-sub"})
         walks = [c for c in self.calls if c[0] == "walk"]

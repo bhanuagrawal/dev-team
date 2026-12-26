@@ -296,7 +296,7 @@
     "second",
     "merge"
    ],
-   "today": "its own graph; a smooth run passes straight through"
+   "today": "its own graph; a run that built nothing passes straight through"
   },
   {
    "id": "close",
@@ -1903,7 +1903,7 @@
    "verbs": []
   },
   "facts": {
-   "does": "Did this run go smoothly?",
+   "does": "How did this run go?",
    "parts": [
     {
      "who": "code",
@@ -1917,8 +1917,8 @@
     "run"
    ],
    "goes": {
-    "due": "something went badly",
-    "not_due": "smooth, or nothing was built"
+    "due": "something was built: the orchestrator looks at it",
+    "not_due": "nothing was built"
    },
    "verbs": []
   },
