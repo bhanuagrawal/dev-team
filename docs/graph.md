@@ -13,6 +13,7 @@ devteam graph <project> --request "<words>"    # the owner asked for this: judge
 devteam graph new --idea "<words>"             # an app that does not exist yet
 devteam graph <project> --task-spec <id>       # this task, no planning
 devteam graph <project> --status               # each step, its result, what is next
+devteam graph <project> --watch                # the run live, until it stops; only looks
 devteam graph <project> --answer "<text>"      # answer its question ("stop" ends it)
 devteam graph --diagram                        # the picture, drawn from the code
 ```
@@ -75,8 +76,11 @@ orchestrator. Its job:
    the work, never the rule.
 3. **Unblock.** Do the browser work a run lists as "still open" and prove it with
    `devteam connections <project>`.
-4. **Run it again** on exit code 5, and on 6: a session's command follows the run for nine
+4. **Run it again** on exit code 5, and on 6: a session's command follows the run for two
    minutes at a time (`team/night.py`), and 6 means it is still working. It continues at the step that stopped.
+   **Between two calls, say in one or two plain sentences what just happened** (owner, 2026-12-26:
+   *"so that I can also not in a black box"*). The command prints it: each step, each command the
+   coding AI runs, each tap of a walk (`team/watch.py`).
 5. **Report** the outcome, the version, what was decided and how to undo it.
 
 It never debugs an app instead of starting a run, skips, repeats or reorders a step, edits code beside a run, or calls `release` or

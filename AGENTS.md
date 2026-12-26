@@ -16,8 +16,10 @@ python3 cli.py graph <project>                                             # "ru
 python3 cli.py graph <project> --answer "<your decision>"                  # it asked you something
 ```
 
-A run takes long, so the command comes back within ten minutes (allow it that): exit code 6
-means still working, and plain `graph <project>` follows it. You are the orchestrator: start it, answer it, report it (`docs/graph.md` → "The
+A run takes long, so the command comes back about every two minutes with what the run did: exit
+code 6 means still working, and plain `graph <project>` follows it. **Each time, tell the owner in
+one or two plain sentences what just happened**, then follow it again: a run is never a black box
+(owner, 2026-12-26). `graph <project> --watch` shows it live in a terminal. You are the orchestrator: start it, answer it, report it (`docs/graph.md` → "The
 orchestrator"). **Do not look for the cause, open the app's code to fix it, or make a branch**:
 finding and fixing the cause is the coder's step inside the graph, and somebody else reviews it.
 `release` and `worktree-start` refuse outside a run, and git refuses app code on `main`

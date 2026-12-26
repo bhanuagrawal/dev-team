@@ -291,6 +291,9 @@ def cmd_graph(args: argparse.Namespace) -> int:
         print(graph.status(project))
         return 0
     from team import night
+    if args.watch:
+        from team import watch
+        return watch.live(project, lambda: night._alive(project))
     if not os.environ.get(night.INSIDE) and not args.unattended and (args.night or not sys.stdout.isatty()):
         ask = [x for flag in ("answer", "request", "task_spec", "stop_before", "coder", "reviewer")
                if getattr(args, flag) for x in ("--" + flag.replace("_", "-"), getattr(args, flag))]
@@ -4947,6 +4950,8 @@ def main() -> None:
     gr.add_argument("--answer", help="answer the question the run is waiting on ('stop' ends it)")
     gr.add_argument("--new", action="store_true", help="drop the open run and start another")
     gr.add_argument("--status", action="store_true", help="what each step did, and what is next")
+    gr.add_argument("--watch", action="store_true",
+                    help="show the run live, every command and tap, until it stops; only looks")
     gr.add_argument("--diagram", action="store_true", help="print the graph as Mermaid")
     gr.add_argument("--map", nargs="?", const="", metavar="STEP",
                     help="every step, its parts, the data it reads and writes, what is missing; "
