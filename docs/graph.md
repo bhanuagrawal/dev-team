@@ -87,9 +87,11 @@ It never debugs an app instead of starting a run, skips, repeats or reorders a s
 `promote` itself. If a step is wrong, the step is fixed in `team/graph.py`.
 
 **Looking back** (`team/learn.py`, the component before the close). Every run that executed ends by
-asking you: how did it do, and does something need to change? It says smooth or rough, and what
-took longest; most runs need nothing. Read its log, ask the owner when they are with you, and answer `nothing`, `team`, `app` or `owner`
-with the reason. For `team` the graph's coder changes this repository in a copy, every test runs,
+asking the orchestrator: how did it do, and does something need to change? It says smooth or rough, and what
+took longest; most runs need nothing. The orchestrator reads the log, decides itself, and only involves the
+owner (`owner:`) in extreme cases, answering `nothing`, `team`, `app` or `owner` with the reason. Capped at
+`max_tries.learn` (1) reflection/pipeline-fix cycle per run and `max_tries.learn_fixes` (2) fix rounds inside it.
+For `team` the graph's coder changes this repository in a copy, every test runs,
 a fresh reviewer session reviews it, and it is live from the next run (owner, 2026-12-26: *"let
 pipeline fixes go live by themselves"*). A change to a lock, a limit or an existing test, or
 one that checks less, is kept on its branch until the owner says yes.

@@ -73,8 +73,8 @@ def question(rows: list[str], folder: Path, wrong: str = "") -> str:
             + "HOW DID THIS RUN DO? Check it, and change something only if it is needed:\n" + "\n".join(f"- {r}" for r in rows)
             + f"\nRead its log ({folder / 'run.log'}). When something went badly or took too long, find "
             "the real cause: the app, the pipeline, or bad luck. Most runs need no change. "
-            "When the owner is with you, ask them too how it went and if something should change. You only "
-            "answer; the graph makes the change. One of:\n" + ANSWERS)
+            "Decide yourself; only involve the owner (via `owner:`) in extreme cases (money, credentials, "
+            "legal/policy, or irreversible calls). You only answer; the graph makes the change. One of:\n" + ANSWERS)
 
 
 def parse_answer(text: str) -> tuple[str, str]:
@@ -275,6 +275,9 @@ class Learn:
     ops: Any
 
     def facts(self, s) -> dict:
+        limit = int((self.ops.cfg.get("max_tries") or {}).get("learn", 1))
+        if (s.get("tries") or {}).get("learn", 0) >= limit:
+            return {"go": "not_due", "note": f"already reflected {limit} time(s) in this run"}
         rows = facts(s)
         return {"go": "due" if rows else "not_due", "note": rows[0] if rows else "nothing ran"}
 
@@ -291,6 +294,7 @@ class Learn:
             if tries["reflect"] > 2:
                 return {"go": "ok", "tries": tries, "note": "no usable answer", "left": [f"looking back: {answer[:300]}"]}
             return {"go": "again", "tries": tries, "lesson": {"wrong": str(exc)}, "note": str(exc)}
+        tries["learn"] = tries.get("learn", 0) + 1
         said = {"note": f"{kind}: {words}"[:300], "tries": tries, "learned": [f"{kind}: {words}"[:600]]}
         if kind == "app":
             self.ops.do("noticed", words)
@@ -317,9 +321,10 @@ class Learn:
         return {"go": "stop", "note": why[:300], "left": [line], "lesson": {}}
 
     def _redo(self, s, wrong: list[str]) -> dict:
+        limit = int((self.ops.cfg.get("max_tries") or {}).get("learn_fixes", 2))
         les = {**s["lesson"], "wrong": wrong, "rounds": s["lesson"].get("rounds", 0) + 1}
-        if les["rounds"] > 2:
-            return self._drop(s, f"it still fails after 2 fixes: {wrong[0][:200]}")
+        if les["rounds"] > limit:
+            return self._drop(s, f"it still fails after {limit} fixes: {wrong[0][:200]}")
         return {"go": "fix", "lesson": les, "note": wrong[0][:300]}
 
     @never_in_the_way

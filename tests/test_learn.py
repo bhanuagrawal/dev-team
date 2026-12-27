@@ -116,6 +116,14 @@ class Answers(unittest.TestCase):
         self.assertTrue(got[0].startswith("rough: ended no_work"))
         self.assertTrue(any("judge → pick" in row for row in got))
 
+    def test_reflection_cap_stops_repeat_in_same_run(self):
+        class Dummy(learn.Learn):
+            ops = type("Ops", (), {"cfg": {"max_tries": {"learn": 1, "learn_fixes": 2}}})()
+        d = Dummy()
+        s = {"outcome": "shipped", "trail": [{"step": "develop", "go": "ok", "note": "n", "s": 60}], "tries": {"learn": 1}}
+        self.assertEqual(d.facts(s)["go"], "not_due")
+        self.assertIn("already reflected 1 time(s)", d.facts(s)["note"])
+
 
 if __name__ == "__main__":
     unittest.main()
