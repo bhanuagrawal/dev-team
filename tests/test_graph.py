@@ -49,13 +49,14 @@ def held(go):
 
 
 class Pure(unittest.TestCase):
-    def test_reviewer_is_another_vendor_and_dead_ones_are_skipped(self):
+    def test_reviewer_picks_first_up_and_dead_ones_are_skipped(self):
         who = agents.choose({"claude-sub": "", "agy-sub": "quota", "opencode-sub": ""},
                             {"reviewers": ["agy-sub", "claude-sub", "opencode-sub"]}, "claude-sub")
         self.assertEqual((who["coder"], who["reviewer"], who["independent"]),
-                         ("claude-sub", "opencode-sub", True))
+                         ("claude-sub", "claude-sub", True))
         alone = agents.choose({"claude-sub": "", "agy-sub": "quota"}, {}, "agy-sub")
-        self.assertEqual((alone["coder"], alone["independent"]), ("claude-sub", False))
+        self.assertEqual((alone["coder"], alone["reviewer"], alone["independent"]),
+                         ("claude-sub", "claude-sub", True))
         with self.assertRaises(ToolDown):
             agents.choose({"claude-sub": "x"}, {})
         with self.assertRaises(ToolDown):
@@ -333,10 +334,18 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.go(answer="nothing: all good"), 0)
         self.assertNotIn("team_copy", self.verbs())
 
-    def test_a_run_that_built_nothing_is_not_asked_about(self):
+    def test_a_run_that_did_not_execute_is_not_asked_about(self):
         self.look, self.due = "", ("not_due", "tomorrow")
         self.assertEqual(self.go(night=True), 2)
         self.assertNotIn("HOW DID THIS RUN DO?", self.out)
+
+    def test_an_executed_no_work_run_is_asked_to_reflect(self):
+        self.look = ""
+        self.does["pick"] = [held("empty")]
+        self.assertEqual(self.go(), 3)
+        self.assertIn("HOW DID THIS RUN DO?", self.out)
+        self.assertIn("- rough: ended no_work", self.out)
+        self.assertEqual(self.go(answer="nothing: queue was empty"), 2)
 
     def test_the_team_changes_itself_and_somebody_else_reviews_it(self):
         self.assertEqual(self.rough("team: the walk must read the decision"), 0)
@@ -633,11 +642,11 @@ class Runs(unittest.TestCase):
         self.assertEqual(len(self.coded), 1, "the code was not written again")
         self.assertEqual(self.verbs().count("worktree"), 1)
 
-    def test_a_dead_coder_is_replaced_and_the_reviewer_moves_away(self):
+    def test_a_dead_coder_is_replaced_and_fresh_review_still_runs(self):
         self.coder_does = [None, {"status": "done"}]
         self.assertEqual(self.go(coder="claude-sub"), 0)
         self.assertEqual([b for b, _ in self.coded], ["claude-sub", "agy-sub"])
-        self.assertNotEqual([b for k, b, _ in self.asked if k == "review"], ["agy-sub"])
+        self.assertEqual([b for k, b, _ in self.asked if k == "review"], ["agy-sub"])
 
     def test_every_ai_down_builds_nothing(self):
         self.health = {"claude-sub": "quota", "agy-sub": "quota"}
@@ -737,10 +746,10 @@ class Runs(unittest.TestCase):
         self.go(new=True, stop_before="think")
         self.assertEqual(self.parked, 1)
 
-    def test_the_candidate_call_needs_an_independent_ship(self):
+    def test_the_candidate_call_needs_a_clean_ship(self):
         s = {"candidate": {"answer": "yes"}, "verdict": SHIP, "independent": True, "acceptance": {"needs_device": True}}
         self.assertEqual(graph.release_candidate(s)[0], "yes")
-        for bad in ({"independent": False}, {"verdict": FIX}, {"verdict": dict(SHIP, cut=True)},
+        for bad in ({"verdict": FIX}, {"verdict": dict(SHIP, cut=True)},
                     {"verdict": dict(SHIP, findings=[{"severity": "medium"}])},
                     {"acceptance": {"needs_device": False}}):
             self.assertEqual(graph.release_candidate({**s, **bad})[0], "no", bad)

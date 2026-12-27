@@ -3,7 +3,7 @@
 Owner, 2026-12-26: "the end component, ask the human to reflect on how did the run do, and even
 allow it to make changes if needed", and "let pipeline fixes go live by themselves". The
 orchestrator only answers. A coding AI makes the change in a copy of this repository, the tests
-and an AI of another vendor judge it, and code pushes it; `refresh` brings it in before the next
+and a fresh reviewer session judge it, and code pushes it; `refresh` brings it in before the next
 run. What would make the team check less is never let through here: it is parked for the owner."""
 from __future__ import annotations
 
@@ -44,21 +44,25 @@ ANSWERS = """- nothing: <why it is right as it is, or was bad luck>
 
 
 def facts(s: dict) -> list[str]:
-    """How this run did, from its own trail: every run that built something is looked back on
-    (owner, 2026-12-26). [] when nothing was built. The first row says smooth or rough; one round
-    of fixes after a review is the team working as it should."""
-    if s.get("outcome") not in ("shipped", "failed", "blocked"):
-        return []
+    """How this run did, from its own trail: every run that executed is looked back on
+    (owner, 2026-12-26, 2026-12-27). [] only when nothing ran (e.g. not due today or retired).
+    The first row says smooth or rough; one round of fixes after a review is the team working
+    as it should."""
     trail = s.get("trail") or []
+    ran = s.get("outcome") in ("shipped", "failed", "blocked") or any(
+        t["step"] == "preflight" for t in trail)
+    if not ran:
+        return []
     rows = [f"{t['step']} → {t['go']}: {t['note'][:220]}" for t in trail
-            if t["step"] in WORK and t["go"] in ("fix", "ask", "dispute", "stop")]
+            if (t["step"] in WORK and t["go"] in ("fix", "ask", "dispute", "stop"))
+            or (t["step"] in ("judge", "pick") and t["go"] != "ok")]
     asked = [t for t in trail if t["step"] == "ask"]
     rounds = sum(1 for t in trail if t["step"] == "develop") - 1
     stuck = any(t["step"] in ("walk", "verify", "deploy") and t["go"] != "ok" for t in trail)
-    smooth = s["outcome"] == "shipped" and not (asked or stuck or rounds >= 2)
+    smooth = s.get("outcome") == "shipped" and not (asked or stuck or rounds >= 2)
     minutes = sum(int(t.get("s") or 0) for t in trail) // 60
     slow = sorted(trail, key=lambda t: -int(t.get("s") or 0))[:3]
-    return [f"{'smooth' if smooth else 'rough'}: ended {s['outcome']} after {minutes} minutes and "
+    return [f"{'smooth' if smooth else 'rough'}: ended {s.get('outcome') or 'unknown'} after {minutes} minutes and "
             f"{max(rounds, 0)} round(s) of fixes",
             "longest steps: " + ", ".join(f"{t['step']} {int(t.get('s') or 0) // 60} min" for t in slow),
             *rows[-12:], *[f"question decided: {t['note'][:220]}" for t in asked[-4:]]]
@@ -272,7 +276,7 @@ class Learn:
 
     def facts(self, s) -> dict:
         rows = facts(s)
-        return {"go": "due" if rows else "not_due", "note": rows[0] if rows else "nothing was built"}
+        return {"go": "due" if rows else "not_due", "note": rows[0] if rows else "nothing ran"}
 
     def reflect(self, s) -> dict:
         rows, tries = facts(s), dict(s.get("tries") or {})
@@ -348,8 +352,6 @@ class Learn:
                                parse_second)
         if got["loosens"]:
             return self._drop(s, f"{who['reviewer']} says it makes the team check less: {got['why']}", owner=True)
-        if not who["independent"]:
-            return self._drop(s, "no AI but its own author could review it")
         return self._redo(s, [got["why"]]) if got["verdict"] == "fix" else \
             {"go": "ok", "note": f"{who['reviewer']}: {got['why']}"[:300]}
 

@@ -111,6 +111,10 @@ class Answers(unittest.TestCase):
         self.assertTrue(learn.facts({"outcome": "shipped", "trail": [*smooth, t("walk", "fix")]})[0].startswith("rough"))
         self.assertTrue(learn.facts({"outcome": "failed", "trail": smooth})[0].startswith("rough"))
         self.assertEqual(learn.facts({"outcome": "no_work", "trail": []}), [])
+        ran_no_work = [t("start", "due"), t("preflight"), t("judge", "pick"), t("pick", "empty")]
+        got = learn.facts({"outcome": "no_work", "trail": ran_no_work})
+        self.assertTrue(got[0].startswith("rough: ended no_work"))
+        self.assertTrue(any("judge → pick" in row for row in got))
 
 
 if __name__ == "__main__":

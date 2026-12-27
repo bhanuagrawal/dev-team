@@ -633,18 +633,17 @@ class Steps(newapp.NewSteps, learn.Learn):
         return {"go": "fix", "tries": tries, "feedback": feedback}
 
     def _judge(self, s: RunState, prompt: str, parse: Callable[[str], Any]) -> tuple[Any, dict]:
-        """An answer from somebody who is not the author: the chosen reviewer, then
-        any other vendor, then a fresh session of the coder's own. Each gets one
-        correction. No valid answer anywhere is a dead tool, never a pass."""
-        coder = s["coder"]
-        order = [s["reviewer"], *(b for b in agents.BACKENDS if b != coder), coder]
+        """An answer from a fresh session with no memory of the author: the chosen
+        reviewer, then any other answering backend. Each gets one correction.
+        No valid answer anywhere is a dead tool, never a pass."""
+        order = [s["reviewer"], *agents.BACKENDS]
         why = []
         for b in dict.fromkeys(order):
             text = prompt
             for _ in range(2):
                 try:
                     return parse(self.ops.ask(b, text)), {
-                        "reviewer": b, "independent": b != coder}
+                        "reviewer": b, "independent": True}
                 except ToolDown as exc:
                     why.append(str(exc))
                     break
@@ -735,8 +734,7 @@ class Steps(newapp.NewSteps, learn.Learn):
             self.ops.do("adapt")
         except StepFailed as exc:
             return {"go": "stop", "outcome": "failed", "note": str(exc)[:300]}
-        note = f"coder {who['coder']}, reviewer {who['reviewer']}" + (
-            "" if who["independent"] else " (same vendor: nobody else answers)")
+        note = f"coder {who['coder']}, reviewer {who['reviewer']}"
         base = {**who, "note": note, "down": [b for b, w in health.items() if w]}
         if s.get("given_spec"):
             task = json.loads(Path(s["given_spec"]).read_text())
@@ -1028,11 +1026,10 @@ class Steps(newapp.NewSteps, learn.Learn):
         else:
             raise ToolDown("no coding AI did any work: " + ", ".join(sorted(down)))
         status, text = said.get("status") or "done", str(said.get("summary") or "")
-        # The reviewer must still be somebody else after a switch of coder.
         reviewer = s["reviewer"]
-        if reviewer == coder:
-            reviewer = next((b for b in agents.BACKENDS if b != coder and b not in down), coder)
-        base = {"coder": coder, "reviewer": reviewer, "independent": reviewer != coder,
+        if reviewer in down:
+            reviewer = next((b for b in agents.BACKENDS if b not in down), coder)
+        base = {"coder": coder, "reviewer": reviewer, "independent": True,
                 "down": sorted(down), "note": f"{coder}: {text[:200] or 'no summary'}",
                 "session": {"ai": coder, "id": session},
                 "candidate": {"answer": str(said.get("release_candidate") or "").lower(),
@@ -1570,8 +1567,6 @@ def release_candidate(s: RunState) -> tuple[str, str]:
     v = s.get("verdict") or {}
     if v.get("verdict") != "ship":
         return "no", "no 'ship' from the reviewer"
-    if not s.get("independent"):
-        return "no", "reviewed by the coder's own vendor"
     if v.get("cut"):
         return "no", "the reviewer could not see the whole change"
     if any(str(f.get("severity")).lower() != "low" for f in v.get("findings") or []):

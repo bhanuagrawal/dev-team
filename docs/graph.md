@@ -86,11 +86,11 @@ orchestrator. Its job:
 It never debugs an app instead of starting a run, skips, repeats or reorders a step, edits code beside a run, or calls `release` or
 `promote` itself. If a step is wrong, the step is fixed in `team/graph.py`.
 
-**Looking back** (`team/learn.py`, the component before the close). Every run that built something ends by
+**Looking back** (`team/learn.py`, the component before the close). Every run that executed ends by
 asking you: how did it do, and does something need to change? It says smooth or rough, and what
 took longest; most runs need nothing. Read its log, ask the owner when they are with you, and answer `nothing`, `team`, `app` or `owner`
 with the reason. For `team` the graph's coder changes this repository in a copy, every test runs,
-an AI of another vendor reviews it, and it is live from the next run (owner, 2026-12-26: *"let
+a fresh reviewer session reviews it, and it is live from the next run (owner, 2026-12-26: *"let
 pipeline fixes go live by themselves"*). A change to a lock, a limit or an existing test, or
 one that checks less, is kept on its branch until the owner says yes.
 
@@ -144,7 +144,7 @@ it. A step already finished is not done twice.
 
 The release-candidate call belongs to the coder, who made the change (owner,
 2026-10-24). A yes is held back only by an objection from somebody else: no `ship`, a
-finding above low, a review by the coder's own vendor, or a change nobody saw on a phone.
+finding above low, or a change nobody saw on a phone.
 
 After the build, `team/store_page.py` and `team/launch.py` do the work, and `wrapup` leaves the
 report in `.pipeline/runs/<date>-report-<run>.md` and mails it: the handover, what is still open,

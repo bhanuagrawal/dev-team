@@ -296,7 +296,7 @@
     "second",
     "merge"
    ],
-   "today": "its own graph; a run that built nothing passes straight through"
+   "today": "its own graph; a run that did not execute passes straight through"
   },
   {
    "id": "close",
@@ -1918,7 +1918,7 @@
    ],
    "goes": {
     "due": "something was built: the orchestrator looks at it",
-    "not_due": "nothing was built"
+    "not_due": "nothing ran"
    },
    "verbs": []
   },
@@ -2013,7 +2013,7 @@
    "goes": {
     "ok": "ship it",
     "fix": "a bug: back to the author",
-    "stop": "it would check less, or nobody independent answered"
+    "stop": "it would check less, or no reviewer answered"
    },
    "verbs": []
   },

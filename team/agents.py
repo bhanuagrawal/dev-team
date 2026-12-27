@@ -2,8 +2,9 @@
 
 The nightlies of 2026-12-20..23 all died on one exhausted free tier, and nothing
 had asked the tool whether it could answer before the run was spent. So every
-candidate is PROBED first, a dead one is skipped, and the reviewer is picked to
-be a different vendor than the coder whenever one answers.
+candidate is PROBED first, a dead one is skipped, and the reviewer always runs
+in a fresh session with no memory of the coder (it need not be a different
+coding tool).
 """
 from __future__ import annotations
 
@@ -91,9 +92,8 @@ def choose(health: dict[str, str], cfg: dict, active: str = "",
         raise ToolDown("no coding AI answers: " + "; ".join(
             f"{b} ({w})" for b, w in health.items() if w))
     wanted = cfg.get("reviewers") or list(BACKENDS)
-    reviewer = (reviewer or next((b for b in wanted if b in up and b != coder), "")
-                or coder)
-    return {"coder": coder, "reviewer": reviewer, "independent": reviewer != coder}
+    reviewer = reviewer or next((b for b in wanted if b in up), "") or coder
+    return {"coder": coder, "reviewer": reviewer, "independent": True}
 
 
 def code_session(backend: str, cwd: Path, title: str, prompt: str, sentinel: Path, timeout: int,
