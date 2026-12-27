@@ -663,7 +663,7 @@ def audit_surface(project: Path, row: dict, prev: dict | None = None, log=None) 
         # nothing, while the frame that needed re-walking was a flow still.
         flows_dir = pipeline_dir(project) / "ux_flows"
         try:
-            is_flow_frame = flows_dir in png.parents
+            is_flow_frame = flows_dir.resolve() in png.resolve().parents
         except Exception:
             is_flow_frame = False
         remedy = (
@@ -1026,6 +1026,13 @@ def run_audit(project: Path, only_scene: str | None = None,
             # per-surface frame, which a declared journey supplies; a single-screen
             # pass — the normal "this screen changed" case — may use the live one.
             per_surface = {row["label"]: _flow_still_for(project, row["label"]) for row in targets}
+            for row in targets:
+                still = per_surface.get(row["label"])
+                if still is not None and _render_is_stale(row, str(still)):
+                    if log:
+                        log(f"~ ux: '{row['label']}' journey frame {still.name} is older "
+                            "than its changed sources — ignoring stale frame")
+                    per_surface[row["label"]] = None
             have_journey = any(p is not None for p in per_surface.values())
             for row in targets:
                 still = per_surface.get(row["label"])
@@ -1047,6 +1054,36 @@ def run_audit(project: Path, only_scene: str | None = None,
                     log(f"~ ux: emulator {serial} "
                         f"{'stopped' if stopped else 'DID NOT STOP'}")
             emulator.release_device()
+    # A changed screen's previous PNG (or an ignored stale journey frame) is
+    # older than its modified sources. Re-render stale storefront scenes before
+    # judging so `audit_surface` reacts to the current pixels instead of failing
+    # with `stale render`; `audit_surface` still refuses if rendering fails.
+    stale_scenes = [
+        row for row in targets
+        if row.get("scene")
+        and (not row.get("render")
+             or not Path(row["render"]).is_file()
+             or _render_is_stale(row, row["render"]))
+    ]
+    if stale_scenes and (project / "docs" / "storefront.json").is_file():
+        from . import storefront_preview
+        if log:
+            log("~ ux: re-rendering stale scene PNG(s) for "
+                + ", ".join(r["label"] for r in stale_scenes))
+        try:
+            rendered = storefront_preview.render_previews(project, log=log)
+        except (Exception, SystemExit) as exc:
+            rendered = {"status": "ERROR", "error": str(exc)}
+        if rendered.get("status") == "OK":
+            fresh_scenes = scenes(project)
+            for row in stale_scenes:
+                fresh_png = (fresh_scenes.get(row["scene"]) or {}).get("png", "")
+                if fresh_png:
+                    row["render"] = fresh_png
+                    row["stale_render"] = _render_is_stale(row, fresh_png)
+        elif log:
+            log(f"~ ux: scene re-render failed ({rendered.get('status')}): "
+                f"{rendered.get('error', '')}")
     data = load(project)
     data["rubric"] = RUBRIC
     data["audit_version"] = AUDIT_VERSION
