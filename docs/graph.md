@@ -137,7 +137,7 @@ it. A step already finished is not done twice.
 | worktree | `work.worktree`: a fresh tree of main, and one of the app's server when the profile names it | the run stops and says why |
 | acceptance | the reviewer's AI, from the task and the law, **before any code** | one correction, then another AI |
 | develop | the coding AI, a full session in the worktree | another AI takes over if it did nothing |
-| gates | `work.gates`: every gate but the walks, and the server's own check | back to develop |
+| gates | `work.gates`: every gate but the walks, and the server's own check. An app with a store-picture scene test also has its unit test sources compiled | back to develop |
 | review | a fresh session that sees the diff and never the author's reasoning | `fix` goes back, `block` asks the orchestrator |
 | walk | `work.walk`: the phone, judged by the reviewer's AI where it can see pictures, and the website in a browser | back to develop; a broken phone or browser stops the run |
 | verify | `work.gates` with the walks: the full check, recorded with the exact tree | back to develop |

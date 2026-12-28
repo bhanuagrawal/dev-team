@@ -21,6 +21,8 @@ from .core import git
 MAX_DIFF_CHARS = 180_000
 MAX_NEW_FILE_CHARS = 24_000
 VERDICTS = ("ship", "fix", "block")
+# A translation: values-<language>/, not values-night/, values-v27/ or values-car/.
+_TRANSLATED = re.compile(r"(^|/)values-(?!car[-/])(b\+[^/]+|[a-z]{2,3}(-r([A-Z]{2}|\d{3}))?)(-[^/]+)?/")
 _BINARY = re.compile(r"\.(png|jpe?g|webp|gif|ttf|otf|pdf|mp4|jar|aar|zip|ico)$", re.I)
 
 
@@ -154,19 +156,32 @@ def parse_acceptance(text: str, flows: list[dict], tasks: int = 1) -> dict:
 def collect_diff(worktree: Path, base: str) -> tuple[str, bool]:
     """The whole change as text, including files git does not track yet."""
     skip = [":(exclude)*." + e for e in ("png", "jpg", "webp", "pdf", "lock")]
-    # A deleted file is named, not printed: its old body is not code under review.
-    text = git(["diff", "-U20", "--irreversible-delete", base, "--", ".", *skip], cwd=worktree, timeout=180).stdout
-    parts, cut = [git(["diff", base, "--stat"], cwd=worktree, timeout=120).stdout, text], False
+    # Translations go last and with little context: in many languages they filled the
+    # whole allowance and the cut fell on the code. Every changed line is still shown.
+    changed = git(["diff", "--name-only", "--no-renames", "-z", base, "--", ".", *skip],
+                  cwd=worktree, timeout=120).stdout.split("\0")
+    words = [p for p in changed if _TRANSLATED.search(p)]
+
+    def diff(context: int, paths: list[str]) -> str:
+        # A deleted file is named, not printed: its old body is not code under review.
+        return git(["diff", f"-U{context}", "--irreversible-delete", base, "--", *paths],
+                   cwd=worktree, timeout=180).stdout
+
+    stat = git(["diff", base, "--stat"], cwd=worktree, timeout=120).stdout
+    parts, cut = [stat, diff(20, [".", *skip, *(f":(exclude,literal){p}" for p in words)])], False
+    last = [diff(1, [f":(literal){p}" for p in words])] if words else []
     for rel in git(["ls-files", "--others", "--exclude-standard"],
                    cwd=worktree, timeout=60).stdout.splitlines():
         p = worktree / rel
+        into = last if _TRANSLATED.search(rel) else parts
         if _BINARY.search(rel) or not p.is_file():
-            parts.append(f"NEW FILE (binary, not shown): {rel}")
+            into.append(f"NEW FILE (binary, not shown): {rel}")
             continue
         body = p.read_text(errors="replace")
         if len(body) > MAX_NEW_FILE_CHARS:
             body, cut = body[:MAX_NEW_FILE_CHARS] + "\n[file cut here]", True
-        parts.append(f"NEW FILE: {rel}\n{body}")
+        into.append(f"NEW FILE: {rel}\n{body}")
+    parts += last
     whole = "\n\n".join(p for p in parts if p.strip())
     if len(whole) > MAX_DIFF_CHARS:
         whole, cut = whole[:MAX_DIFF_CHARS] + "\n[diff cut here]", True

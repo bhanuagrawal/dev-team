@@ -39,6 +39,13 @@ def _alive(project: Path) -> bool:
     return not rc.exists()
 
 
+def started(now: float) -> float | None:
+    """The start of tonight as the caller handed it down, or None. An older value is a
+    leftover of an earlier night, kept alive by a long-lived process that inherited it."""
+    began = float(os.environ.get(BEGAN) or 0)
+    return began if now - began < ONE_NIGHT_S else None
+
+
 def follow(project: Path, ask: list[str] | tuple = (), by_night: bool = True, wait_s: float | None = None,
            cmd: list[str] | None = None) -> int:
     """Start a run or follow it. Its own exit code when it stopped, STILL while it works.
@@ -54,7 +61,7 @@ def follow(project: Path, ask: list[str] | tuple = (), by_night: bool = True, wa
         rc.unlink(missing_ok=True)
         now = time.time()
         began = at.get("began") or 0
-        began = float(os.environ.get(BEGAN) or (began if now - began < ONE_NIGHT_S else now))
+        began = float(started(now) or (began if now - began < ONE_NIGHT_S else now))
         if not cmd:  # what earlier runs changed in the team goes live here, between two runs
             from . import learn, report
             print(learn.refresh(report.projects()) or "team: up to date")

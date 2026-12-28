@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Any, Callable, TypedDict
 
-from . import agents, design_direction, learn, newapp, picker, planner, rivals, server, strategy, review as review_mod, tools, work
+from . import agents, design_direction, learn, newapp, night as night_clock, picker, planner, rivals, server, strategy, review as review_mod, tools, work
 from .agents import NotYet, ToolDown
 from .code_tests import TEST_DIRS
 from .core import TEAM_ROOT, git, load_json, now_iso, pipeline_dir, profile_of, save_json
@@ -222,7 +222,7 @@ class Ops(newapp.NewOps):
         self.dir.mkdir(parents=True, exist_ok=True)
         self.log_path = self.dir / "run.log"
         self.used: list[dict] = []
-        self.born = float(os.environ.get("DEVTEAM_NIGHT_BEGAN") or time.time())
+        self.born = night_clock.started(time.time()) or time.time()
 
     def minutes(self) -> float:
         return (time.time() - self.born) / 60
