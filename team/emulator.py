@@ -207,6 +207,46 @@ def trust_state(serial: str) -> str:
     return ""
 
 
+def screen_blocker(serial: str) -> str:
+    """Why a person could not see the app right now: '' or "asleep"/"locked".
+
+    No answer from adb is '': nothing is claimed that was not read."""
+    def dump(service: str) -> str:
+        r = _adb(["-s", serial, "shell", "dumpsys", service], timeout=60)
+        return r.stdout if r is not None and isinstance(r.stdout, str) else ""
+
+    if re.search(r"mWakefulness=(Asleep|Dozing|Dreaming)", dump("power")):
+        return "asleep"
+    window = dump("window")
+    locked = re.search(r"(isKeyguardShowing|mKeyguardShowing|mDreamingLockscreen"
+                       r"|mShowingLockscreen)=true", window)
+    # An app drawn over the lock screen (an alarm, a call) is still on view.
+    if not locked or "mKeyguardOccluded=true" in window:
+        return ""
+    return "locked with a PIN or pattern" if re.search(r"\bsecure=true", window) else "locked"
+
+
+def unblock_screen(serial: str, tries: int = 4) -> str:
+    """Wake the device and dismiss a keyguard that has no PIN. Returns '' when the
+    screen is usable, else a sentence that blames the device, not the app. A PIN is
+    somebody else's: it is never entered or cleared."""
+    blocker = screen_blocker(serial)
+    for attempt in range(tries):
+        if not blocker:
+            return ""
+        _adb(["-s", serial, "shell", "input", "keyevent", "224"])  # WAKEUP
+        _adb(["-s", serial, "shell", "wm", "dismiss-keyguard"])
+        if attempt:
+            _adb(["-s", serial, "shell", "input", "keyevent", "82"])  # MENU
+        time.sleep(1.0)
+        blocker = screen_blocker(serial)
+    if not blocker:
+        return ""
+    return (f"the screen of {serial} is {blocker}, so nothing of the app can be seen — "
+            "this is the device's state, not the app's. Another session may be using "
+            "it: free or unlock it, then walk again")
+
+
 def camera_poster() -> str:
     """The image this pass puts on the emulator's virtual-scene wall, if any.
 
@@ -274,20 +314,27 @@ def _boot(name: str, log=None, wipe: bool = False, timeout: int = 240) -> str:
     args += _camera_args(log)
     if wipe:
         args += ["-no-snapshot-load", "-wipe-data"]
-    subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True)
+    before = {e["serial"] for e in running()}  # somebody else's are not ours
+    proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            start_new_session=True)
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        live = running()
-        if live:
-            serial = live[0]["serial"]
+        new = [e for e in running()
+               if e["serial"] not in before and e["avd"] in (name, "")]
+        if new:
+            serial = new[0]["serial"]
             if booted(serial, timeout=max(10, int(deadline - time.monotonic()))):
                 if log:
                     log(f"~ emulator: {name} booted as {serial}")
                 _aim_at_poster(serial, log)
                 return serial
+            if not wipe and trust_state(serial) == "unauthorized":
+                return recover_untrusted(new[0], name=name, log=log, timeout=timeout)
+            break
+        if proc.poll() is not None:
             break
         time.sleep(2.0)
+    proc.terminate()  # ours, and no use: do not leave it behind
     raise SystemExit(f"emulator {name} did not boot within {timeout}s")
 
 
@@ -317,14 +364,45 @@ def recover_untrusted(entry: dict, name: str = "", log=None,
     return _boot(avd, log=log, wipe=True, timeout=timeout)
 
 
+def _is_phone(avd: str) -> bool:
+    try:
+        config = (Path.home() / ".android/avd" / f"{avd}.avd" / "config.ini").read_text()
+    except OSError:
+        return True
+    return not re.search(r"tag\.id\s*=.*(wear|tv|automotive|xr|glasses|desktop)", config)
+
+
+def _idle_avd(live: list[dict], wanted: str) -> str:
+    """An AVD no running emulator holds, or ''. An emulator that will not say its
+    name could be holding any of them, so then there is none to be sure of."""
+    busy = {e.get("avd") or "" for e in live}
+    if "" in busy:
+        return ""
+    names = [wanted] if wanted else [a for a in avds() if _is_phone(a)]
+    return next((a for a in names if a not in busy), "")
+
+
 def ensure_device(avd: str | None = None, log=None, timeout: int = 240) -> tuple[str, bool]:
-    """A booted emulator — the existing one, or one this call starts.
+    """A booted emulator — one this call starts, else one already running.
+
+    What is already running may be another session's (2026-12-29: it set a PIN and
+    turned the screen off under a walk), so an idle AVD is booted beside it first.
 
     Returns `(serial, started_by_us)`. The caller MUST stop it when the second
     value is True: an emulator the agent started is the agent's to tear down, and
     a pre-existing one is never touched (the owner may have it open on purpose).
     """
     live = running()
+    own = _idle_avd(live, (avd or "").strip()) if live else ""
+    if own:
+        if log:
+            log(f"~ emulator: {', '.join(map(_label, live))} is already running and may "
+                f"be in use — starting {own} for this pass")
+        try:
+            return _boot(own, log=log, timeout=timeout), True
+        except SystemExit as exc:
+            if log:
+                log(f"~ emulator: {exc} — falling back to the running one")
     if live:
         if camera_poster() and log:
             log("~ emulator: already running — the camera poster applies only at "
@@ -351,9 +429,8 @@ def ensure_device(avd: str | None = None, log=None, timeout: int = 240) -> tuple
         # adb command with `device unauthorized`, which surfaces downstream as
         # "the app never came to the front" — a lie about the app. Repair the
         # device instead of handing the next step a device that cannot work.
-        if state == "unauthorized" and entry["serial"].startswith("emulator-"):
-            serial = recover_untrusted(entry, name=avd or "", log=log, timeout=timeout)
-            return serial, True
+        # It is not repaired here: that takes a stop and a wipe, and this call did
+        # not start it (`_boot` repairs the ones it does start).
         if log:
             log(f"~ emulator: {_label(entry)} is {state or 'unusable'} — not touching "
                 f"a device adb does not trust")

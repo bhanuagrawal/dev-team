@@ -73,6 +73,16 @@ def acceptance_prompt(task: dict, law: list[dict], flows: list[dict],
 - The task is for the app's website{' too' if phone else ' only, not the phone app'}. The same journey is {'also ' if phone else ''}done in a
   browser, so write the goal and pick the words so that both hold there.""")
     walker = "on a real Android phone" if phone else "in a web browser"
+    limits = ""
+    if phone:
+        from .ux_flow import WALKER_LIMITS
+        limits = f"""
+WHAT THE WALKER CAN DO
+{WALKER_LIMITS}
+Write the goal and the observables with these actions only. A check that needs anything
+else stays in `checks` (the code reviewer reads them), never in the journey. A setting
+the app itself offers on screen can be tapped like any control.
+"""
     redo = f"\nYOUR PREVIOUS ANSWER WAS SENT BACK\n{problem}\n" if problem else ""
     return f"""You write the acceptance test for one app change BEFORE anybody writes the code.
 You will not write the code, and the person who does cannot change your test.
@@ -86,7 +96,7 @@ PRODUCT RULES THAT MUST STAY TRUE
 
 JOURNEYS ALREADY DECLARED (one is walked {walker})
 {known}
-{redo}
+{limits}{redo}
 Answer with STRICT JSON only:
 {{
   "needs_device": true,

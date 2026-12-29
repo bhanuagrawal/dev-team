@@ -144,6 +144,14 @@ Reply with JSON only, no prose, no code fences:
   {{"action": "stuck", "why": "what a person would be unable to do here"}}
 """
 
+# What the writer of a journey is told the walker above can do: a step outside these
+# actions is one no walk can ever take.
+WALKER_LIMITS = """The walker sees one app and can only: tap a control, type into a field, press the
+keyboard's search/enter key, scroll up or down, wait, draw on a drawing area, go back,
+and answer a permission prompt or file picker the app opens. It CANNOT change the phone's
+settings (light/dark theme, font size, language, clock, network), rotate, long-press,
+double-tap, drag or swipe sideways, or use the home screen, notifications or another app."""
+
 # What the model is told it is looking at. With a screenshot, the picture is the
 # screen; without one (the cheap, text-first step), the screen's own words are.
 SEEING_IMAGE = """The screenshot IS the current screen. The list below is what is tappable on it
@@ -955,7 +963,7 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
                max_steps: int | None = None, via: str = "api",
                commit: str = "", replay: bool = True) -> dict:
     """Drive one goal-declared journey and judge what a person would hit."""
-    from . import ux_video, vision_layout
+    from . import emulator, ux_video, vision_layout
 
     fid = str(flow["id"])
     goal = str(flow.get("goal") or "").strip()
@@ -981,6 +989,9 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
     saved = load_path(out_dir, flow) if replay and via != "deterministic" else None
 
     ux_video._wake(serial)
+    blocked = emulator.unblock_screen(serial)
+    if blocked:
+        raise SystemExit(f"ux-flow: {blocked}")
     _adb(serial, ["logcat", "-b", "crash", "-c"], timeout=30)
     _adb(serial, ["shell", "am", "force-stop", pkg], timeout=30)
     if flow.get("fresh"):
@@ -1016,6 +1027,10 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
             log(f"~ ux-flow: '{fid}' did not settle in {waited:.1f}s — relaunching once")
         _launch(serial, pkg, flow)
         settled, waited = _settle(serial, pkg, timeout=30.0, seen=opening_texts)
+    if not settled:
+        blocked = emulator.unblock_screen(serial)
+        if blocked:  # locked while the app was opening: the launch proves nothing
+            raise SystemExit(f"ux-flow: {blocked}")
     if log:
         log(f"~ ux-flow: '{fid}' launch screen settled after {waited:.1f}s"
             + ("" if settled else " — THE APP NEVER LEFT ITS LAUNCH SCREEN"))
@@ -1094,6 +1109,10 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
             # the app was busy still counts as seen — the progress card lives there.
             seen_texts[step] = []
             _wait_past_busy(serial, seen=seen_texts[step], pkg=pkg)
+        blocked = emulator.unblock_screen(serial)
+        if blocked:
+            outcome, reason = "error", blocked
+            break
         still = out_dir / f"step-{step:02d}.png"
         if not _screenshot(serial, still):
             outcome, reason = "error", "could not capture the screen"
@@ -1144,10 +1163,15 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
                 if t.get("editable")))
         history = ("\n".join(f"  {s['n']}. {s['did']} → {s['then']}" for s in steps)
                    or "  (nothing yet)")
+        # Keyed by what the screen shows: the window name is the same on every
+        # screen of a one-activity app, so a no-op tap on the current tab banned
+        # that tab everywhere.
+        here = "\n".join([screen, *sorted(
+            frames[step] | _stable([t["label"] for t in targets]))])
         dead_line = ""
-        if tried.get(screen):
+        if tried.get(here):
             dead_line = ("Already tried on this screen with no visible change (do NOT "
-                         "repeat): " + ", ".join(sorted(tried[screen])) + "\n")
+                         "repeat): " + ", ".join(sorted(tried[here])) + "\n")
         creds = flow.get("credentials") or {}
         profile = flow.get("profile") or {}
         credentials = ("CREDENTIALS for this journey: email and password are available — "
@@ -1497,7 +1521,7 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
         steps.append(entry)
         if is_dead:
             dead.append({"step": step, "label": target["label"], "screen": screen})
-            tried.setdefault(screen, set()).add(target["label"] or "(unlabelled)")
+            tried.setdefault(here, set()).add(target["label"] or "(unlabelled)")
         after_crash = ux_video._crash_line(serial, pkg)
         if after_crash:
             crashes.append(after_crash)
