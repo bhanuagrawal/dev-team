@@ -452,6 +452,32 @@ def _label_list(targets: list[dict]) -> str:
 # --------------------------------------------------------------------------- #
 # the loop
 # --------------------------------------------------------------------------- #
+def _clear_and_type(serial: str, target: dict, value: str) -> None:
+    """Tap a field, clear existing text cleanly, let the IME drain, then type.
+
+    Queuing 60 backspaces directly before `input text` lets Compose TextField's
+    async InputConnection interleave deletes with the new characters (observed
+    2026-12-30: 'Hawks' became 'Haw' and then 'Hasw').
+    """
+    _adb(serial, ["shell", "input", "tap", str(target["x"]), str(target["y"])],
+         timeout=30)
+    time.sleep(0.4)
+    # Select-all (Ctrl+A) + single Delete avoids queuing dozens of backspaces.
+    selected = _adb(serial, ["shell", "input", "keycombination", "113", "29"],
+                    timeout=15)
+    if selected is not None and getattr(selected, "returncode", 1) == 0:
+        _adb(serial, ["shell", "input", "keyevent", "67"], timeout=15)
+    else:
+        existing_len = len((target.get("label") or "").strip())
+        deletes = min(60, max(existing_len + 2, 12))
+        _adb(serial, ["shell", "input", "keyevent", "123"], timeout=15)
+        _adb(serial, ["shell", "input", "keyevent", *(["67"] * deletes)], timeout=60)
+    # Let the IME/Compose InputConnection finish processing the clear before typing.
+    time.sleep(0.35)
+    _adb(serial, ["shell", "input", "text", value.replace(" ", "%s")], timeout=30)
+    time.sleep(0.6)
+
+
 def _adb(serial: str, args: list[str], timeout: int = 60, binary: bool = False):
     from .ux_video import _adb as adb_call
     return adb_call(serial, args, timeout=timeout, binary=binary)
@@ -1460,27 +1486,21 @@ def audit_flow(project: Path, flow: dict, serial: str, log=None,
                     f"the model tried to fill the {role} field again (already filled: "
                     f"{', '.join(sorted(filled)) or 'none'})")
                 break
-            _adb(serial, ["shell", "input", "tap", str(target["x"]), str(target["y"])],
-                 timeout=30)
-            time.sleep(0.4)
-            # Clear whatever was there, so a retype replaces instead of appending.
-            _adb(serial, ["shell", "input", "keyevent", *(["67"] * 60)], timeout=60)
-            _adb(serial, ["shell", "input", "text", value.replace(" ", "%s")], timeout=30)
-            time.sleep(0.6)
+            _clear_and_type(serial, target, value)
             # A password field masks what it took, by design: the dump shows dots,
             # not the value, so "the text is not on screen" would report a working
             # field as a DEAD CONTROL on every real sign-in (2026-11-21).
             masked = (role == "password" or
                       any(k in (target["label"] or "").lower()
                           for k in ("pass", "secret")))
-            typed = masked or value[:4].lower() in (ux_video._ui_xml(serial) or "").lower()
+            accepted = masked or value[:4].lower() in (ux_video._ui_xml(serial) or "").lower()
             what = f"{value[:24]!r}" if literal else f"the {field}"
             steps.append({"n": step, "did": f"typed {what} into "
                                             f"{target['label'] or 'the field'}",
-                          "then": ("the field accepted it" if typed else
+                          "then": ("the field accepted it" if accepted else
                                    "the field did not show the text"),
                           "screen": screen, "action": "type"})
-            if not typed:
+            if not accepted:
                 dead.append({"step": step, "label": target["label"],
                              "screen": screen})
             else:
@@ -1896,6 +1916,12 @@ def run(project: Path, only: str | None = None, log=None, avd: str | None = None
 # defects the developer chases for hours (owner, 2026-11-10: "if ux flow get
 # blocked it should let me know, I can help unblock").
 _HUMAN_BLOCKS: tuple[tuple[str, str], ...] = (
+    (r"api[ -]?key|judge could not|no vision|no (?:vision )?model|"
+     r"vision model (?:failed|error|unavailable|not configured)|"
+     r"model (?:not configured|unavailable|credentials?|auth(?:entication|orization)?)|"
+     r"unauthenticated",
+     "provide the vision model credentials (`agentconfig`), then say \"model ready\" "
+     "— the audit cannot judge a screenshot without one"),
     (r"credential|password|two[ -]?factor|2fa|verification code|sign[ -]?in as",
      "sign in once on the device with your own account, then tell the agent "
      "\"signed in\" — the walk continues from that screen"),
@@ -1903,9 +1929,6 @@ _HUMAN_BLOCKS: tuple[tuple[str, str], ...] = (
      r"emulator .*(?:not boot|did not start|failed to start)|no avd",
      "get a device in place: start an emulator (`android emulator start <avd>`) or "
      "plug a phone in, accept the USB debugging prompt, then say \"device ready\""),
-    (r"model|api key|judge could not|no vision",
-     "provide the vision model credentials (`agentconfig`), then say \"model ready\" "
-     "— the audit cannot judge a screenshot without one"),
     (r"install_failed|install failed|not installed|user rejected",
      "approve the app install on the device (a dialog is waiting), then say "
      "\"installed\""),
